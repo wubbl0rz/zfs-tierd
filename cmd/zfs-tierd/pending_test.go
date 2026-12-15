@@ -193,8 +193,11 @@ func TestEmergencyNilStatusPending(t *testing.T) {
 	passSelfTest(t)
 	f := markerFake(t, "", "zpool-status-scrub-paused.json")
 	f.On(zfstest.WindowsCmd, "")
+	f.On("zpool status -j --json-int", testdata(t, "zpool-status-scrub-paused.json"))
+	f.On(zfstest.ReceivedCmd, "")
+	f.On("zfs version", testdata(t, "zfs-version.txt"))
 	cfg := markerCfg(t)
-	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 4242, 10, time.Unix(1765000000, 0), "tiertest-scrub/data", 5); err != nil {
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("elsewhere", 1, 10, time.Unix(1765000000, 0), "elsewhere/x", 6); err != nil {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
