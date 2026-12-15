@@ -604,7 +604,7 @@ index() {
 <h1>zfs-tierd apt repository</h1>
 <p>Debian packages of <a href="$homepage">zfs-tierd</a> for amd64 and arm64
 (Debian 13 with trixie-backports, Ubuntu 26.04 LTS, Proxmox VE 9). They need
-zfsutils-linux $min_zfs or newer. Details: <a href="$homepage/blob/main/guide/install.md">guide/install.md</a>.</p>
+zfsutils-linux $min_zfs or newer. Details: <a href="$homepage/blob/HEAD/guide/install.md">guide/install.md</a>.</p>
 <pre>
 install -d -m 0755 /etc/apt/keyrings
 curl -fsSL ${repo_url}zfs-tierd.gpg -o /etc/apt/keyrings/zfs-tierd.gpg
@@ -685,14 +685,19 @@ cmd_pack() {
 	done
 	local flag=""
 	$pre && flag=' --prerelease'
-	[[ $(git symbolic-ref -q --short HEAD || true) != main ]] || push=$'\n  git push origin main'
+	# The remote of the GitHub repository, whatever it is called here.
+	local branch remote
+	branch=$(git symbolic-ref -q --short HEAD || true)
+	remote=$(git remote -v | awk -v r="github[.]com[:/]$ghrepo([.]git)?$" '$2 ~ r {print $1; exit}')
+	remote=${remote:-origin}
+	[[ -z $branch ]] || push=$'\n'"  git push $remote $branch"
 	cat <<EOF
 
 Ready. Nothing is pushed yet. To publish $tag (commit $commit):
 
   cd $root$push
   git tag -a $tag -m 'zfs-tierd ${tag#v}' $commit
-  git push origin $tag
+  git push $remote $tag
   gh release create $tag --verify-tag$flag --title 'zfs-tierd ${tag#v}' \\
     --notes 'Changes: $homepage/blob/$tag/CHANGELOG.md' \\
     ${files[*]}

@@ -40,7 +40,7 @@ const (
 	// programSummary is the NAME line of man zfs-tierd.
 	programSummary = "move files from the SSD special vdev of a ZFS pool to its HDDs"
 	// guideURL is where links to guide pages without a man page point.
-	guideURL = "https://github.com/wubbl0rz/zfs-tierd/blob/main/guide/"
+	guideURL = "https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/"
 )
 
 // otherGuides are guide pages that belong to no command and have no man
