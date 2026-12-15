@@ -359,3 +359,34 @@ func TestEmergencyConfig(t *testing.T) {
 		}
 	}
 }
+
+// hooks: off by default with a 60 s timeout; paths must be absolute,
+// the timeout between 1 s and 1 h.
+func TestHooks(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\ndatasets: []\n"
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Hooks.Before != "" || c.Hooks.After != "" || *c.Hooks.Timeout != DefaultHookTimeout {
+		t.Errorf("defaults %+v", c.Hooks)
+	}
+	c, err = Parse([]byte(base + "hooks:\n  before: /usr/local/sbin/a\n  after: /usr/local/sbin/b\n  timeout: 5m\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Hooks.Before != "/usr/local/sbin/a" || c.Hooks.After != "/usr/local/sbin/b" || *c.Hooks.Timeout != Duration(5*time.Minute) {
+		t.Errorf("parsed %+v", c.Hooks)
+	}
+	for in, want := range map[string]string{
+		"hooks:\n  before: notify.sh\n": `hooks.before: "notify.sh" is not an absolute path`,
+		"hooks:\n  after: ./n\n":        `hooks.after: "./n" is not an absolute path`,
+		"hooks:\n  timeout: 0\n":        "hooks.timeout: 0 not between 1s and 1h",
+		"hooks:\n  timeout: 2h\n":       "hooks.timeout: 2h not between 1s and 1h",
+		"hooks:\n  befor: /x\n":         "field befor not found",
+	} {
+		if _, err := Parse([]byte(base + in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err %v, want %q", in, err, want)
+		}
+	}
+}

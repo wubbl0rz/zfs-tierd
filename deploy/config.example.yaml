@@ -37,6 +37,16 @@ rewrite_flags:
   # -C: leave blocks shared by block cloning (cp --reflink) where they are.
   skip_cloned: auto
 
+# Scripts run before and after every mover run, e.g. to send a
+# notification (not by check, move or a dry run).
+hooks:
+  # Absolute path of a root-owned script; "" = none.
+  before: ""
+  # Runs at the end, also after a failure; gets the result.
+  after: ""
+  # A hook still running after this is killed.
+  timeout: 60s
+
 # Datasets to tier, each with its child filesystems that inherit
 # special_small_blocks. Options of each entry:
 #   enabled: false = skip the dataset.

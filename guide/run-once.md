@@ -22,7 +22,8 @@ on the SSD now, or from your own scheduler. A run:
 5. runs the correction: other programs' writes during the windows go
    back to the SSD.
 
-It runs until the schedule window ends (finishing the running batch);
+The hooks of the config run before and after it (see
+[config](config.md)). It runs until the schedule window ends (finishing the running batch);
 outside the window only with `--now`. While it runs, the daemon skips
 its own run for this window. Without datasets it only closes crashed
 windows and warns.

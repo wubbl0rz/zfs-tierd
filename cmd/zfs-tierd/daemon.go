@@ -170,7 +170,11 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 // daemonRun is one scheduled mover run: like run-once, but the window,
 // the config and the mover lock come from the daemon.
 func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config,
-	deadline time.Time, status func(string)) int {
+	deadline time.Time, status func(string)) (code int) {
+	h, log := newRunHooks(log, kindNight, "daemon")
+	ctx = h.with(ctx)
+	h.before(ctx, cfg, nil)
+	defer func() { h.after(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
 		log.Error("recover failed; not moving anything", "closed", n, "err", err)
 		return 1
@@ -178,7 +182,6 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 	if !selfTest(log) {
 		return 1
 	}
-	code := 0
 	g := newGuard(log, c, cfg, true)
 	if hasPending(cfg) {
 		status("correcting unfinished nights")

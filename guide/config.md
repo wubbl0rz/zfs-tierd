@@ -115,7 +115,8 @@ the file:
 - global: `schedule`; `batch.max_bytes`, `batch.max_seconds`,
   `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
   `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
-  `rewrite_flags.physical`, `rewrite_flags.skip_cloned`;
+  `rewrite_flags.physical`, `rewrite_flags.skip_cloned`; `hooks.before`,
+  `hooks.after`, `hooks.timeout`;
 - dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
   `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
 
@@ -194,6 +195,74 @@ Child filesystems match by their path below the dataset. Matching is
 case-insensitive on datasets with `casesensitivity` `insensitive` or
 `mixed`. Every run logs the matches per pattern and warns if a pattern
 with a `/` matches none.
+
+## Hooks
+
+`hooks.before` and `hooks.after` are scripts of your own, e.g. to send a
+notification (ntfy, Gotify, mail). They run for every mover run:
+
+- the daemon's nightly run and its emergency runs (one pair for all
+  pools of an emergency check);
+- `run-once`, also with `--emergency`.
+
+Not for a dry run, `check`, `move`, `recover` or the daemon's
+correction of an unfinished night at its start; not without datasets.
+
+- `before`: once the run holds the mover lock and has read the config,
+  before it changes anything.
+- `after`: at the end, also after a failure or a stop (SIGTERM, Ctrl-C;
+  then for at most 30 s). Not if zfs-tierd is killed.
+
+A hook never stops or fails the run. A script that cannot run is
+skipped; a non-zero exit, a timeout (its process group is killed) or a
+start error is a warning; the run's exit status stays. Its stdout is
+logged as INFO, its stderr as WARN, the first 20 lines or 4 KiB each.
+`check` warns about a hook that would be skipped.
+
+The script:
+
+- an absolute path to an executable file with a `#!` line; no shell
+  runs it;
+- owned by root and not writable by others, nor any directory above it,
+  like the config; `--allow-unsafe-paths` allows it with a warning;
+- runs as root in `/`, stdin `/dev/null`, with zfs-tierd's environment
+  less systemd's sockets and credentials and names with `SECRET`,
+  `TOKEN`, `PASSWORD`, `PASSWD`, `CREDENTIAL` or ending in `_KEY`.
+
+Variables of both hooks (lists one per line):
+
+- `ZFS_TIERD_HOOK`: `before` or `after`;
+- `ZFS_TIERD_KIND`: `night`, `emergency` or `manual` (run-once);
+- `ZFS_TIERD_COMMAND`: `daemon` or `run-once`;
+- `ZFS_TIERD_POOLS`: the pools of the run;
+- `ZFS_TIERD_DATASETS`: the enabled datasets of those pools;
+- `ZFS_TIERD_START`: start of the run, Unix seconds;
+- `ZFS_TIERD_CONFIG`: path of the config.
+
+Only `after`:
+
+- `ZFS_TIERD_STATUS`: `ok`, `partial` (failed after moving files),
+  `failed` or `stopped` (by a signal);
+- `ZFS_TIERD_EXIT_CODE`: `0` or `1`, run-once's exit status unless
+  stopped;
+- `ZFS_TIERD_MOVED_FILES`, `ZFS_TIERD_MOVED_BYTES`: moved to the HDDs;
+- `ZFS_TIERD_CORRECTED_FILES`: brought back to the SSD;
+- `ZFS_TIERD_SKIPPED_FILES`: files skipped;
+- `ZFS_TIERD_WARNINGS`, `ZFS_TIERD_ERRORS`: log lines of the run;
+- `ZFS_TIERD_DURATION`: seconds.
+
+Under `zfs-tierd.service` a hook has the unit's limits: no network,
+no setuid programs (`sendmail` fails), no JIT. Send from a unit of its
+own with `systemd-run`:
+
+```
+#!/bin/sh
+# /usr/local/sbin/zfs-tierd-ntfy: report every run that is not ok.
+[ "$ZFS_TIERD_HOOK" = after ] && [ "$ZFS_TIERD_STATUS" != ok ] || exit 0
+msg="$ZFS_TIERD_KIND run $ZFS_TIERD_STATUS: $ZFS_TIERD_ERRORS errors"
+exec systemd-run --quiet --collect \
+  curl -fsS -m 30 -d "$msg" https://ntfy.sh/TOPIC
+```
 
 ## Examples
 

@@ -120,7 +120,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return 1
 	}
 	defer l.Unlock()
-	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, configPath, stateDir, nil)
+	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, nil, configPath, stateDir, nil)
 	if !ok {
 		return 1
 	}

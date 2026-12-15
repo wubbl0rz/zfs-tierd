@@ -532,6 +532,7 @@ func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	env.ScanFiles = full
 	env.Running = func() (int, bool) { return runActive(log, lockPath) }
 	r := check.Run(ctx, c, cfg, env)
+	r.Findings = append(r.Findings, hookFindings(cfg)...)
 	if out != nil {
 		printCheck(out, r)
 		if r.Errors() > 0 {

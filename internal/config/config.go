@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ type Config struct {
 	Batch        Batch     `yaml:"batch"`
 	RewriteFlags Rewrite   `yaml:"rewrite_flags"`
 	Emergency    Emergency `yaml:"emergency"`
+	Hooks        Hooks     `yaml:"hooks"`
 	Datasets     []Dataset `yaml:"datasets"`
 
 	// Path is the file the config was loaded from ("" if parsed from
@@ -62,6 +64,20 @@ type Emergency struct {
 	// Cooldown: at most one emergency run per pool within this time.
 	Cooldown *Duration `yaml:"cooldown"`
 }
+
+// Hooks are the user's scripts run before and after every mover run
+// (internal/hooks). "" = none.
+type Hooks struct {
+	Before  string    `yaml:"before"`
+	After   string    `yaml:"after"`
+	Timeout *Duration `yaml:"timeout"` // default DefaultHookTimeout
+}
+
+// Limits of hooks.timeout.
+const (
+	DefaultHookTimeout = Duration(time.Minute)
+	MaxHookTimeout     = Duration(time.Hour)
+)
 
 // IsEnabled defaults to true.
 func (e Emergency) IsEnabled() bool { return e.Enabled == nil || *e.Enabled }
@@ -236,6 +252,10 @@ func (c *Config) applyDefaults() {
 		d := DefaultEmergencyCooldown
 		e.Cooldown = &d
 	}
+	if c.Hooks.Timeout == nil {
+		d := DefaultHookTimeout
+		c.Hooks.Timeout = &d
+	}
 	for i := range c.Datasets {
 		if c.Datasets[i].SSDValue == 0 {
 			c.Datasets[i].SSDValue = DefaultSSDValue
@@ -273,6 +293,14 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("emergency.start_at: %s above 100%%", e.StartAt))
 	} else if e.StopAt >= e.StartAt {
 		errs = append(errs, fmt.Errorf("emergency.stop_at: %s must be below start_at (%s)", e.StopAt, e.StartAt))
+	}
+	for _, h := range []struct{ key, path string }{{"hooks.before", c.Hooks.Before}, {"hooks.after", c.Hooks.After}} {
+		if h.path != "" && !filepath.IsAbs(h.path) {
+			errs = append(errs, fmt.Errorf("%s: %q is not an absolute path", h.key, h.path))
+		}
+	}
+	if t := *c.Hooks.Timeout; t < Duration(time.Second) || t > MaxHookTimeout {
+		errs = append(errs, fmt.Errorf("hooks.timeout: %s not between 1s and %s", t, MaxHookTimeout))
 	}
 	seen := map[string]bool{}
 	for i, d := range c.Datasets {

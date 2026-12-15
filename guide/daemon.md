@@ -22,6 +22,8 @@ it by hand. At start it closes tiering windows left open by a crash
   [config](config.md)). The check wakes no disk.
 - every `--recover-interval`, closes windows of crashed manual runs.
 
+Its runs run the hooks of the config (see [config](config.md)).
+
 `systemctl status zfs-tierd` shows what it does now (`idle, next run
 02:00`). `journalctl -u zfs-tierd` shows runs, reloads, emergency runs
 and every warning `check` would report. A new time zone counts from the

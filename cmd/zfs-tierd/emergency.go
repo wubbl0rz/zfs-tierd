@@ -114,15 +114,20 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 	if len(due) == 0 {
 		return 0
 	}
-	return emergencyRuns(ctx, log, nil, c, cfg, due, fills, nil, deadline, status)
+	return emergencyRuns(ctx, log, nil, c, cfg, due, fills, nil, deadline, status, "daemon")
 }
 
 // emergencyRuns runs the emergency runs of pools with the
 // mover lock held: recover open windows, correct unfinished nights and
 // members back since a night (pending markers), then per pool one run. fills are the special classes the decision saw;
 // minAge replaces emergency.min_age (run-once --emergency --min-age).
+// command (daemon, run-once) is the hooks' ZFS_TIERD_COMMAND.
 func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, pools []string,
-	fills map[string]mover.Special, minAge *config.Duration, deadline time.Time, status func(string)) int {
+	fills map[string]mover.Special, minAge *config.Duration, deadline time.Time, status func(string), command string) (code int) {
+	h, log := newRunHooks(log, kindEmergency, command)
+	ctx = h.with(ctx)
+	h.before(ctx, cfg, pools)
+	defer func() { h.after(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
 		log.Error("recover failed; not moving anything", "closed", n, "err", err)
 		return 1
@@ -131,7 +136,6 @@ func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		return 1
 	}
 	g := newGuard(log, c, cfg, true)
-	code := 0
 	if hasPending(cfg) {
 		status("correcting unfinished nights")
 		code = correctPending(ctx, log, out, c, cfg, g)
@@ -426,7 +430,7 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 	if len(pools) == 0 {
 		return code
 	}
-	return max(code, emergencyRuns(ctx, log, out, c, cfg, pools, fills, minAge, emergencyDeadline(cfg.Schedule, time.Now()), nil))
+	return max(code, emergencyRuns(ctx, log, out, c, cfg, pools, fills, minAge, emergencyDeadline(cfg.Schedule, time.Now()), nil, "run-once"))
 }
 
 // cmdDryRunEmergency is run-once --dry-run --emergency: what run-once --emergency

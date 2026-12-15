@@ -125,7 +125,7 @@ func TestEmergencyCorrectsMarkersFirst(t *testing.T) {
 	cfg := markerCfg(t)
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), func(string) {})
+	emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), func(string) {}, "daemon")
 	if !slices.Contains(f.Calls, zfs.MarkersCmd+"tiertest-scrub") {
 		t.Errorf("markers not handled: %q\n%s", f.Calls, &logs)
 	}
@@ -157,14 +157,14 @@ func TestSelfTestBeforeCorrections(t *testing.T) {
 				if err := os.WriteFile(p, []byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tiertest-scrub/data\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				_, _, _, ok := startRun(context.Background(), log, nil, &zfs.Client{R: f}, p, cfg.StateDir, nil)
+				_, _, _, ok := startRun(context.Background(), log, nil, &zfs.Client{R: f}, nil, p, cfg.StateDir, nil)
 				return ok
 			},
 			"daemonRun": func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) bool {
 				return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now(), func(string) {}) == 0
 			},
 			"emergencyRuns": func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) bool {
-				return emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), func(string) {}) == 0
+				return emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), func(string) {}, "daemon") == 0
 			},
 		} {
 			f := markerFake(t, "", "zpool-status-scrub-paused.json")

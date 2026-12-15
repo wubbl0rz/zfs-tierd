@@ -178,7 +178,17 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	}
 	defer l.Unlock()
 
-	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, configPath, stateDir, minAge)
+	h, log := newRunHooks(log, kindManual, "run-once")
+	ctx = h.with(ctx)
+	code := runOnceLocked(ctx, log, out, c, h, configPath, stateDir, now, minAge)
+	h.after(ctx, code)
+	return code
+}
+
+// runOnceLocked is run-once with the mover lock held.
+func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, h *runHooks,
+	configPath, stateDir string, now bool, minAge *config.Duration) int {
+	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, h, configPath, stateDir, minAge)
 	if !ok {
 		return 1
 	}
@@ -215,8 +225,9 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 // (run-once --min-age, nil for move) replaces every dataset's min_age
 // before that correction, so it and the run use the same one.
 //
-// g is the guard of the run, shared by the correction and the moves.
-func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
+// g is the guard of the run, shared by the correction and the moves. h
+// (run-once; nil for move) runs the before hook once the config is read.
+func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, h *runHooks, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
 	// The human output reports closed windows in one line instead of a
 	// warning per window.
 	warnBinary(log)
@@ -224,6 +235,7 @@ func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	var sc *zfs.Scope
 	if cfgErr == nil {
 		sc = scope(cfg)
+		h.before(ctx, cfg, nil)
 	} else {
 		log.Warn("config unreadable, recovering windows on all pools")
 	}
@@ -612,6 +624,9 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		row.Status = "stopped"
 	case res.CorrectionSkipped && toSSD:
 		row.Status = "skipped: SSD full"
+	}
+	if !toSSD {
+		addStats(ctx, row)
 	}
 	if errors.Is(err, mover.ErrCloseWindow) {
 		showProgress(out, "")

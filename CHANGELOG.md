@@ -5,6 +5,14 @@
 - `zfs-tierd run-once --dry-run` replaces `dry-run` (now an unknown
   command): same output and flags, takes no lock, changes nothing;
   `--now` is accepted and has no effect.
+- Hooks: `hooks.before` and `hooks.after` in the config run scripts of
+  your own before and after every run of `run-once` and the daemon
+  (nightly and emergency), e.g. to send a notification. The after hook
+  gets the result (`ZFS_TIERD_STATUS`, moved files and bytes, errors,
+  duration) and also runs after a failure or a stop. A hook never stops
+  or fails the run: a failure, a timeout (`hooks.timeout`, default 60 s;
+  its process group is killed) or an unsafe script is a warning. `check`
+  warns about a hook that would be skipped.
 - `zfs-tierd config` replaces `setup` and its checklist. `config` shows
   the config with its defaults, a table of the datasets, the pool
   findings and the datasets that can be added (with reason and fix for
