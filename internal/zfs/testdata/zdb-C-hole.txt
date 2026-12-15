@@ -1,0 +1,94 @@
+
+MOS Configuration:
+        version: 5000
+        name: 'tiertest-zca'
+        state: 0
+        txg: 47
+        pool_guid: 18308920039470923384
+        errata: 0
+        min_alloc: 4096
+        max_alloc: 4096
+        hostid: 269977077
+        hostname: 'testhost'
+        com.delphix:has_per_vdev_zaps
+        hole_array[0]: 2
+        vdev_children: 4
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 18308920039470923384
+            create_txg: 4
+            com.klarasystems:vdev_zap_root: 129
+            children[0]:
+                type: 'file'
+                id: 0
+                guid: 10634773988176159523
+                path: '/var/tmp/tiertest-zca/h1'
+                metaslab_array: 268
+                metaslab_shift: 26
+                ashift: 12
+                asize: 1069023232
+                min_alloc: 4096
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_leaf: 130
+                com.delphix:vdev_zap_top: 131
+            children[1]:
+                type: 'mirror'
+                id: 1
+                guid: 1412128567099349001
+                metaslab_array: 257
+                metaslab_shift: 26
+                ashift: 12
+                asize: 1069023232
+                min_alloc: 4096
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 132
+                children[0]:
+                    type: 'file'
+                    id: 0
+                    guid: 13764555177479726477
+                    path: '/var/tmp/tiertest-zca/s1'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 133
+                children[1]:
+                    type: 'file'
+                    id: 1
+                    guid: 9378481839508414930
+                    path: '/var/tmp/tiertest-zca/s2'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 134
+            children[2]:
+                type: 'hole'
+                id: 2
+                guid: 0
+                whole_disk: 0
+                metaslab_array: 0
+                metaslab_shift: 0
+                ashift: 0
+                asize: 0
+                min_alloc: 1
+                is_log: 0
+                is_hole: 1
+            children[3]:
+                type: 'indirect'
+                id: 3
+                guid: 2658184531861392699
+                whole_disk: 0
+                metaslab_array: 0
+                metaslab_shift: 26
+                ashift: 12
+                asize: 1069023232
+                min_alloc: 4096
+                is_log: 0
+                non_allocating: 1
+                com.delphix:indirect_object: 395
+                com.delphix:indirect_births: 397
+                create_txg: 6
+                com.delphix:vdev_zap_top: 386
+        features_for_read:
+            com.delphix:hole_birth
+            com.delphix:embedded_data
+            com.klarasystems:vdev_zaps_v2
+            com.delphix:device_removal

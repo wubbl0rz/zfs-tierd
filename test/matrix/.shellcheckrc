@@ -1,0 +1,6 @@
+# Optional arguments of the lib.sh helpers are not the script arguments.
+disable=SC2119
+external-sources=true
+source-path=SCRIPTDIR
+# The run.sh target hooks are called as "${t}_up" and so on.
+disable=SC2317

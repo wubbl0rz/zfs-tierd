@@ -1,0 +1,36 @@
+Dataset mos [META], ID 0, cr_txg 4, 624K, 80 objects, rootbp DVA[0]=<3:1027000:1000> DVA[1]=<3:3027000:1000> DVA[2]=<3:5063000:1000> [L0 DMU objset] fletcher4 uncompressed unencrypted LE contiguous unique triple size=1000L/1000P birth=94L/94P fill=80 cksum=00000002a6fbe3d9:00000a327d21f0c9:00139f96fe44abc2:1933b658c40e6e03
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       135    1   128K    16K    24K     512    32K  100.00  zap
+	dnode flags: USED_BYTES 
+	dnode maxblkid: 1
+	Fat ZAP stats:
+		Pointer table:
+			1024 elements
+			zt_blk: 0
+			zt_numblks: 0
+			zt_shift: 10
+			zt_blks_copied: 0
+			zt_nextblk: 0
+		ZAP entries: 3
+		Leaf blocks: 1
+		Total blocks: 2
+		zap_block_type: 0x8000000000000001
+		zap_magic: 0x2f52ab2ab
+		zap_salt: 0x3758529bf
+		Leafs with 2^n pointers:
+			  9:      1 *
+		Blocks with n*5 entries:
+			  0:      1 *
+		Blocks n/10 full:
+			  1:      1 *
+		Entries with n chunks:
+			  4:      3 ***
+		Buckets with n entries:
+			  0:    509 ****************************************
+			  1:      3 *
+
+		com.delphix:indirect_obsolete_sm = 523 
+		org.zfsonlinux:allocation_bias = special
+		com.delphix:obsolete_counts_are_precise = 1 
+

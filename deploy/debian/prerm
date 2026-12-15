@@ -1,0 +1,24 @@
+#!/bin/sh
+# prerm of the zfs-tierd package (tools/release.sh), as dh_installsystemd
+# generates it: stop the daemon on removal (an upgrade restarts it in
+# postinst). The stop waits for a running mover to close its window, and
+# ExecStopPost=zfs-tierd recover runs while the binary is still there.
+set -e
+
+if [ -z "${DPKG_ROOT:-}" ] && [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	deb-systemd-invoke stop zfs-tierd.service >/dev/null || true
+fi
+
+# Once the binary is gone nothing closes a window left open, so close them
+# now, also when the daemon was not running. A failure must not block the
+# removal; say it loudly instead.
+if [ -z "${DPKG_ROOT:-}" ] && [ "$1" = remove ] && [ -e /dev/zfs ] && command -v zfs-tierd >/dev/null; then
+	rc=0
+	timeout 5m zfs-tierd recover >/dev/null || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		echo "zfs-tierd: WARNING: \"zfs-tierd recover\" failed (exit $rc, see above): tiering windows may still be open." >&2
+		echo "zfs-tierd: Fix the cause, reinstall zfs-tierd and run \"zfs-tierd recover\"." >&2
+	fi
+fi
+
+exit 0

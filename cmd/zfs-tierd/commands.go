@@ -1,0 +1,300 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"zfs-tierd/internal/lock"
+)
+
+// flagSpec describes one flag for the help texts, the guide pages, the
+// man pages, the validation and the shell completions.
+type flagSpec struct {
+	name   string // long name, written --name
+	short  string // optional one-letter alias, written -s
+	arg    string // placeholder of the value ("PATH", or the values "ssd|hdd"), "" for a switch
+	desc   string // short, lower case, no final period
+	values string // completion of the value: "file", "dir", "dataset" or a word list
+}
+
+// spell returns how the flag is written in help texts: "-v, --verbose".
+func (f flagSpec) spell() string {
+	s := "--" + f.name
+	if f.short != "" {
+		s = "-" + f.short + ", " + s
+	}
+	if f.arg != "" {
+		s += " " + f.arg
+	}
+	return s
+}
+
+// globalFlags apply to every command, before or after it.
+var globalFlags = []flagSpec{
+	{name: "config", arg: "PATH", desc: "config file (default: " + defaultConfigText() + ")", values: "file"},
+	{name: "state-dir", arg: "DIR", desc: "state directory (default: " + defaultStateDirText() + ")", values: "dir"},
+	{name: "log-format", arg: "FORMAT", desc: "auto, pretty, text or json (default: auto)", values: "auto pretty text json"},
+	{name: "debug", desc: "log debug messages too"},
+	{name: "allow-unsafe-paths", desc: "warn instead of refusing an unsafe config or state dir"},
+}
+
+// Command flags; each command lists the ones it accepts. The same flag
+// has the same words in every command.
+var (
+	flagVerbose = flagSpec{name: "verbose", short: "v", desc: "list every file"}
+	flagNow     = flagSpec{name: "now", desc: "start even outside the schedule window"}
+	flagLock    = flagSpec{name: "lock", arg: "PATH", desc: "mover lock file (default: " + lock.DefaultPath + ")", values: "file"}
+	flagAll     = flagSpec{name: "all", desc: "close windows on all pools, not only the config's"}
+	flagFull    = flagSpec{name: "full", desc: "also scan every file (slow, like the nightly scan)"}
+	flagTarget  = flagSpec{name: "target", arg: "ssd|hdd", desc: "where to move the files (required)", values: "ssd hdd"}
+	flagDataset = flagSpec{name: "dataset", arg: "DATASET", desc: "move a whole filesystem instead of paths", values: "dataset"}
+	flagYes     = flagSpec{name: "yes", desc: "do not ask"}
+	flagDryRun  = flagSpec{name: "dry-run", desc: "show the overview only, move nothing"}
+	flagMinAge  = flagSpec{name: "min-age", arg: "DURATION",
+		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
+	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
+	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands"}
+	// flagRecoverInterval is an advanced knob (tests use short intervals).
+	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
+		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}
+)
+
+// command is one subcommand. The table below is the single source for the
+// help texts, the generated parts of the guide pages (guide/COMMAND.md,
+// also the source of the man pages), the flag validation and the shell
+// completions. The help is the short form of the guide page: the long
+// story belongs there.
+type command struct {
+	name  string
+	args  string // positional arguments in the usage line: "PATH ..."
+	short string // one line for the command list
+	// usage replaces the generated usage line ("NAME [FLAGS] ARGS"),
+	// one entry per line, each without "zfs-tierd ".
+	usage []string
+	long  string // 1–3 imperative sentences for --help
+	// examples are command lines, optionally with a "   # note"; every
+	// one is in the guide page too.
+	examples []string
+	flags    []flagSpec
+	// nargs: -1 any number of arguments, otherwise exactly nargs.
+	nargs int
+}
+
+var shells = []string{"bash", "zsh", "fish"}
+
+var commands = []command{
+	{
+		name: "setup", args: "[DATASET ...]", nargs: -1,
+		short: "create or edit the config, pick datasets from a list",
+		long: `Create or edit the config: pick the datasets to tier from a checklist.
+Name datasets to add them without a checklist. With --yes, write a new
+config with every ready dataset and leave an existing one unchanged.
+Only a confirmed checklist entry changes ZFS (special_small_blocks=16M).`,
+		flags: []flagSpec{flagYes},
+		examples: []string{
+			"zfs-tierd setup",
+			"zfs-tierd setup tank/data",
+			"zfs-tierd setup --yes",
+		},
+	},
+	{
+		name:  "check",
+		short: "check pools and datasets, print the fixes",
+		long: `Check the pools and datasets of the config and print the command that
+fixes each problem. Change nothing. Exit 0 when tiering can run, 1 on
+errors.`,
+		examples: []string{
+			"zfs-tierd check",
+			"zfs-tierd check --full   # also find files the mover can never move",
+		},
+		flags: []flagSpec{flagFull, flagLock},
+	},
+	{
+		name:  "dry-run",
+		short: "show what the mover would move",
+		long: `Plan every enabled dataset like run-once and show what would move.
+Take no lock and change nothing.`,
+		examples: []string{
+			"zfs-tierd dry-run",
+			"zfs-tierd dry-run --min-age 2h -v",
+			"zfs-tierd dry-run --emergency",
+		},
+		flags: []flagSpec{flagMinAge, flagEmergency, flagVerbose, flagLock},
+	},
+	{
+		name:  "daemon",
+		short: "run the mover every night (systemd service)",
+		long: `Run the mover once per schedule window and an emergency run when the SSD
+fills up; close windows left open by a crash. Started by zfs-tierd.service.
+SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
+		examples: []string{
+			"systemctl enable --now zfs-tierd",
+			"systemctl reload zfs-tierd   # read the changed config",
+		},
+		flags: []flagSpec{flagLock, flagRecoverInterval},
+	},
+	{
+		name:  "run-once",
+		short: "move files to the HDDs now (manual run)",
+		long: `Move files from the SSD to the HDDs now, until the schedule window ends.
+Outside the window do nothing unless --now is given. Close windows left
+open by a crash first. The daemon does this every night by itself.`,
+		examples: []string{
+			"zfs-tierd run-once --now",
+			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
+			"zfs-tierd run-once --emergency",
+		},
+		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagVerbose, flagLock},
+	},
+	{
+		name: "move", args: "PATH ...", nargs: -1,
+		short: "move files to the HDDs or the SSD now",
+		usage: []string{
+			"move --target ssd|hdd [FLAGS] PATH ...",
+			"move --target ssd|hdd [FLAGS] --dataset DATASET",
+		},
+		long: `Move files and directories of a configured tree to the HDDs or the SSD
+now. Show an overview first and ask; without a terminal, pass --yes.`,
+		examples: []string{
+			"zfs-tierd move --target hdd /tank/data/old-photos",
+			"zfs-tierd move --target ssd --yes /tank/data/project",
+			"zfs-tierd move --target hdd --dataset tank/data/archive",
+		},
+		flags: []flagSpec{flagTarget, flagDataset, flagYes, flagDryRun, flagVerbose, flagLock},
+	},
+	{
+		name:  "recover",
+		short: "close windows left open by a crash",
+		long: `Close tiering windows left open by a crash: restore special_small_blocks
+from the journal. Do nothing while a mover holds the lock. run-once and
+the daemon do this by themselves.`,
+		examples: []string{
+			"zfs-tierd recover",
+			"zfs-tierd recover --all",
+		},
+		flags: []flagSpec{flagAll, flagLock},
+	},
+	{
+		name: "completion", args: strings.Join(shells, "|"), nargs: 1,
+		short: "print a shell completion script",
+		long:  `Print the completion script for bash, zsh or fish. Runs without root.`,
+		examples: []string{
+			"zfs-tierd completion bash > /etc/bash_completion.d/zfs-tierd",
+			`zfs-tierd completion zsh > "${fpath[1]}/_zfs-tierd"`,
+			"zfs-tierd completion fish > ~/.config/fish/completions/zfs-tierd.fish",
+		},
+	},
+	{
+		name:  "help",
+		short: "show this help or the guide pages of all commands",
+		long: `Show the commands and the global flags, like zfs-tierd --help. With
+--guide, show the guide pages of all commands in one piece, in a pager on
+a terminal. For one command: zfs-tierd COMMAND --help. Runs without root.`,
+		examples: []string{
+			"zfs-tierd help",
+			"zfs-tierd help --guide",
+			"zfs-tierd help --guide > zfs-tierd-guide.txt   # plain text, no pager",
+		},
+		flags: []flagSpec{flagGuide},
+	},
+}
+
+func findCommand(name string) *command {
+	for i := range commands {
+		if commands[i].name == name {
+			return &commands[i]
+		}
+	}
+	return nil
+}
+
+// allows reports whether the flag (long or short name) is valid for c.
+func (c *command) allows(name string) bool {
+	if name == "help" || name == "h" || slices.ContainsFunc(globalFlags, func(f flagSpec) bool { return f.name == name }) {
+		return true
+	}
+	return slices.ContainsFunc(c.flags, func(f flagSpec) bool { return f.name == name || f.short == name })
+}
+
+// writeFlags prints an aligned flag list.
+func writeFlags(b *strings.Builder, flags []flagSpec) {
+	w := 0
+	for _, f := range flags {
+		w = max(w, len(f.spell()))
+	}
+	for _, f := range flags {
+		fmt.Fprintf(b, "  %-*s  %s\n", w, f.spell(), f.desc)
+	}
+}
+
+// generalUsage is the usage line of the general help.
+const generalUsage = "zfs-tierd [FLAGS] COMMAND"
+
+// usageText is the general help: commands and global flags.
+func usageText() string {
+	var b strings.Builder
+	b.WriteString("Usage: " + generalUsage + "\nCommands:\n")
+	w := 0
+	for _, c := range commands {
+		w = max(w, len(c.name))
+	}
+	for _, c := range commands {
+		fmt.Fprintf(&b, "  %-*s  %s\n", w, c.name, c.short)
+	}
+	b.WriteString("\nFlags (before or after the command):\n")
+	writeFlags(&b, globalFlags)
+	b.WriteString(`
+Start with "zfs-tierd setup". More: zfs-tierd COMMAND --help, man zfs-tierd
+`)
+	return b.String()
+}
+
+// usageLines returns the usage lines of c, each starting "zfs-tierd ".
+func (c *command) usageLines() []string {
+	if len(c.usage) > 0 {
+		ls := make([]string, len(c.usage))
+		for i, u := range c.usage {
+			ls[i] = "zfs-tierd " + u
+		}
+		return ls
+	}
+	s := "zfs-tierd " + c.name
+	if len(c.flags) > 0 {
+		s += " [FLAGS]"
+	}
+	if c.args != "" {
+		s += " " + c.args
+	}
+	return []string{s}
+}
+
+// usageBlock is "Usage: …" with further usage lines aligned below.
+func (c *command) usageBlock() string {
+	var b strings.Builder
+	for i, u := range c.usageLines() {
+		if i == 0 {
+			b.WriteString("Usage: " + u + "\n")
+		} else {
+			b.WriteString("       " + u + "\n")
+		}
+	}
+	return b.String()
+}
+
+// helpText is the help of one command: the short form of its guide page.
+func (c *command) helpText() string {
+	var b strings.Builder
+	b.WriteString(c.usageBlock())
+	b.WriteString("\n" + c.long + "\n")
+	if len(c.flags) > 0 {
+		b.WriteString("\nFlags:\n")
+		writeFlags(&b, c.flags)
+	}
+	b.WriteString("\nExamples:\n")
+	for _, e := range c.examples {
+		b.WriteString("  " + e + "\n")
+	}
+	fmt.Fprintf(&b, "\nGlobal flags: zfs-tierd --help. More: man zfs-tierd-%s\n", c.name)
+	return b.String()
+}

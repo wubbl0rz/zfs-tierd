@@ -1,0 +1,3 @@
+BRT: used 8388608; saved 8388608; ratio 2.00x
+BRT: vdev 0: refcnt 64; used 8388608; saved 8388608
+BRT: vdev 1: empty

@@ -1,0 +1,93 @@
+[Unit]
+Description=zfs-tierd: SSD to HDD tiering daemon
+After=zfs-import.target zfs-mount.service
+# Ready only after the initial recover: after a power loss open tiering
+# windows are closed before anything writes again.
+Before=smbd.service nfs-server.service pve-guests.service
+# No Requires=zfs-mount.service: if one dataset fails to mount, the boot
+# recover must still run.
+
+[Service]
+Type=notify
+# Files: config.yaml and the state files (pool-health.json,
+# night-<pool>.jsonl) live next to the binary, here /opt/zfs-tierd.
+# Other places:
+#   ExecStart=/opt/zfs-tierd/zfs-tierd --config /etc/zfs-tierd/config.yaml --state-dir /var/lib/zfs-tierd daemon
+# (then pass the same flags to ExecStopPost). --config does not move the
+# state files. A package build sets both defaults at build time instead:
+#   go build -ldflags "-X main.defaultConfig=/etc/zfs-tierd/config.yaml -X main.defaultStateDir=/var/lib/zfs-tierd"
+# Lock files stay in /run.
+ExecStart=/opt/zfs-tierd/zfs-tierd daemon
+ExecReload=/bin/kill -HUP $MAINPID
+# Runs after every exit, also after SIGKILL or a crash: close the windows
+# the daemon may have left open (lock is free by then).
+ExecStopPost=/opt/zfs-tierd/zfs-tierd recover
+Restart=on-failure
+RestartSec=30
+# Exit 2 (usage error, running inside a container) does not get better
+# by retrying.
+RestartPreventExitStatus=2
+# Above the daemon's own bound of the recover before it is ready (2 min,
+# plus 3 s to kill a hung zfs command): systemd's default of 90 s would
+# fail the start and release smbd, NFS and guests while windows may
+# still be open.
+TimeoutStartSec=4min
+# Above the daemon's own wait for a cancelled mover (3 min).
+TimeoutStopSec=5min
+# SIGTERM to the daemon only: it stops its rewrite and zfs children
+# itself, so a stop is not reported as a failed rewrite. Anything left
+# gets SIGKILL.
+KillMode=mixed
+Nice=10
+NoNewPrivileges=yes
+# Only the capabilities zfs-tierd, zfs, zdb and smartctl need (the
+# program drops the others itself too): SYS_ADMIN for the ZFS ioctls,
+# DAC_OVERRIDE and FOWNER to scan and rewrite every user's files and keep
+# their atime, LEASE for the open-file probe, SYS_PTRACE to see a running
+# zfs send, SYS_RAWIO for smartctl.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_FOWNER CAP_LEASE CAP_SYS_PTRACE CAP_SYS_RAWIO
+# No network: it talks to /dev/zfs, /proc and journald; sd_notify is a
+# unix socket, the ZFS tools may use netlink.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+# Nothing it runs loads modules, reads the kernel log, sets the clock or
+# the hostname, switches personality, runs realtime, makes namespaces or
+# writable code (Go and the ZFS tools have no JIT).
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+# Not set on purpose: ProtectSystem, ProtectHome, PrivateTmp and
+# PrivateDevices hide or freeze pool mounts (/home, /usr, /tmp) and
+# /dev/zfs; ProtectProc and ProcSubset hide the processes and /proc/sys
+# the open-file and zfs send checks read; ProtectKernelTunables makes
+# /sys read-only for the ZFS tools; RestrictSUIDSGID blocks openat2,
+# which every file access uses.
+# Under memory pressure the mover and its zdb child are the first victims
+# of the OOM killer, not VMs, containers or file services; the next night
+# simply tries again.
+OOMScoreAdjust=1000
+# A child killed for memory (zdb) must not stop the daemon: systemd's
+# default OOMPolicy=stop would stop the whole unit. The daemon logs the
+# kill and tries again the next night; if the daemon itself is killed,
+# Restart= and ExecStopPost= take over.
+OOMPolicy=continue
+# Memory limit for the daemon and its zdb and rewrite children; unset (the
+# default) means unlimited. Set it with `systemctl edit zfs-tierd`, e.g.
+# MemoryMax=4G or MemoryMax=50%. Sizing: 1 GB + 0.6 GB per million files
+# of the largest pool, plus (zdb) up to 1.3 GB per million dedup'd and
+# 0.15 GB per million block-cloned blocks anywhere in the pool. Too low
+# and zdb is killed: the log says "zdb was killed (signal 9) – most
+# likely out of memory".
+# Environment=GOGC=50 cuts zfs-tierd's own peak by 6-19 %; GOMEMLIMIT
+# (e.g. MemoryMax minus 1G) by 21-31 %; never GOGC=off.
+#MemoryMax=4G
+
+[Install]
+# Pulled in with ZFS at boot (zfs.target is part of multi-user.target).
+WantedBy=zfs.target

@@ -1,0 +1,48 @@
+# zfs-tierd completion
+
+<!-- BEGIN GENERATED synopsis: go test ./cmd/zfs-tierd -run TestGuides -update -->
+## Synopsis
+
+```
+zfs-tierd completion bash|zsh|fish
+```
+<!-- END GENERATED synopsis -->
+
+## Description
+
+`completion` prints a completion script for bash, zsh or fish to stdout.
+It completes the commands, the flags of each command, the values of
+`--log-format` and `--target`, files for `--config`, `--lock` and the
+paths of `move`, directories for `--state-dir`, and dataset names (from
+`zfs list`) for `setup` and `--dataset`.
+
+Like `help`, it runs without root.
+
+<!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
+## Flags
+
+No flags of its own.
+
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+<!-- END GENERATED flags -->
+
+## Examples
+
+Install the script for all users (bash) or for yourself (zsh, fish):
+
+```
+zfs-tierd completion bash > /etc/bash_completion.d/zfs-tierd
+zfs-tierd completion zsh > "${fpath[1]}/_zfs-tierd"
+zfs-tierd completion fish > ~/.config/fish/completions/zfs-tierd.fish
+```
+
+Open a new shell afterwards.
+
+## Exit status
+
+- 0: the script was printed.
+- 2: no shell or an unknown shell given.
+
+## See also
+
+[zfs-tierd](README.md), bash(1), zsh(1), fish(1).

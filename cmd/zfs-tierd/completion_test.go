@@ -1,0 +1,239 @@
+package main
+
+import (
+	"bytes"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestCompletion(t *testing.T) {
+	for _, sh := range shells {
+		var buf bytes.Buffer
+		if err := writeCompletion(&buf, sh); err != nil {
+			t.Fatal(sh, err)
+		}
+		for _, c := range commands {
+			if !strings.Contains(buf.String(), c.name) {
+				t.Errorf("%s: command %s missing", sh, c.name)
+			}
+		}
+		for _, f := range allFlags() {
+			if !strings.Contains(buf.String(), f.name) {
+				t.Errorf("%s: flag --%s missing", sh, f.name)
+			}
+		}
+		// Syntax check with the shell itself when it is installed.
+		if _, err := exec.LookPath(sh); err != nil {
+			continue
+		}
+		p := filepath.Join(t.TempDir(), "c."+sh)
+		if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(sh, "-n", p).CombinedOutput(); err != nil {
+			t.Errorf("%s -n: %v\n%s", sh, err, out)
+		}
+	}
+	if err := writeCompletion(&bytes.Buffer{}, "tcsh"); err == nil {
+		t.Error("tcsh accepted")
+	}
+}
+
+// fakeZFS puts a zfs into PATH that lists two datasets, for the dataset
+// completion of setup.
+func fakeZFS(t *testing.T) string {
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf 'tank/a\\ntank/b\\n'\n"
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir + ":" + os.Getenv("PATH")
+}
+
+func completionFile(t *testing.T, shell string) string {
+	var buf bytes.Buffer
+	if err := writeCompletion(&buf, shell); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "c."+shell)
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// completionCases: command line up to the cursor, expected candidates.
+var completionCases = []struct {
+	line string
+	want string
+}{
+	{"zfs-tierd ", "setup check dry-run daemon run-once move recover completion help"},
+	{"zfs-tierd h", "help"},
+	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd r", "run-once recover"},
+	{"zfs-tierd run-once --", "--now --min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd --debug run-once --", "--now --min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd run-once --min-age ", "0 1h 2h 24h 7d"},
+	{"zfs-tierd dry-run --min-age ", "0 1h 2h 24h 7d"},
+	{"zfs-tierd --config /x/c.yaml dry-run --", "--min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd check --", "--full --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd dry-run -", "--min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd recover --", "--all --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd daemon --", "--lock --recover-interval --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd daemon --recover-interval ", "1m 5m 15m"},
+	{"zfs-tierd setup --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd setup ", "tank/a tank/b"},
+	{"zfs-tierd completion ", "bash zsh fish"},
+	{"zfs-tierd --log-format ", "auto pretty text json"},
+	{"zfs-tierd run-once --log-format j", "json"},
+	{"zfs-tierd move --", "--target --dataset --yes --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd move --target ", "ssd hdd"},
+	{"zfs-tierd move --target hdd --dataset ", "tank/a tank/b"},
+}
+
+func sameSet(got, want string) bool {
+	g, w := strings.Fields(got), strings.Fields(want)
+	slices.Sort(g)
+	slices.Sort(w)
+	return slices.Equal(g, w)
+}
+
+// TestBashCompletion sources the script and evaluates COMPREPLY.
+func TestBashCompletion(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	script := completionFile(t, "bash")
+	for _, tc := range completionCases {
+		words := strings.Split(tc.line, " ") // trailing space: empty current word
+		var quoted []string
+		for _, w := range words {
+			quoted = append(quoted, "'"+w+"'")
+		}
+		prog := fmt.Sprintf(`source %q
+COMP_WORDS=(%s)
+COMP_CWORD=%d
+_zfs_tierd
+echo "${COMPREPLY[*]}"`, script, strings.Join(quoted, " "), len(words)-1)
+		cmd := exec.Command("bash", "--norc", "--noprofile", "-c", prog)
+		cmd.Env = append(os.Environ(), "PATH="+fakeZFS(t))
+		out, err := cmd.CombinedOutput()
+		if err != nil || !sameSet(string(out), tc.want) {
+			t.Errorf("bash %q: got %q (err %v), want %q", tc.line, out, err, tc.want)
+		}
+	}
+}
+
+// TestFishCompletion asks fish for the candidates (complete -C).
+func TestFishCompletion(t *testing.T) {
+	if _, err := exec.LookPath("fish"); err != nil {
+		t.Skip("fish not installed")
+	}
+	script := completionFile(t, "fish")
+	for _, tc := range completionCases {
+		cmd := exec.Command("fish", "--no-config", "-c", fmt.Sprintf("source %s; complete -C %s", fishQuote(script), fishQuote(tc.line)))
+		cmd.Env = append(os.Environ(), "PATH="+fakeZFS(t))
+		out, err := cmd.CombinedOutput()
+		var got []string
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if c, _, _ := strings.Cut(l, "\t"); c != "" {
+				got = append(got, c)
+			}
+		}
+		// fish also offers -v next to --verbose.
+		want := tc.want
+		if strings.Contains(want, "--verbose") && strings.HasSuffix(tc.line, " -") {
+			want += " -v"
+		}
+		if err != nil || !sameSet(strings.Join(got, " "), want) {
+			t.Errorf("fish %q: got %q (err %v), want %q", tc.line, got, err, want)
+		}
+	}
+}
+
+// TestStateDirCompletion: --state-dir completes directories only.
+func TestStateDirCompletion(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{"d1", "d2"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	line := "zfs-tierd --state-dir " + dir + "/"
+	if _, err := exec.LookPath("bash"); err == nil {
+		prog := fmt.Sprintf(`source %q
+COMP_WORDS=(zfs-tierd --state-dir %q)
+COMP_CWORD=2
+_zfs_tierd
+echo "${COMPREPLY[*]}"`, completionFile(t, "bash"), dir+"/")
+		out, err := exec.Command("bash", "--norc", "--noprofile", "-c", prog).Output() // compopt complains outside completion
+		if want := dir + "/d1 " + dir + "/d2"; err != nil || !sameSet(string(out), want) {
+			t.Errorf("bash %q: got %q (err %v), want %q", line, out, err, want)
+		}
+	}
+	if _, err := exec.LookPath("fish"); err == nil {
+		out, err := exec.Command("fish", "--no-config", "-c", fmt.Sprintf("source %s; complete -C %s",
+			fishQuote(completionFile(t, "fish")), fishQuote(line))).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), dir+"/d1/") || strings.Contains(string(out), "file") {
+			t.Errorf("fish %q: got %q (err %v)", line, out, err)
+		}
+	}
+}
+
+func TestParseInterleaved(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		pos  string
+		now  bool
+	}{
+		{[]string{"run-once", "--now"}, "run-once", true},
+		{[]string{"--now", "run-once"}, "run-once", true},
+		{[]string{"setup", "a/b", "--debug", "c/d"}, "setup a/b c/d", false},
+		{[]string{"setup", "--", "--odd"}, "setup --odd", false},
+	} {
+		fs := flag.NewFlagSet("t", flag.ContinueOnError)
+		now := fs.Bool("now", false, "")
+		fs.Bool("debug", false, "")
+		pos, err := parseInterleaved(fs, tc.args)
+		if err != nil || strings.Join(pos, " ") != tc.pos || *now != tc.now {
+			t.Errorf("%v: pos=%v now=%v err=%v", tc.args, pos, *now, err)
+		}
+	}
+}
+
+// TestMovePathCompletion: the arguments of move complete paths (files
+// and directories).
+func TestMovePathCompletion(t *testing.T) {
+	dir := t.TempDir()
+	os.Mkdir(filepath.Join(dir, "d1"), 0o755)
+	os.WriteFile(filepath.Join(dir, "f1"), nil, 0o644)
+	line := "zfs-tierd move --target hdd " + dir + "/"
+	if _, err := exec.LookPath("bash"); err == nil {
+		prog := fmt.Sprintf(`source %q
+COMP_WORDS=(zfs-tierd move --target hdd %q)
+COMP_CWORD=4
+_zfs_tierd
+echo "${COMPREPLY[*]}"`, completionFile(t, "bash"), dir+"/")
+		out, err := exec.Command("bash", "--norc", "--noprofile", "-c", prog).Output()
+		if want := dir + "/d1 " + dir + "/f1"; err != nil || !sameSet(string(out), want) {
+			t.Errorf("bash %q: got %q (err %v), want %q", line, out, err, want)
+		}
+	}
+	if _, err := exec.LookPath("fish"); err == nil {
+		out, err := exec.Command("fish", "--no-config", "-c", fmt.Sprintf("source %s; complete -C %s",
+			fishQuote(completionFile(t, "fish")), fishQuote(line))).CombinedOutput()
+		if err != nil || !strings.Contains(string(out), dir+"/d1/") || !strings.Contains(string(out), dir+"/f1") {
+			t.Errorf("fish %q: got %q (err %v)", line, out, err)
+		}
+	}
+}

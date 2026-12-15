@@ -1,0 +1,64 @@
+
+MOS Configuration:
+        version: 5000
+        name: 'tiertest'
+        state: 0
+        txg: 4
+        pool_guid: 13440849014822894648
+        errata: 0
+        min_alloc: 512
+        max_alloc: 512
+        hostid: 1139283619
+        hostname: 'testhost'
+        com.delphix:has_per_vdev_zaps
+        vdev_children: 2
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 13440849014822894648
+            create_txg: 4
+            com.klarasystems:vdev_zap_root: 65
+            children[0]:
+                type: 'file'
+                id: 0
+                guid: 17094363919838703251
+                path: '/var/tmp/tiertest/hdd1.img'
+                metaslab_array: 137
+                metaslab_shift: 27
+                ashift: 9
+                asize: 2142765056
+                min_alloc: 512
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_leaf: 66
+                com.delphix:vdev_zap_top: 67
+            children[1]:
+                type: 'mirror'
+                id: 1
+                guid: 4760626297917328298
+                metaslab_array: 128
+                metaslab_shift: 27
+                ashift: 9
+                asize: 2142765056
+                min_alloc: 512
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 68
+                children[0]:
+                    type: 'file'
+                    id: 0
+                    guid: 18032588657412143546
+                    path: '/var/tmp/tiertest/ssd1.img'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 69
+                children[1]:
+                    type: 'file'
+                    id: 1
+                    guid: 16164610511722260682
+                    path: '/var/tmp/tiertest/ssd2.img'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 70
+        features_for_read:
+            com.delphix:hole_birth
+            com.delphix:embedded_data
+            com.klarasystems:vdev_zaps_v2

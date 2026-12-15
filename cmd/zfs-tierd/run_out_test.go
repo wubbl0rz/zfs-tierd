@@ -1,0 +1,181 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+)
+
+const mib = 1 << 20
+
+var testCfg = &config.Config{Datasets: []config.Dataset{{Name: "tiertest/data"}, {Name: "tiertest/enc"}}}
+
+func TestReportDryRun(t *testing.T) {
+	var buf bytes.Buffer
+	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, false)
+	r.add(dsRow{Name: "tiertest/data", Status: "ready", Numbers: true, Files: 3, Bytes: 1536 * mib, Skipped: 2, Filesystems: 3})
+	r.add(dsRow{Name: "tiertest/enc", Status: "locked"})
+	r.finish(0)
+	want := "" +
+		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      3    1.5 GiB        -        2            3  ready\n" +
+		"tiertest/enc       -          -        -        -            -  locked\n" +
+		"\n" +
+		"would move 3 files, 1.5 GiB\n"
+	if buf.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
+	}
+}
+
+func TestReportRunOnce(t *testing.T) {
+	var buf bytes.Buffer
+	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, true)
+	r.add(dsRow{Name: "tiertest/data", Status: "done", Numbers: true, Files: 3, Bytes: 1536 * mib,
+		Correct: 1, Skipped: 2, Windows: 41, Duration: 124 * time.Second, Filesystems: 1})
+	r.add(dsRow{Name: "tiertest/enc", Status: "locked"})
+	r.finish(124 * time.Second)
+	want := "" +
+		"DATASET        FILES       SIZE  CORRECT  SKIPPED  WINDOWS  DURATION  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      3    1.5 GiB        1        2       41  2m04s               1  done\n" +
+		"tiertest/enc       -          -        -        -        -  -                   -  locked\n" +
+		"\n" +
+		"moved 3 files, 1.5 GiB in 2m04s, corrected 1 file\n"
+	if buf.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
+	}
+}
+
+func TestReportVerbose(t *testing.T) {
+	var buf bytes.Buffer
+	r := newReport(ui.New(&buf, &buf, false, false, true), testCfg, false)
+	r.add(dsRow{Name: "tiertest/data", Status: "ready", Numbers: true, Files: 1, Bytes: 4 * mib, Correct: 1, Skipped: 1, Filesystems: 2,
+		SkippedMembers: []mover.SkippedMember{{Name: "tiertest/data/locked", Reason: "locked (encryption key not loaded)"}},
+		Outcomes: []mover.FileOutcome{
+			{Rel: "z/skip.bin", Size: 12 * mib, SSD: 12 * mib, Action: mover.ActSkip, Reason: "pinned"},
+			{Rel: "inbox/scan.pdf", Size: 2 * mib, Action: mover.ActCorrect, Reason: "window"},
+			{Rel: "docs/report.pdf", Size: 4 * mib, SSD: 4 * mib, Action: mover.ActMove},
+			{Rel: "tiertest/data/away:x.bin", Size: mib, SSD: mib, Action: mover.ActMove},
+		}})
+	r.add(dsRow{Name: "tiertest/enc", Status: "locked"})
+	r.finish(0)
+	want := "" +
+		"tiertest/data\n" +
+		"member tiertest/data/locked skipped: locked (encryption key not loaded)\n" +
+		"ACTION   FILE                          SIZE       SSD  REASON\n" +
+		"move     docs/report.pdf            4.0 MiB   4.0 MiB  -\n" +
+		"move     tiertest/data/away:x.bin   1.0 MiB   1.0 MiB  -\n" +
+		"correct  inbox/scan.pdf             2.0 MiB         -  window\n" +
+		"skip     z/skip.bin                12.0 MiB  12.0 MiB  pinned\n" +
+		"\n" +
+		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      1    4.0 MiB        1        1            2  ready\n" +
+		"tiertest/enc       -          -        -        -            -  locked\n" +
+		"\n" +
+		"would move 1 file, 4.0 MiB, correct 1 file\n"
+	if buf.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
+	}
+}
+
+func TestSummary(t *testing.T) {
+	for _, tc := range []struct {
+		run            bool
+		files, correct int
+		want           string
+	}{
+		{false, 0, 0, "nothing to move"},
+		{false, 0, 2, "nothing to move, would correct 2 files"},
+		{true, 0, 0, "nothing to move"},
+		{true, 0, 1, "nothing to move, corrected 1 file"},
+		{true, 1, 0, "moved 1 file, 1.0 MiB in 41s"},
+	} {
+		r := &report{run: tc.run, files: tc.files, correct: tc.correct, bytes: uint64(tc.files) * mib}
+		if got := r.summary(41 * time.Second); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
+		}
+	}
+}
+
+func TestCompactDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0: "0s", 41 * time.Second: "41s", 124 * time.Second: "2m04s", 62*time.Minute + 5*time.Second: "1h02m",
+	} {
+		if got := compactDuration(d); got != want {
+			t.Errorf("%v: %q", d, got)
+		}
+	}
+}
+
+func TestProgressLine(t *testing.T) {
+	p := mover.Progress{Done: 412 * mib, Total: 1536 * mib, Windows: 12}
+	want := "tiertest/data  412.0 MiB / 1.5 GiB  26%  window 12  eta 0:27"
+	if got := progressLine("tiertest/data", p, 10*time.Second); got != want {
+		t.Errorf("got %q", got)
+	}
+	if got := progressLine("d", mover.Progress{Total: mib}, 0); got != "d  0 B / 1.0 MiB  0%" {
+		t.Errorf("start: %q", got)
+	}
+}
+
+func TestRunExit(t *testing.T) {
+	for _, tc := range []struct {
+		datasets, rewrite, want int
+		log                     string
+	}{
+		{0, 0, 0, ""},
+		{1, 0, 1, ""},
+		{0, 3, 1, "zfs rewrite failed for 3 files"},
+	} {
+		var buf bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&buf, nil))
+		if got := runExit(log, tc.datasets, tc.rewrite); got != tc.want {
+			t.Errorf("%+v: exit %d", tc, got)
+		}
+		if tc.log == "" && buf.Len() > 0 || tc.log != "" && !strings.Contains(buf.String(), "level=ERROR msg=\""+tc.log+"\"") {
+			t.Errorf("%+v: log %q", tc, buf.String())
+		}
+	}
+}
+
+// The abort message names a journal-only failure: the window is
+// closed then, only its journal is left.
+func TestAbortMsg(t *testing.T) {
+	journal := fmt.Errorf("%w: %w", mover.ErrCloseWindow, fmt.Errorf("tank/data: %w: %w", zfs.ErrJournalNotRemoved, errors.New("exit 1")))
+	if got := abortMsg(journal); got != "aborting run: a tiering window is closed but its journal could not be removed" {
+		t.Errorf("journal only: %q", got)
+	}
+	restore := fmt.Errorf("%w: %w", mover.ErrCloseWindow, errors.New("zfs set: exit 1"))
+	if got := abortMsg(restore); got != "aborting run: a tiering window could not be closed" {
+		t.Errorf("restore failed: %q", got)
+	}
+}
+
+// A plan that failed because zdb was SIGKILLed from outside is logged as
+// out of memory with the sizing hint and the MemoryMax fix.
+func TestLogPlanErrorKilled(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	killed := &zfs.CmdError{Cmd: "zdb -bbbbb -L tank", Err: &zfs.KilledError{Tool: "zdb", Err: errors.New("signal: killed"), OOM: zfs.OOMYes}}
+	logPlanError(log, "dataset skipped", "tank/data", fmt.Errorf("inventory of tank/data failed, dataset skipped tonight: %w", killed))
+	l := logs.String()
+	for _, want := range []string{`level=ERROR msg="zdb was killed by the OOM killer (signal 9): out of memory (OOM killer or MemoryMax)" dataset=tank/data`,
+		"hint=", "per million files", `fix="systemctl edit zfs-tierd`, "MemoryMax="} {
+		if !strings.Contains(l, want) {
+			t.Errorf("log lacks %q:\n%s", want, l)
+		}
+	}
+	logs.Reset()
+	logPlanError(log, "dataset skipped", "tank/data", errors.New("zdb: exit 1"))
+	if !strings.Contains(logs.String(), `level=ERROR msg="dataset skipped" dataset=tank/data err="zdb: exit 1"`) {
+		t.Errorf("plain error:\n%s", logs.String())
+	}
+}

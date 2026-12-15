@@ -1,0 +1,10 @@
+tiertest-fx	54	1	1796471103	-
+tiertest-fx/clone	171	23	1796471103	tiertest-fx/data@s1
+tiertest-fx/cp2	195	31	1796471103	-
+tiertest-fx/data	151	9	1796471103	-
+tiertest-fx/data@s1	157	14	1796471103	-
+tiertest-fx/data@s2	162	19	1796471103	-
+tiertest-fx/enc	203	33	1796471103	-
+tiertest-fx/enc@s1	267	38	1796471103	-
+tiertest-fx/h	182	24	1796471103	-
+tiertest-fx/h@s1	189	29	1796471103	-

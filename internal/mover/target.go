@@ -1,0 +1,336 @@
+package mover
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/zfs"
+)
+
+// `zfs-tierd move` is a run with a target filter: the same
+// plan and the same moves as a night, but only for the files given, to
+// the HDDs or to the SSD, regardless of the schedule and min_age.
+
+// Tier is where move puts its targets.
+type Tier string
+
+const (
+	ToHDD Tier = "hdd"
+	ToSSD Tier = "ssd"
+)
+
+// Target is the filter of a move run.
+type Target struct {
+	To    Tier
+	Items []TargetItem
+}
+
+// TargetItem is one target: a file or directory of a tree member, or a
+// whole member with the members below it (--dataset).
+type TargetItem struct {
+	// Arg is the target as given on the command line.
+	Arg string
+	// Dataset is the configured dataset whose tree holds the target,
+	// Member the filesystem.
+	Dataset string
+	Member  string
+	// Rel is the path relative to the member's mountpoint ("" for a
+	// whole member).
+	Rel string
+	// Ino and Btime (creation time, unix seconds; 0 unknown) identify
+	// the file or directory.
+	Ino   uint64
+	Btime int64
+	IsDir bool
+	// Whole: the member and every member of the tree below it.
+	Whole bool
+}
+
+// Datasets returns the configured datasets with a target, in the order
+// of the config.
+func (t *Target) Datasets(cfg []config.Dataset) []config.Dataset {
+	var out []config.Dataset
+	for _, d := range cfg {
+		if slices.ContainsFunc(t.Items, func(it TargetItem) bool { return it.Dataset == d.Name }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// covers reports whether item applies to member of dataset.
+func (it TargetItem) covers(dataset, member string) bool {
+	if it.Dataset != dataset {
+		return false
+	}
+	return it.Member == member || it.Whole && strings.HasPrefix(member, it.Member+"/")
+}
+
+// Keep returns the keep entry of the item (move --target ssd).
+func (it TargetItem) Keep(until time.Time) KeepEntry {
+	return KeepEntry{Dataset: it.Dataset, Member: it.Member, Path: it.Arg, Inode: it.Ino, Btime: it.Btime,
+		IsDir: it.IsDir, Whole: it.Whole, Until: until}
+}
+
+// marks returns the marks of the items that apply to member of dataset
+// and the index of an item covering the whole member (-1 if none).
+func (t *Target) marks(dataset, member string) (marks, int) {
+	ms := marks{}
+	whole := -1
+	for i, it := range t.Items {
+		if !it.covers(dataset, member) {
+			continue
+		}
+		if it.Whole {
+			whole = i
+			continue
+		}
+		ms.add(it.Ino, it.Btime, it.Btime != 0, it.IsDir, i)
+	}
+	return ms, whole
+}
+
+// TargetError is a target that cannot be moved (exit 2: a wrong
+// argument).
+type TargetError struct {
+	Arg  string
+	Msg  string
+	Hint string // "" if none
+}
+
+func (e *TargetError) Error() string {
+	s := e.Arg + ": " + e.Msg
+	if e.Hint != "" {
+		s += " (" + e.Hint + ")"
+	}
+	return s
+}
+
+// treeMember is a filesystem of a configured tree for the resolution.
+type treeMember struct {
+	dataset, name, mountpoint string
+	skip                      *SkippedMember // why the mover leaves it alone, nil if usable
+}
+
+// Resolver turns the arguments of move into targets.
+type Resolver struct {
+	ZFS *zfs.Client
+	// MountInfo is the mount table (scan.MountInfo).
+	MountInfo string
+	// Datasets are the configured datasets (disabled ones only name the
+	// error).
+	Datasets []config.Dataset
+	// Warn receives notes about a target (a directory holding the
+	// mountpoint of another member, whose files it does not include).
+	Warn func(msg string, attrs ...any)
+
+	members []treeMember
+}
+
+// load reads the trees of the enabled configured datasets.
+func (r *Resolver) load(ctx context.Context) error {
+	if r.members != nil {
+		return nil
+	}
+	r.members = []treeMember{}
+	for _, d := range r.Datasets {
+		if !d.IsEnabled() {
+			continue
+		}
+		t, err := r.ZFS.DatasetTree(ctx, d.Name)
+		if err != nil {
+			return fmt.Errorf("dataset %s: %w", d.Name, err)
+		}
+		if err := ResolveLegacy(r.MountInfo, t); err != nil {
+			return fmt.Errorf("dataset %s: mountpoint=legacy members: %w", d.Name, err)
+		}
+		for _, n := range t.Filesystems {
+			m := treeMember{dataset: d.Name, name: n.Name, mountpoint: filepath.Clean(n.Props["mountpoint"].Value), skip: MemberSkip(n, nil)}
+			if m.skip == nil && r.MountInfo != "" {
+				if err := MountCheck(r.MountInfo, n.Name, m.mountpoint); err != nil {
+					m.skip = &SkippedMember{Name: n.Name, Status: "skipped", Reason: err.Error()}
+				}
+			}
+			r.members = append(r.members, m)
+		}
+	}
+	return nil
+}
+
+// configured lists the enabled configured datasets for error hints.
+func (r *Resolver) configured() string {
+	var n []string
+	for _, d := range r.Datasets {
+		if d.IsEnabled() {
+			n = append(n, d.Name)
+		}
+	}
+	if len(n) == 0 {
+		return "no dataset is enabled in the config"
+	}
+	return "configured: " + strings.Join(n, ", ")
+}
+
+// Dataset resolves move --dataset ds: a configured dataset or a member
+// of a configured tree, with the members below it.
+func (r *Resolver) Dataset(ctx context.Context, ds string) (TargetItem, error) {
+	if err := r.load(ctx); err != nil {
+		return TargetItem{}, err
+	}
+	for _, m := range r.members {
+		if m.name != ds {
+			continue
+		}
+		if m.skip != nil {
+			return TargetItem{}, &TargetError{Arg: ds, Msg: "the mover skips this filesystem: " + m.skip.Reason, Hint: m.skip.Fix}
+		}
+		it := TargetItem{Arg: ds, Dataset: m.dataset, Member: ds, Whole: true, IsDir: true}
+		var st unix.Statx_t
+		if unix.Statx(unix.AT_FDCWD, m.mountpoint, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_INO|unix.STATX_BTIME, &st) == nil {
+			it.Ino = st.Ino
+			if st.Mask&unix.STATX_BTIME != 0 {
+				it.Btime = st.Btime.Sec
+			}
+		}
+		return it, nil
+	}
+	for _, d := range r.Datasets {
+		if d.Name == ds && !d.IsEnabled() {
+			return TargetItem{}, &TargetError{Arg: ds, Msg: "dataset is disabled in the config"}
+		}
+	}
+	return TargetItem{}, &TargetError{Arg: ds, Msg: "not a configured dataset or a filesystem of a configured tree", Hint: r.configured()}
+}
+
+// Path resolves a file or directory argument: it must lie in
+// a usable member of an enabled configured tree; no symlink anywhere on
+// the path (an error naming it), no mount crossing between the member's
+// mountpoint and the target (the rewrite's safe open, rewrite.Root.Stat);
+// not the mountpoint itself (that is --dataset).
+func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
+	if err := r.load(ctx); err != nil {
+		return TargetItem{}, err
+	}
+	abs, err := filepath.Abs(arg)
+	if err != nil {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
+	}
+	if link, target, err := symlinkOn(abs); errors.Is(err, os.ErrNotExist) {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "no such file or directory"}
+	} else if err != nil {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
+	} else if link == abs {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("is a symlink (-> %s)", target),
+			Hint: "give the real path; move never follows symlinks"}
+	} else if link != "" {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("the path leads through the symlink %s -> %s", link, target),
+			Hint: "give the real path; move never follows symlinks"}
+	}
+	var best *treeMember
+	for i := range r.members {
+		m := &r.members[i]
+		if abs == m.mountpoint || strings.HasPrefix(abs, m.mountpoint+"/") || m.mountpoint == "/" {
+			if best == nil || len(m.mountpoint) > len(best.mountpoint) {
+				best = m
+			}
+		}
+	}
+	if best == nil {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Hint: r.configured()}
+	}
+	if best.skip != nil {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s, which the mover skips: %s", best.name, best.skip.Reason), Hint: best.skip.Fix}
+	}
+	if abs == best.mountpoint {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "is the mountpoint of " + best.name,
+			Hint: "a whole filesystem only with: zfs-tierd move --target <ssd|hdd> --dataset " + shell.Quote(best.name)}
+	}
+	rel := strings.TrimPrefix(abs, strings.TrimSuffix(best.mountpoint, "/")+"/")
+	root, err := rewrite.OpenDir(best.mountpoint)
+	if err != nil {
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("cannot open the mountpoint %s of %s: %v", best.mountpoint, best.name, err)}
+	}
+	defer root.Close()
+	st, err := root.Stat(rel)
+	switch {
+	case errors.Is(err, unix.ELOOP):
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "the path leads through a symlink", Hint: "give the real path; move never follows symlinks"}
+	case errors.Is(err, unix.EXDEV):
+		msg := "the path crosses into another filesystem"
+		if point, src, fstype, ok, _ := scan.MountUnder(r.MountInfo, abs); ok && point != best.mountpoint {
+			msg = fmt.Sprintf("lies on %s (%s) mounted at %s, not on %s", src, fstype, point, best.name)
+		}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: msg,
+			Hint: "only filesystems of a configured tree are moved; a child with its own special_small_blocks is not part of it"}
+	case err != nil:
+		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
+	}
+	it := TargetItem{Arg: arg, Dataset: best.dataset, Member: best.name, Rel: rel, Ino: st.Ino}
+	if st.Mask&unix.STATX_BTIME != 0 {
+		it.Btime = st.Btime.Sec
+	}
+	switch uint32(st.Mode) & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFDIR:
+		it.IsDir = true
+		// Members mounted inside the directory are other filesystems:
+		// not part of this target.
+		for _, m := range r.members {
+			if m.dataset == best.dataset && strings.HasPrefix(m.mountpoint, abs+"/") && r.Warn != nil {
+				r.Warn("a filesystem of the tree is mounted inside the target directory: its files are not included",
+					"target", arg, "member", m.name, "mountpoint", m.mountpoint,
+					"fix", "zfs-tierd move --target <ssd|hdd> --dataset "+shell.Quote(m.name)+"   # to move it as well")
+			}
+		}
+	default:
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "not a regular file or directory"}
+	}
+	return it, nil
+}
+
+// symlinkOn returns the first symlink on the absolute path abs (every
+// prefix, the last component included) and where it points, "" if none.
+// An error if a component does not exist.
+func symlinkOn(abs string) (link, target string, err error) {
+	cur := "/"
+	for c := range strings.SplitSeq(strings.TrimPrefix(abs, "/"), "/") {
+		if c == "" {
+			continue
+		}
+		cur = filepath.Join(cur, c)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return "", "", err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			t, _ := os.Readlink(cur)
+			return cur, t, nil
+		}
+	}
+	return "", "", nil
+}
+
+// Dedupe drops items that name the same target twice.
+func Dedupe(items []TargetItem) []TargetItem {
+	var out []TargetItem
+	for _, it := range items {
+		if !slices.ContainsFunc(out, func(o TargetItem) bool {
+			return o.Dataset == it.Dataset && o.Member == it.Member && o.Whole == it.Whole && o.Ino == it.Ino && o.IsDir == it.IsDir
+		}) {
+			out = append(out, it)
+		}
+	}
+	return out
+}

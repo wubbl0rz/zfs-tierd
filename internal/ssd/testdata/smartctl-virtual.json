@@ -1,0 +1,5 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {"version": [7, 4], "argv": ["smartctl", "-j", "-a", "/dev/vda"], "exit_status": 2,
+    "messages": [{"string": "/dev/vda: Unable to detect device type", "severity": "error"}]}
+}

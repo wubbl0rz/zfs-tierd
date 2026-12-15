@@ -1,0 +1,81 @@
+
+MOS Configuration:
+        version: 5000
+        name: 'tiertest-x'
+        state: 0
+        txg: 53
+        pool_guid: 11780029419538749968
+        errata: 0
+        min_alloc: 4096
+        max_alloc: 4096
+        hostid: 269977077
+        hostname: 'testhost'
+        com.delphix:has_per_vdev_zaps
+        vdev_children: 3
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 11780029419538749968
+            create_txg: 4
+            com.klarasystems:vdev_zap_root: 129
+            children[0]:
+                type: 'file'
+                id: 0
+                guid: 7175377006424637365
+                path: '/var/tmp/tiertest-x/h1'
+                metaslab_array: 269
+                metaslab_shift: 26
+                ashift: 12
+                asize: 1069023232
+                min_alloc: 4096
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_leaf: 130
+                com.delphix:vdev_zap_top: 131
+            children[1]:
+                type: 'indirect'
+                id: 1
+                guid: 9324913271411918450
+                whole_disk: 0
+                metaslab_array: 0
+                metaslab_shift: 26
+                ashift: 12
+                asize: 1069023232
+                min_alloc: 4096
+                is_log: 0
+                non_allocating: 1
+                com.delphix:indirect_object: 404
+                com.delphix:indirect_births: 406
+                create_txg: 4
+                com.delphix:vdev_zap_top: 133
+            children[2]:
+                type: 'mirror'
+                id: 2
+                guid: 17530294280225439616
+                metaslab_array: 256
+                metaslab_shift: 25
+                ashift: 12
+                asize: 532152320
+                min_alloc: 4096
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 134
+                children[0]:
+                    type: 'file'
+                    id: 0
+                    guid: 3916637987173681824
+                    path: '/var/tmp/tiertest-x/s1'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 135
+                children[1]:
+                    type: 'file'
+                    id: 1
+                    guid: 1191467213033361535
+                    path: '/var/tmp/tiertest-x/s2'
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 136
+        features_for_read:
+            com.delphix:hole_birth
+            com.delphix:embedded_data
+            com.klarasystems:vdev_zaps_v2
+            com.delphix:device_removal

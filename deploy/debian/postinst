@@ -1,0 +1,64 @@
+#!/bin/sh
+# postinst of the zfs-tierd package (tools/release.sh). The systemd parts
+# follow what dh_installsystemd generates.
+set -e
+
+if [ "$1" = configure ]; then
+	# A unit from a standalone install (or systemctl edit --full) hides
+	# the package's unit: the daemon would keep running the old binary.
+	old_unit="${DPKG_ROOT:-}/etc/systemd/system/zfs-tierd.service"
+	if [ -f "$old_unit" ] && [ ! -L "$old_unit" ]; then
+		echo "zfs-tierd: WARNING: $old_unit overrides the package's unit; remove it (and /opt/zfs-tierd if unused), then: systemctl daemon-reload" >&2
+	fi
+	# The state directory (keep list, night journals) is not part of the
+	# package, so that "apt remove" keeps it; only root may read it, and
+	# the daemon refuses a state directory root does not own.
+	state="${DPKG_ROOT:-}/var/lib/zfs-tierd"
+	mkdir -p "$state"
+	chown root:root "$state"
+	chmod 0700 "$state"
+	# The default config turns tiering off: the daemon runs, closes
+	# windows left open by a crash and waits for "zfs-tierd setup". Not a
+	# conffile: setup rewrites it, so it is created only when missing. A
+	# symlink is the admin's, even when its target is missing (a dataset
+	# not mounted yet): replacing it would turn tiering off unnoticed.
+	etc="${DPKG_ROOT:-}/etc/zfs-tierd"
+	if [ -L "$etc/config.yaml" ] && [ ! -e "$etc/config.yaml" ]; then
+		echo "zfs-tierd: $etc/config.yaml is a symlink to a missing file; left as it is" >&2
+	elif [ ! -e "$etc/config.yaml" ]; then
+		if [ ! -d "$etc" ]; then
+			mkdir -p "$etc"
+			chown root:root "$etc"
+			chmod 0755 "$etc"
+		fi
+		cp "${DPKG_ROOT:-}/usr/share/zfs-tierd/config.off.yaml" "$etc/config.yaml.dpkg-new"
+		chown root:root "$etc/config.yaml.dpkg-new"
+		chmod 0644 "$etc/config.yaml.dpkg-new"
+		mv "$etc/config.yaml.dpkg-new" "$etc/config.yaml"
+	fi
+fi
+
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-deconfigure ] || [ "$1" = abort-remove ]; then
+	if [ -x /usr/bin/deb-systemd-helper ]; then
+		deb-systemd-helper unmask zfs-tierd.service >/dev/null || true
+		# was-enabled is true on a first installation: enable then.
+		if deb-systemd-helper --quiet was-enabled zfs-tierd.service; then
+			deb-systemd-helper enable zfs-tierd.service >/dev/null || true
+		else
+			deb-systemd-helper update-state zfs-tierd.service >/dev/null || true
+		fi
+	fi
+	if [ -z "${DPKG_ROOT:-}" ] && [ -d /run/systemd/system ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		# An upgrade restarts the daemon: a running mover stops and
+		# closes its window first, the new daemon recovers at its start.
+		if [ -n "$2" ]; then
+			action=restart
+		else
+			action=start
+		fi
+		deb-systemd-invoke "$action" zfs-tierd.service >/dev/null || true
+	fi
+fi
+
+exit 0

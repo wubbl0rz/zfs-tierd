@@ -1,0 +1,369 @@
+package config
+
+import (
+	"flag"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]Size{
+		"0": 0, "4096": 4096, "512MiB": 512 << 20, "1M": 1 << 20, "1m": 1 << 20,
+		"128K": 128 << 10, "1.5G": 3 << 29, "2TiB": 2 << 40, "64KB": 64 << 10,
+	} {
+		if got, err := ParseSize(in); err != nil || got != want {
+			t.Errorf("%q: got %d, %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "M", "-1", "1X", "0.5", "1.1K"} {
+		if _, err := ParseSize(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+	if s := Size(512 << 20).String(); s != "512MiB" {
+		t.Error(s)
+	}
+}
+
+func TestSizeZFS(t *testing.T) {
+	for in, want := range map[Size]string{
+		0: "0", 512: "512", 4096: "4K", 512 << 10: "512K", 1 << 20: "1M",
+		3 << 19: "1536K", 12345: "12345", 1<<20 + 1: "1048577", 2 << 30: "2G", 1 << 40: "1T", 1 << 50: "1024T",
+	} {
+		if got := in.ZFS(); got != want {
+			t.Errorf("Size(%d).ZFS() = %q, want %q", uint64(in), got, want)
+		}
+	}
+}
+
+func TestParseDuration(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"0": 0, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "1d12h": 36 * time.Hour, "90m": 90 * time.Minute,
+	} {
+		if got, err := ParseDuration(in); err != nil || time.Duration(got) != want {
+			t.Errorf("%q: got %v, %v", in, time.Duration(got), err)
+		}
+	}
+	for _, in := range []string{"", "d", "1x", "-1h", "3"} {
+		if _, err := ParseDuration(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+}
+
+func TestDurationString(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		0: "0", 90 * time.Second: "1m30s", 2 * time.Minute: "2m", time.Hour: "1h", 90 * time.Minute: "1h30m",
+		24 * time.Hour: "24h", 36 * time.Hour: "36h", 48 * time.Hour: "2d", 7 * 24 * time.Hour: "7d",
+		60 * time.Hour: "2d12h", time.Hour + 30*time.Second: "1h0m30s",
+	} {
+		if got := Duration(d).String(); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
+		if back, err := ParseDuration(want); err != nil || time.Duration(back) != d {
+			t.Errorf("%q does not parse back to %v: %v, %v", want, d, time.Duration(back), err)
+		}
+	}
+}
+
+func TestSchedule(t *testing.T) {
+	loc := time.UTC
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 4, h, m, 0, 0, loc) }
+	s, err := ParseSchedule("02:00-06:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end, ok := s.EndAfter(at(3, 0)); !ok || !end.Equal(at(6, 0)) {
+		t.Errorf("inside: %v %v", end, ok)
+	}
+	if _, ok := s.EndAfter(at(6, 0)); ok {
+		t.Error("end is outside")
+	}
+	if _, ok := s.EndAfter(at(1, 59)); ok {
+		t.Error("before start is outside")
+	}
+	// Across midnight.
+	s, _ = ParseSchedule("23:00-01:30")
+	if end, ok := s.EndAfter(at(0, 30)); !ok || !end.Equal(at(1, 30)) {
+		t.Errorf("after midnight: %v %v", end, ok)
+	}
+	if end, ok := s.EndAfter(at(23, 30)); !ok || !end.Equal(at(1, 30).AddDate(0, 0, 1)) {
+		t.Errorf("before midnight: %v %v", end, ok)
+	}
+	for _, in := range []string{"", "02:00", "02:00-02:00", "25:00-06:00", "2-6"} {
+		if _, err := ParseSchedule(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+}
+
+func TestParseExampleAndDefaults(t *testing.T) {
+	c, err := Load("../../deploy/config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Batch.MaxBytes != 512<<20 || c.Batch.OpenRatio() != 0.5 || c.Datasets[0].Pool() != "tank" ||
+		c.Path != "../../deploy/config.example.yaml" || c.RewriteFlags.SkipCloned != "auto" || c.Datasets[0].Rules.SnapshotShared != SnapshotMove {
+		t.Fatalf("%+v", c)
+	}
+	c, err = Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := c.Datasets[0]
+	if !d.IsEnabled() || d.SSDValue != 16<<20 || c.Batch.MaxSeconds != 5 || c.RewriteFlags.Physical != "auto" ||
+		c.RewriteFlags.SkipCloned != "auto" || d.Rules.SnapshotShared != SnapshotMove || c.Path != "" {
+		t.Fatalf("defaults: %+v", c)
+	}
+}
+
+func TestSnapshotShared(t *testing.T) {
+	c, err := Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n    rules:\n      snapshot_shared: skip\n  - name: tank/b\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Datasets[0].Rules.SnapshotShared != SnapshotSkip || c.Datasets[1].Rules.SnapshotShared != SnapshotMove {
+		t.Fatalf("%+v", c.Datasets)
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\n"
+	for name, in := range map[string]string{
+		"unknown key":             base + "io_limit: 300MiB/s\ndatasets:\n  - name: tank/a\n",
+		"typo in rules":           base + "datasets:\n  - name: tank/a\n    rules:\n      min_agee: 1d\n",
+		"no schedule":             "datasets:\n  - name: tank/a\n",
+		"twice":                   base + "datasets:\n  - name: tank/a\n  - name: tank/a\n",
+		"snapshot":                base + "datasets:\n  - name: tank/a@snap\n",
+		"bad ratio":               base + "batch:\n  max_open_ratio: 0\ndatasets:\n  - name: tank/a\n",
+		"bad physical":            base + "rewrite_flags:\n  physical: yes\ndatasets:\n  - name: tank/a\n",
+		"bad skip_cloned":         base + "rewrite_flags:\n  skip_cloned: yes\ndatasets:\n  - name: tank/a\n",
+		"skip_snapshot (removed)": base + "rewrite_flags:\n  skip_snapshot: on\ndatasets:\n  - name: tank/a\n",
+		"bad snapshot_shared":     base + "datasets:\n  - name: tank/a\n    rules:\n      snapshot_shared: keep\n",
+		"abs pattern":             base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"/etc/**\"]\n",
+		"./ pattern":              base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"./x/**\"]\n",
+		"../ pattern":             base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"x/../y\"]\n",
+		"! pattern":               base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"!x\"]\n",
+		"// pattern":              base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"a//b\"]\n",
+		"empty pattern":           base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"\"]\n",
+		"bad glob":                base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"a[b\"]\n",
+		"bad size":                base + "batch:\n  max_bytes: lots\ndatasets:\n  - name: tank/a\n",
+		"max < min":               base + "datasets:\n  - name: tank/a\n    rules:\n      min_size: 1M\n      max_size: 1K\n",
+		"exclude (removed)":       base + "datasets:\n  - name: tank/a\n    rules:\n      exclude: [\"*.tmp\"]\n",
+	} {
+		if _, err := Parse([]byte(in)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := Load("/nonexistent/config.yaml"); err == nil || !strings.Contains(err.Error(), "--config") {
+		t.Errorf("missing file: %v", err)
+	}
+}
+
+// No datasets is valid and means off; a schedule is not needed then. The
+// default config of the package is such a file, and setup may replace it.
+func TestOff(t *testing.T) {
+	for _, in := range []string{"datasets: []\n", "datasets:\n", "# off\ndatasets: []\nschedule: \"02:00-06:00\"\n"} {
+		c, err := Parse([]byte(in))
+		if err != nil || !c.Off() {
+			t.Errorf("%q: off %v, err %v", in, err == nil && c.Off(), err)
+		}
+	}
+	c, err := Load("../../deploy/config.off.yaml")
+	if err != nil || !c.Off() {
+		t.Fatalf("deploy/config.off.yaml: %+v %v", c, err)
+	}
+	b, err := os.ReadFile("../../deploy/config.off.yaml")
+	if err != nil || !OffFile(b) {
+		t.Errorf("deploy/config.off.yaml is no off file: %v", err)
+	}
+	if !OffFile([]byte("datasets:\n")) || !OffFile([]byte("# nothing\n")) {
+		t.Error("an empty datasets list is an off file")
+	}
+	for _, in := range []string{Template([]string{"tank/a"}), Template(nil), "schedule: \"02:00-06:00\"\ndatasets: []\n",
+		"datasets: [{name: tank/a}]\n", "datasets: x\n", "{{"} {
+		if OffFile([]byte(in)) {
+			t.Errorf("%q: taken for an off file", in)
+		}
+	}
+	if c, err := Parse([]byte(Template(nil))); err != nil || !c.Off() {
+		t.Errorf("template without datasets: %v", err)
+	}
+}
+
+func TestTemplate(t *testing.T) {
+	c, err := Parse([]byte(Template([]string{"tank/a", "tank/b/c"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Datasets) != 2 || c.Datasets[1].Name != "tank/b/c" || c.Batch.MaxBytes != 512<<20 ||
+		c.Schedule.String() != "02:00-06:00" || c.Datasets[0].Rules.Pinned[0] != "*.tmp" {
+		t.Fatalf("%+v", c)
+	}
+}
+
+var update = flag.Bool("update", false, "rewrite deploy/config.example.yaml")
+
+func TestExampleIsTemplate(t *testing.T) {
+	if *update {
+		if err := os.WriteFile("../../deploy/config.example.yaml", []byte(Template([]string{PlaceholderDataset})), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile("../../deploy/config.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != Template([]string{PlaceholderDataset}) {
+		t.Fatal("deploy/config.example.yaml differs from Template(); regenerate it with: go test ./internal/config -run TestExampleIsTemplate -update")
+	}
+}
+
+func TestTemplateTrees(t *testing.T) {
+	text := TemplateTrees([]TemplateDataset{
+		{Name: "tank/data", SSDValue: 1 << 20, Members: []string{"tank/data", "tank/data/a", "tank/data/b", "tank/data/c", "tank/data/d"}},
+		{Name: "tank/media"},
+	})
+	c, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Datasets[0].SSDValue != 1<<20 || c.Datasets[1].SSDValue != 16<<20 {
+		t.Errorf("ssd values %v %v", c.Datasets[0].SSDValue, c.Datasets[1].SSDValue)
+	}
+	want := "  # tree at setup time: 5 filesystems (tank/data, tank/data/a, tank/data/b, tank/data/c, ...); " +
+		"new inheriting children are included automatically\n  - name: tank/data\n"
+	if !strings.Contains(text, want) || strings.Count(text, "# tree at setup time") != 1 {
+		t.Errorf("tree comment missing:\n%s", text)
+	}
+}
+
+// Leading "./" is a config error with a clear message; trailing "/"
+// (directory patterns) and plain names are fine.
+func TestValidPattern(t *testing.T) {
+	for _, ok := range []string{"*.tmp", "cache/", "projects/current", "projects/current/", "a/**/b", "**", "[Cc]ache/"} {
+		if err := ValidPattern(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	err := ValidPattern("./projects/**")
+	if err == nil || !strings.Contains(err.Error(), `no "./"`) || !strings.Contains(err.Error(), `"projects/**"`) {
+		t.Errorf("./: %v", err)
+	}
+}
+
+// The template written by setup parses, its values are the defaults,
+// and every option is explained in a comment (task: readable without
+// the docs). Removing and adding its dataset entry gives the same text.
+func TestTemplateRoundTrip(t *testing.T) {
+	text := Template([]string{"tank/data"})
+	c, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def, err := Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/data\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, dd := c.Datasets[0], def.Datasets[0]
+	if c.Batch.MaxBytes != def.Batch.MaxBytes || c.Batch.MaxSeconds != def.Batch.MaxSeconds ||
+		c.Batch.OpenRatio() != def.Batch.OpenRatio() || c.RewriteFlags != def.RewriteFlags ||
+		d.SSDValue != dd.SSDValue || d.IsEnabled() != dd.IsEnabled() || d.Rules.MinAge != dd.Rules.MinAge ||
+		d.Rules.MinSize != dd.Rules.MinSize || d.Rules.MaxSize != dd.Rules.MaxSize ||
+		d.Rules.SnapshotShared != dd.Rules.SnapshotShared || c.Schedule.String() != def.Schedule.String() ||
+		c.Emergency.IsEnabled() != def.Emergency.IsEnabled() || c.Emergency.StartAt != def.Emergency.StartAt ||
+		c.Emergency.StopAt != def.Emergency.StopAt || *c.Emergency.MinAge != *def.Emergency.MinAge ||
+		*c.Emergency.Cooldown != *def.Emergency.Cooldown {
+		t.Errorf("template values differ from the defaults:\n%+v\n%+v", c, def)
+	}
+	var comments strings.Builder
+	for _, l := range strings.Split(text, "\n") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "#") {
+			comments.WriteString(t + "\n")
+		}
+	}
+	for _, opt := range []string{"When the mover runs", "At most this much data per batch", "A window stays open", "Share of the run time", "-P (physical rewrite)",
+		"encrypted", "-C (ZFS kernel module 2.4.5+)", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
+		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "On by default", "Start when the fill",
+		"Stop as soon as", "Never move files younger", "At most one emergency run"} {
+		if !strings.Contains(comments.String(), opt) {
+			t.Errorf("no comment explains %q", opt)
+		}
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if len(l) > 80 {
+			t.Errorf("line longer than 80 characters: %q", l)
+		}
+		if i := strings.Index(l, " #"); i > 0 && strings.TrimSpace(l[:i]) != "" {
+			t.Errorf("trailing comment (keep comments above the options): %q", l)
+		}
+	}
+	out, err := EditDatasets([]byte(text), []string{"tank/data"}, []TemplateDataset{{Name: "tank/data"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != text {
+		t.Errorf("remove + add changed the template:\n%s", out)
+	}
+}
+
+// min_age defaults to 24h when missing (also without rules:); an
+// explicit 0 stays 0.
+func TestMinAgeDefault(t *testing.T) {
+	c, err := Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n  - name: tank/b\n    rules:\n      min_age: 0\n" +
+		"  - name: tank/c\n    rules:\n      min_size: 1M\n  - name: tank/d\n    rules:\n      min_age: 7d\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Duration{DefaultMinAge, 0, DefaultMinAge, Duration(7 * 24 * time.Hour)}
+	for i, d := range c.Datasets {
+		if d.Rules.MinAge != want[i] {
+			t.Errorf("%s: min_age %v, want %v", d.Name, time.Duration(d.Rules.MinAge), time.Duration(want[i]))
+		}
+	}
+	if DefaultMinAge != Duration(24*time.Hour) {
+		t.Errorf("DefaultMinAge %v", time.Duration(DefaultMinAge))
+	}
+}
+
+// The emergency options: defaults, explicit values, validation.
+func TestEmergencyConfig(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n"
+	c, err := Parse([]byte(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Emergency
+	if !e.IsEnabled() || e.StartAt != 90 || e.StopAt != 75 || *e.MinAge != Duration(time.Hour) || *e.Cooldown != Duration(2*time.Hour) {
+		t.Errorf("defaults: %+v min_age %v cooldown %v", e, *e.MinAge, *e.Cooldown)
+	}
+	c, err = Parse([]byte(base + "emergency:\n  enabled: false\n  start_at: 95%\n  stop_at: 80\n  min_age: 0\n  cooldown: 30m\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e = c.Emergency
+	if e.IsEnabled() || e.StartAt != 95 || e.StopAt != 80 || *e.MinAge != 0 || *e.Cooldown != Duration(30*time.Minute) {
+		t.Errorf("explicit: %+v", e)
+	}
+	if e.StartAt.String() != "95%" {
+		t.Errorf("String %q", e.StartAt.String())
+	}
+	for _, bad := range []struct{ yaml, want string }{
+		{"emergency:\n  start_at: 70%\n", "must be below start_at"},
+		{"emergency:\n  stop_at: 90%\n", "must be below start_at"},
+		{"emergency:\n  start_at: 120%\n", "above 100%"},
+		{"emergency:\n  start_at: 0%\n", "above 0"},
+		{"emergency:\n  stop_at: -5%\n", "above 0"},
+		{"emergency:\n  start_at: lots\n", "invalid percentage"},
+		{"emergency:\n  min_age: -1h\n", "negative"},
+		{"emergency:\n  cooldown: soon\n", "invalid duration"},
+		{"emergency:\n  start: 90%\n", "not found"},
+	} {
+		_, err := Parse([]byte(base + bad.yaml))
+		if err == nil || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("%q: err %v, want %q", bad.yaml, err, bad.want)
+		}
+	}
+}

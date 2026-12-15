@@ -1,0 +1,237 @@
+// Package ui renders the human output of zfs-tierd on a terminal or pipe:
+// tables with single-word headers, a status column, short notes and a
+// progress line. Under journald or with --log-format text|json the
+// commands log via slog instead and do not use this package.
+package ui
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Out is the human output stream (stdout). It owns the terminal so that
+// a progress line and log lines (stderr) do not garble each other.
+type Out struct {
+	mu       sync.Mutex
+	w        io.Writer
+	errw     io.Writer
+	color    bool
+	tty      bool
+	verbose  bool
+	progress string
+}
+
+// New returns an Out writing tables to w and log lines to errw. tty
+// enables the progress line, color the ANSI colors.
+func New(w, errw io.Writer, tty, color, verbose bool) *Out {
+	return &Out{w: w, errw: errw, tty: tty, color: color, verbose: verbose}
+}
+
+// Verbose reports whether --verbose was given.
+func (o *Out) Verbose() bool { return o.verbose }
+
+// Color reports whether colors are used.
+func (o *Out) Color() bool { return o.color }
+
+func (o *Out) clearProgress() {
+	if o.progress != "" {
+		fmt.Fprint(o.w, "\r\x1b[K")
+	}
+}
+
+func (o *Out) redrawProgress() {
+	if o.progress != "" {
+		fmt.Fprint(o.w, o.progress)
+	}
+}
+
+// Printf prints a line (or several) above the progress line.
+func (o *Out) Printf(format string, args ...any) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.clearProgress()
+	fmt.Fprintf(o.w, format, args...)
+	o.redrawProgress()
+}
+
+// Println prints s and a newline.
+func (o *Out) Println(s string) { o.Printf("%s\n", s) }
+
+// Progress shows s as the live progress line (terminal only); "" clears
+// it. It is never part of the final output.
+func (o *Out) Progress(s string) {
+	if !o.tty {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.clearProgress()
+	o.progress = s
+	o.redrawProgress()
+}
+
+// LogWriter returns the writer for the slog handler: it clears the
+// progress line, writes to stderr and redraws it.
+func (o *Out) LogWriter() io.Writer { return logWriter{o} }
+
+type logWriter struct{ o *Out }
+
+func (l logWriter) Write(p []byte) (int, error) {
+	l.o.mu.Lock()
+	defer l.o.mu.Unlock()
+	l.o.clearProgress()
+	n, err := l.o.errw.Write(p)
+	l.o.redrawProgress()
+	return n, err
+}
+
+// ANSI codes.
+const (
+	reset  = "\x1b[0m"
+	bold   = "\x1b[1m"
+	dim    = "\x1b[2m"
+	red    = "\x1b[31m"
+	green  = "\x1b[32m"
+	yellow = "\x1b[33m"
+)
+
+func (o *Out) paint(code, s string) string {
+	if !o.color || s == "" {
+		return s
+	}
+	return code + s + reset
+}
+
+// Bold, Dim, Red, Yellow color s when colors are on.
+func (o *Out) Bold(s string) string   { return o.paint(bold, s) }
+func (o *Out) Dim(s string) string    { return o.paint(dim, s) }
+func (o *Out) Red(s string) string    { return o.paint(red, s) }
+func (o *Out) Yellow(s string) string { return o.paint(yellow, s) }
+
+// Status colors a status word: errors red, warnings and skips yellow,
+// everything else plain.
+func (o *Out) Status(s string) string {
+	switch s {
+	case "error", "failed":
+		return o.paint(red, s)
+	case "warning", "locked", "unmounted", "skipped", "stopped", "open":
+		return o.paint(yellow, s)
+	}
+	return s
+}
+
+// Col is a table column. Width is the minimum width; Right aligns right.
+type Col struct {
+	Name  string
+	Width int
+	Right bool
+}
+
+// Table prints rows one by one, each as soon as it is known. Column
+// widths come from the header and Col.Width; a longer cell widens only
+// its own row. The last column is never padded. A column named STATUS
+// is colored with Out.Status.
+type Table struct {
+	o    *Out
+	cols []Col
+	head bool
+}
+
+// Safe returns s, or s quoted Go-style if it contains control characters
+// or invalid UTF-8: file names may contain newlines or escape sequences,
+// which must neither break a table nor reach the terminal.
+func Safe(s string) string {
+	if !utf8.ValidString(s) || strings.ContainsFunc(s, unicode.IsControl) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// NewTable returns a table on o.
+func (o *Out) NewTable(cols ...Col) *Table {
+	cs := make([]Col, len(cols))
+	for i, c := range cols {
+		c.Width = max(c.Width, utf8.RuneCountInString(c.Name))
+		cs[i] = c
+	}
+	return &Table{o: o, cols: cs}
+}
+
+// Fit widens the columns so all rows fit, for tables printed at once.
+func (t *Table) Fit(rows [][]string) *Table {
+	for _, r := range rows {
+		for i, c := range r {
+			if i < len(t.cols) {
+				t.cols[i].Width = max(t.cols[i].Width, utf8.RuneCountInString(Safe(c)))
+			}
+		}
+	}
+	return t
+}
+
+// Row prints one row (the header first, once). Empty cells print "-".
+func (t *Table) Row(cells ...string) {
+	if !t.head {
+		t.head = true
+		names := make([]string, len(t.cols))
+		for i, c := range t.cols {
+			names[i] = c.Name
+		}
+		t.o.Println(t.line(names, false))
+	}
+	t.o.Println(t.line(cells, true))
+}
+
+// Rows prints all rows after fitting the widths to them.
+func (t *Table) Rows(rows [][]string) {
+	t.Fit(rows)
+	for _, r := range rows {
+		t.Row(r...)
+	}
+}
+
+func (t *Table) line(cells []string, body bool) string {
+	var b strings.Builder
+	for i, c := range t.cols {
+		cell := ""
+		if i < len(cells) {
+			cell = Safe(cells[i])
+		}
+		if body && cell == "" {
+			cell = "-"
+		}
+		pad := max(c.Width-utf8.RuneCountInString(cell), 0)
+		shown := cell
+		if body && c.Name == "STATUS" {
+			shown = t.o.Status(cell)
+		}
+		if i > 0 {
+			b.WriteString("  ")
+		}
+		last := i == len(t.cols)-1
+		switch {
+		case c.Right:
+			b.WriteString(strings.Repeat(" ", pad))
+			b.WriteString(shown)
+		case last:
+			b.WriteString(shown)
+		default:
+			b.WriteString(shown)
+			b.WriteString(strings.Repeat(" ", pad))
+		}
+	}
+	return strings.TrimRight(b.String(), " ")
+}
+
+// Plural returns "1 file" / "3 files".
+func Plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}

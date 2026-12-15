@@ -1,0 +1,156 @@
+# Changelog
+
+## Unreleased
+
+- `zfs-tierd help` is a command of its own (same as `--help`), with
+  `help --guide`: the guide pages of all commands in one piece, in a pager
+  (`PAGER`, else `less -FRX`, else `more`) on a terminal, as plain text
+  otherwise. `help COMMAND` and `COMMAND help` are gone: use
+  `zfs-tierd COMMAND --help`.
+- The Proxmox guest storage warning also names linked clones (volumes
+  `base-101-disk-0/subvol-111-disk-0`).
+- Releases are built and signed offline (`tools/release.sh build`, `repo`,
+  `pack`); the release workflow holds no secrets, rebuilds from the tag,
+  verifies the uploaded files bit for bit and the signature, then publishes
+  the apt repository. Every release carries `SHA256SUMS.asc`. Unit:
+  `TimeoutStartSec=4min`, `KillMode=mixed`. Package: `apt remove` runs
+  `zfs-tierd recover`; a dangling config symlink is kept.
+Licensed under the GNU General Public License, version 3 or later.
+
+First release, not yet tagged. zfs-tierd uses the special vdev as an SSD
+write cache and moves data to the HDDs at night with `zfs rewrite`.
+
+- CLI and daemon: `setup`, `check` (`--full`), `dry-run`, `run-once`,
+  `move --target ssd|hdd`, `recover`; nightly windows with
+  `special_small_blocks=0`, correction run for files written during a window.
+- Per-dataset rules (min_age, patterns, pinning), `--min-age` override.
+- Inventory from `zdb` per pool: already moved blocks are not rewritten,
+  changed parts of big files are moved block-exact.
+- Safety: pool health gate, space guard, watchdog, crash recovery from the
+  journal, refuses to run in containers, OOM protection.
+- Open files: read-lease probes skip files open for writing (also across
+  mount namespaces and NFS); after-check for OpenZFS #19368 when
+  `zfs rewrite -P` is used.
+- Emergency run: moves the oldest data when the special vdev fills up
+  (default on: start at 90 %, stop at 75 %).
+- `check` advises on the special vdev: redundancy, SSD wear, fill trend.
+- `zdb` opens every pool from its own vdevs and by pool GUID
+  (`zdb -e -p <vdev>… <guid>`), never through a cachefile: pools imported
+  with `cachefile=none` (as Proxmox does for its pools on every boot) are
+  tiered too, and a stale pool of the same name cannot be opened instead.
+- A directory the scan cannot read (I/O error) is skipped with a warning
+  in `check --full` and every run; the rest of the dataset is moved.
+- `setup` skips a pool exported or destroyed while it reads it.
+- Security: window journals are read so that a user property value with a
+  tab or newline can neither forge the journal of another dataset nor make
+  recovery fail; property values are read as JSON (`zfs get -j`). Recovery
+  closes only windows in the configured trees and reports others with the
+  fix; an invalid journal is reported, never acted on, and no longer stops
+  every run.
+- Security: SIGHUP (a dropped SSH session) stops `run-once` and `move` like
+  SIGTERM, closing the window (exit 129); a closed stdout or stderr
+  (`| head`) no longer kills any command with SIGPIPE.
+- Security: zfs-tierd and the programs it runs keep only the capabilities
+  they need (`CAP_SYS_ADMIN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`,
+  `CAP_LEASE`, `CAP_SYS_PTRACE`, `CAP_SYS_RAWIO`), also when run from a
+  shell; the unit sets the same bounding set, no network and further
+  sandboxing.
+- Security: the rewrite child finds `zpool` like the main program (falls
+  back to `/usr/sbin`, `/sbin`); a failed rewrite without `-P` after a race
+  counts as failed (ERROR, exit 1) instead of a warning.
+- Only a `zfs send` of root running the real `zfs` binary holds the
+  tiering windows back; a process of another user that only looks like
+  one is ignored.
+- Tree members away at the end of a night (not mounted, `canmount=noauto`,
+  key not loaded) get a `zfs-tierd:pending` marker; the first run after
+  they are back moves their window writes to the SSD. An unfinished night
+  no longer stays open (and warns every run) while such a member is away.
+  Replication targets (received backups) get no marker and, like an unmounted
+  `canmount=noauto` member, are logged as INFO, not as a warning.
+- Security: the members away during a night are recorded in the root-owned
+  state directory (`pending.json`, by dataset GUID); the `zfs-tierd:pending`
+  property is only a hint. A property without a record (set by anyone
+  allowed to set user properties) is a warning with the fix and never
+  pulls files back to the SSD. One unreadable or odd marker value no
+  longer stops the handling of the others; long values are cut in the log.
+- A member with a pending marker correction is not moved (night, emergency
+  run, `move`) until that correction finished, so it can no longer pull
+  back what was just moved; emergency runs correct such members first.
+  Members lost during a run keep the files moved before out of their
+  correction. Members with something else on their mountpoint are marked
+  too.
+- Markers of another pool (received, copied) are removed only inside the
+  configured trees and only after the pool passed its health gate.
+- `zpool reguid` no longer drops pending corrections: markers and an
+  unfinished night are matched by dataset GUID and still corrected, with a
+  warning.
+- zdb: a leaf vdev path that no longer exists (device renamed after the
+  import) no longer stops tiering: zdb is retried once with the device
+  udev's database records for the leaf's vdev GUID (no directory is
+  searched, no other disk read or woken; the pool still named by GUID),
+  with a warning and a fix (`zpool export` + `zpool import -d
+  /dev/disk/by-id`); without a udev record, or if that fails too, the
+  pool is an error and `check` shows the fix. A leaf added while zdb read the
+  pool (`zpool add`/`attach`/`replace`) is noticed: the read is repeated
+  with the new leaves and fails clearly if the layout changes again.
+- Self-test for `CAP_SYS_ADMIN` and `CAP_DAC_OVERRIDE`: without them every
+  run stops before correcting or planning anything with an error naming
+  the capability (exit 1),
+  and `check` reports it as an error; a missing `CAP_FOWNER` is a warning.
+  A file `zfs rewrite` refuses with "Permission denied" is reported as
+  such, no longer as an immutable or append-only attribute.
+- A tiering window left open on a pool that is not in the config (e.g.
+  imported under another name after a crash) is a warning in `recover`,
+  `run-once`, `dry-run` and the daemon, an error in `check`, and makes
+  `recover` exit 1; the fix names `zfs-tierd recover --all`.
+- `check` and `dry-run` take `--lock` and recognise a run in progress: its
+  open windows and night state are reported as INFO instead of "window is
+  open (crash?)", and they exit 0; dry-run leaves the run's datasets out.
+- `check` on a pool imported read-only suggests a read-write import (or
+  remount) instead of `zfs set readonly=off`.
+- Proxmox guest configs: disks written as `volume=`/`file=` and configs
+  with lines longer than 64 KiB are recognised.
+- The directory scan holds a bounded number of file descriptors (deep
+  directory chains no longer fail the dataset); a member whose scan fails
+  is skipped with a warning, the rest of the tree is moved.
+- The daemon follows a change of the local time zone without a restart
+  (after the current window); times in the log carry the zone offset
+  (`2027-10-31 02:00+01:00`).
+- `check` and every run warn about Proxmox guest storage inside a tree
+  (from `/etc/pve/storage.cfg` and the guest configs), with the fix.
+- Re-checks of planned files resolve beneath the member's mountpoint
+  without following symlinks or crossing into other filesystems.
+- A config file or state directory that other users than root can change
+  is refused with the fix (`chown`/`chmod`); a binary others can replace
+  gets a warning. State files are created without following symlinks,
+  the state directory with mode 0700. `--allow-unsafe-paths` turns the
+  refusal into a warning (test setups owned by a normal user).
+- Config and state files are written with `fsync` before and after the
+  rename: a power cut no longer leaves an empty file.
+- Anchored pinned patterns without `**`, `{}`, `[]` or escapes cost one
+  glob per file instead of one per directory above it.
+- Help: every `--help` fits 20 lines of 80 columns, with examples and
+  placeholders in upper case (`PATH`, `DATASET`); usage errors print the
+  error, the usage line and where to read more instead of the whole help.
+  The full story of each command is in `guide/COMMAND.md` and in the man
+  pages of the package (`man zfs-tierd`, `man zfs-tierd-COMMAND`), made
+  from it at build time; a test keeps help and guide in step and checks
+  that every guide page converts to a clean man page.
+- `setup` without a terminal needs `--yes` (take every ready dataset) or
+  dataset names; otherwise it stops with exit 2 naming them.
+- Debian package (amd64, arm64) and a signed apt repository on GitHub
+  Pages, built by `tools/release.sh` and a release workflow; standalone
+  tarballs and `SHA256SUMS` on every GitHub release. The package installs
+  `/usr/sbin/zfs-tierd` (config `/etc/zfs-tierd/config.yaml`, state
+  `/var/lib/zfs-tierd`), the systemd unit, man pages and completions, and
+  starts the daemon with tiering off. See `guide/install.md`.
+- An empty `datasets:` list is valid and means tiering is off: the daemon
+  only closes windows left open by a crash (on all pools) and logs that it
+  is off; `check` warns with the fix `zfs-tierd setup`; `dry-run` and
+  `run-once` say so and exit 0. `setup` replaces such a config (nothing
+  but the empty list) with the full template and names
+  `systemctl reload zfs-tierd` after every write.
+- A seccomp filter that blocks `openat2` (systemd's `RestrictSUIDSGID=`)
+  stops every run with an error and the fix, and `check` reports it;
+  without `CAP_SYS_PTRACE` `check` and every run warn, and a `zfs send` of
+  root that cannot be verified is waited for instead of being missed.

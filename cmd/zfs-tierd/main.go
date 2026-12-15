@@ -1,0 +1,731 @@
+// Command zfs-tierd moves files from the SSD special vdev to the HDDs of a
+// ZFS pool.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"os/signal"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"zfs-tierd/internal/caps"
+	"zfs-tierd/internal/check"
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/container"
+	"zfs-tierd/internal/lock"
+	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+)
+
+func main() {
+	// The hidden child that runs the rewrite ioctls (rewrite.Runner):
+	// before anything else, its stdout is the result protocol.
+	if len(os.Args) == 2 && os.Args[1] == rewrite.ChildCommand {
+		os.Exit(rewrite.Main())
+	}
+	os.Exit(run(os.Args[1:]))
+}
+
+// opts are the parsed command line.
+type opts struct {
+	cmd                     *command
+	args                    []string // after the command
+	logFormat, lock, config string
+	stateDir                string
+	debug, now, verbose     bool
+	allowUnsafePaths        bool
+	emergency               bool // run-once, dry-run --emergency
+	all, full               bool
+	recoverInterval         time.Duration
+	// minAge is --min-age (run-once, dry-run); nil: the config's.
+	minAge *config.Duration
+	// move
+	target, dataset string
+	yes, dryRun     bool
+	guide           bool // help --guide
+}
+
+func run(args []string) int {
+	ignoreSIGPIPE()
+	o, code, done := parseCLI(args, os.Stdout, os.Stderr)
+	if done {
+		return code
+	}
+	if o.cmd.name == "help" {
+		// Like --help: any user, no logging setup.
+		return showGuide(os.Stdout, os.Stderr, logx.IsTerminal(os.Stdout), os.Getenv, exec.LookPath)
+	}
+	level := slog.LevelInfo
+	if o.debug {
+		level = slog.LevelDebug
+	}
+	// Human output (tables on stdout, only warnings and errors logged to
+	// stderr) unless under journald or with --log-format text|json.
+	human, err := logx.Human(os.Stderr, o.logFormat)
+	if err != nil {
+		return usageError(os.Stderr, o.cmd, err.Error())
+	}
+	var out *ui.Out // nil: log only
+	var log *slog.Logger
+	if human && o.cmd.name == "daemon" {
+		// The daemon prints events, not tables: readable log lines with
+		// a time, at info level.
+		color := logx.IsTerminal(os.Stderr) && os.Getenv("NO_COLOR") == ""
+		log = slog.New(logx.NewPretty(os.Stderr, level, color).WithTime(time.TimeOnly))
+	} else if human {
+		color := logx.IsTerminal(os.Stdout) && os.Getenv("NO_COLOR") == ""
+		out = ui.New(os.Stdout, os.Stderr, logx.IsTerminal(os.Stdout), color, o.verbose)
+		lvl := slog.LevelWarn
+		if o.debug {
+			lvl = slog.LevelDebug
+		}
+		log = slog.New(logx.NewPretty(out.LogWriter(), lvl, logx.IsTerminal(os.Stderr) && os.Getenv("NO_COLOR") == ""))
+	} else if log, err = logx.New(os.Stderr, o.logFormat, level); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+
+	allowUnsafePaths, unsafeLog = o.allowUnsafePaths, log
+
+	if o.cmd.name == "completion" {
+		// Runs as any user (shell setup); the script goes to stdout.
+		if err := writeCompletion(os.Stdout, o.args[0]); err != nil {
+			log.Error("cannot write completion", "err", err)
+			return 1
+		}
+		return 0
+	}
+	if code, refused := refuseContainer(log, out, o.cmd.name, detectContainer); refused {
+		return code
+	}
+	// Every other command runs as root: the tool needs zfs set, zfs
+	// rewrite, zdb and /proc, and its config belongs to root as well.
+	if os.Geteuid() != 0 {
+		log.Error("must run as root (sudo)", "command", o.cmd.name)
+		return 1
+	}
+	// A run from a shell gets the limits of the unit too, and so do zfs,
+	// zdb and the rewrite child. Not fatal: without the drop the tool
+	// works as before (recover must always run).
+	if err := caps.Limit(); err != nil {
+		log.Debug("cannot limit the capabilities", "err", err)
+	}
+
+	if o.cmd.name == "daemon" {
+		// Handles its own signals (SIGHUP reloads).
+		return cmdDaemon(log, newZFS(log), o.config, o.stateDir, o.lock, o.recoverInterval)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	failed := &atomic.Bool{}
+	log = slog.New(errorSeen{log.Handler(), failed})
+	code = runCommand(ctx, log, out, o)
+	if sig, ok := stopSignalOf(ctx); ok {
+		code = stopExitCode(code, sig, failed.Load())
+		log.Warn("stopped by signal", "command", o.cmd.name, "signal", signalName(sig), "exit_code", code)
+	}
+	return code
+}
+
+// stopExitCode is the exit code of a command (not the daemon) stopped by
+// SIGINT/SIGTERM/SIGHUP: a real failure wins – if the command logged an ERROR
+// (what the stop itself cuts short is INFO, so an ERROR is a failure of
+// its own: before the stop, or one the stop did not cause such as a
+// window that cannot be closed) its own code, at least 1; otherwise
+// 128 + the signal number (130, 143, 129).
+func stopExitCode(code int, sig syscall.Signal, failed bool) int {
+	if failed {
+		return max(code, 1)
+	}
+	return 128 + int(sig)
+}
+
+// errorSeen is a slog handler that records whether a record of level
+// ERROR or above went through it (stopExitCode).
+type errorSeen struct {
+	slog.Handler
+	seen *atomic.Bool
+}
+
+func (h errorSeen) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelError {
+		h.seen.Store(true)
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func (h errorSeen) WithAttrs(as []slog.Attr) slog.Handler {
+	return errorSeen{h.Handler.WithAttrs(as), h.seen}
+}
+
+func (h errorSeen) WithGroup(name string) slog.Handler {
+	return errorSeen{h.Handler.WithGroup(name), h.seen}
+}
+
+// newZFS returns a client for the real tools that logs its DEBUG lines
+// to log.
+func newZFS(log *slog.Logger) *zfs.Client {
+	c := zfs.New()
+	c.Log = log
+	return c
+}
+
+// runCommand runs every command but completion and daemon.
+func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int {
+	switch o.cmd.name {
+	case "setup":
+		return cmdSetup(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
+	case "recover":
+		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
+	case "check":
+		cfg, ok := loadConfig(log, o.config, o.stateDir)
+		if !ok {
+			return 1
+		}
+		return cmdCheck(ctx, log, out, newZFS(log), cfg, o.full, o.lock)
+	case "dry-run":
+		cfg, ok := loadConfig(log, o.config, o.stateDir)
+		if !ok {
+			return 1
+		}
+		if o.emergency {
+			return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
+		}
+		overrideMinAge(log, out, cfg, o.minAge)
+		return cmdDryRun(ctx, log, out, newZFS(log), cfg, o.lock)
+	case "run-once":
+		if o.emergency {
+			return cmdRunOnceEmergency(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.minAge)
+		}
+		return cmdRunOnce(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.now, o.minAge)
+	case "move":
+		return cmdMove(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock,
+			moveArgs{to: mover.Tier(o.target), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
+	}
+	return 2 // not reached: parseCLI knows only the commands above
+}
+
+// ignoreSIGPIPE keeps a write to a closed stdout or stderr (`| head`,
+// a reader that quit, a restarted journald) from killing the process,
+// possibly with a tiering window open: Go's default for fds 1 and 2 is
+// to die of SIGPIPE. With SIGPIPE delivered to a channel the write fails
+// with EPIPE instead, which logging and the human output ignore, and
+// the command runs on. Notify, not signal.Ignore: an ignored SIGPIPE
+// would be inherited by zfs, zdb and the rewrite child.
+func ignoreSIGPIPE() {
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+}
+
+// stopSignal is the cause of a context cancelled by SIGINT, SIGTERM or
+// SIGHUP.
+type stopSignal struct{ sig syscall.Signal }
+
+func (s stopSignal) Error() string { return s.sig.String() + " signal received" }
+
+// signalContext returns a context cancelled by the first SIGINT, SIGTERM
+// or SIGHUP (the SSH connection or terminal of the command went away),
+// with stopSignal as its cause; later signals are ignored until stop
+// (the run is already stopping: a second Ctrl-C must not kill it with a
+// window open). The daemon handles its own signals (SIGHUP reloads).
+func signalContext() (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case s := <-sigs:
+			cancel(stopSignal{s.(syscall.Signal)})
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigs)
+		close(done)
+		cancel(nil)
+	}
+}
+
+// stopSignalOf returns the signal that cancelled ctx (signalContext).
+func stopSignalOf(ctx context.Context) (syscall.Signal, bool) {
+	var s stopSignal
+	if errors.As(context.Cause(ctx), &s) {
+		return s.sig, true
+	}
+	return 0, false
+}
+
+// signalName is "SIGTERM", "SIGINT", "SIGHUP".
+func signalName(sig syscall.Signal) string {
+	switch sig {
+	case syscall.SIGINT:
+		return "SIGINT"
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	case syscall.SIGHUP:
+		return "SIGHUP"
+	}
+	return sig.String()
+}
+
+// detectContainer is container.Detect on the real system; a variable for
+// the tests.
+var detectContainer = func() (container.Result, bool) { return container.Detect(container.System()) }
+
+// refuseContainer stops every command that touches pools (all but
+// completion; help never gets here) inside a container with exit 2: it
+// would need everything the host has (/dev/zfs, every disk of the pool
+// for zdb, the host's processes for the open-file probe). check prints
+// it as its only finding. There is no override: the tests run on the
+// host.
+func refuseContainer(log *slog.Logger, out *ui.Out, cmd string, detect func() (container.Result, bool)) (code int, refused bool) {
+	c, in := detect()
+	if !in {
+		return 0, false
+	}
+	if cmd == "check" {
+		r := check.Container(c)
+		if out != nil {
+			printCheck(out, r)
+		} else {
+			r.Log(context.Background(), log)
+		}
+		return 2, true
+	}
+	log.Error(c.Msg(), "fix", container.Fix)
+	return 2, true
+}
+
+// cmdRecover closes open windows unless a mover is running:
+// on the pools of the config, on all pools with --all or when the config
+// cannot be read. It exits 1 while it leaves a window open on a pool
+// outside the config (imported under another name?): nothing else
+// closes it, and ExecStopPost and boot logs should show it.
+func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, lockPath string, all bool) int {
+	l, err := lock.TryLock(lockPath)
+	if errors.Is(err, lock.ErrLocked) {
+		if out != nil {
+			out.Println("mover is running, nothing to do")
+		}
+		log.Info("mover is running, its windows are legitimate; nothing to do")
+		return 0
+	}
+	if err != nil {
+		log.Error("cannot take lock", "err", err)
+		return 1
+	}
+	defer l.Unlock()
+
+	var sc *zfs.Scope
+	if !all {
+		sc = recoverScope(log, configPath)
+	}
+	pools := sc.Pools()
+	// Pools recover cannot look into (not imported, SUSPENDED), before
+	// recovering.
+	unreach, uerr := c.UnreachablePools(ctx, pools)
+	code := 0
+	if out != nil {
+		// The ignored windows are printed, not logged.
+		res, err := c.RecoverWindows(ctx, slog.New(minLevel{log.Handler(), slog.LevelWarn}), sc)
+		zfs.LogUnclosed(log, res.Unclosed, nil)
+		if len(res.Closed) > 0 || err == nil {
+			printRecovered(out, res.Closed, res.OtherPools(), len(unreach) > 0 || uerr != nil)
+		}
+		if err != nil {
+			log.Error("recover failed", "closed", len(res.Closed), "err", err)
+			code = 1
+		}
+		if res.Invalid() > 0 || res.OtherPools() > 0 {
+			code = 1
+		}
+	} else {
+		res, err := c.RecoverWindows(ctx, log, sc)
+		zfs.LogClosed(log, res.Closed)
+		zfs.LogUnclosed(log, res.Unclosed, nil)
+		switch {
+		case err != nil:
+			log.Error("recover failed", "closed", len(res.Closed), "err", err)
+			code = 1
+		case res.Invalid() > 0 || res.OtherPools() > 0:
+			code = 1
+		case len(res.Closed) == 0:
+			log.Debug("no open windows")
+		}
+	}
+	if warnUnreachable(log, unreach, uerr) {
+		code = 1
+	}
+	reportReceived(ctx, log, c, pools)
+	return code
+}
+
+// reportReceived warns about journals received by `zfs receive` on the
+// pools of pools (nil: all pools): a send -p/-R taken
+// while a window was open carried it, the copy writes to the HDDs.
+// Recovery never closes them (they are not windows of this host).
+// recover, run-once, the daemon's runs and dry-run report them, like
+// check.
+func reportReceived(ctx context.Context, log *slog.Logger, c *zfs.Client, pools map[string]bool) {
+	ws, err := c.ReceivedWindows(ctx)
+	if err != nil {
+		log.Warn("cannot list received tiering window journals", "err", err)
+		return
+	}
+	for _, w := range ws {
+		if pools != nil && !pools[zfs.PoolOf(w.Dataset)] {
+			continue
+		}
+		attrs := []any{"dataset", w.Dataset, "journal", w.Journal}
+		if w.SSB != "" {
+			attrs = append(attrs, "special_small_blocks", w.SSB)
+		}
+		for _, f := range w.Fix() {
+			attrs = append(attrs, "fix", f)
+		}
+		log.Warn(zfs.ReceivedMsg, attrs...)
+	}
+}
+
+// reportUnclosed warns about the windows outside the trees of sc (on its
+// pools and on other pools), which recovery leaves open (dry-run;
+// recover and the runs log them while recovering, check reports them). otherPools false leaves
+// the other pools out (dry-run --emergency plans only some configured
+// pools).
+func reportUnclosed(ctx context.Context, log *slog.Logger, c *zfs.Client, sc *zfs.Scope, otherPools bool) {
+	ws, err := c.OpenWindows(ctx)
+	if err != nil {
+		log.Warn("cannot list open tiering windows", "err", err)
+	}
+	pools := sc.Pools()
+	var us []zfs.Unclosed
+	for _, w := range ws {
+		switch {
+		case !pools[zfs.PoolOf(w.Dataset)]:
+			if otherPools && zfs.OtherPoolSeen(zfs.PoolOf(w.Dataset)) {
+				us = append(us, zfs.Unclosed{OpenWindow: w, OtherPool: true})
+			}
+		case !sc.Contains(w.Dataset):
+			us = append(us, zfs.Unclosed{OpenWindow: w})
+		}
+	}
+	zfs.LogUnclosed(log, us, nil)
+}
+
+// warnUnreachable logs the pools recover could not look into (not
+// imported, SUSPENDED: `zfs get` leaves them out) and a failed check. It
+// reports whether recover must exit 1: an imported pool it
+// cannot read (SUSPENDED, FAULTED …) or a failed check, so ExecStopPost
+// and boot logs show it. A configured pool that is not imported is only
+// a warning: it may be exported on purpose, and its windows cannot do
+// harm while nothing writes to it.
+func warnUnreachable(log *slog.Logger, unreach []zfs.UnreachablePool, err error) (fail bool) {
+	for _, u := range unreach {
+		log.Warn(u.Msg(), "pool", u.Pool, "state", u.State)
+		if u.State != zfs.NotImported {
+			fail = true
+		}
+	}
+	if err != nil {
+		log.Error("cannot check whether the pools are imported and readable", "err", err)
+		fail = true
+	}
+	return fail
+}
+
+// recoverScope returns what recover may close: the windows of the
+// configured datasets. If the config cannot be read it returns nil (all
+// pools) – crash safety must not depend on a valid config –, and
+// without datasets (scope).
+func recoverScope(log *slog.Logger, path string) *zfs.Scope {
+	cfg, err := readConfigFile(path)
+	if err != nil {
+		log.Warn("config unreadable, recovering windows on all pools", errAttrs(err)...)
+		return nil
+	}
+	return scope(cfg)
+}
+
+// readConfig loads the config at path (default: configPath) and sets
+// its state directory (default: stateDirPath). Both must be safe
+// from other users than root (checkPaths).
+func readConfig(path, stateDir string) (*config.Config, error) {
+	cfg, err := readConfigFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.StateDir, err = stateDirPath(stateDir); err != nil {
+		return nil, fmt.Errorf("cannot locate default state directory: %w", err)
+	}
+	if err := checkStateDir(cfg.StateDir); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// readConfigFile loads the config at path (default: configPath), which
+// must be safe from other users than root (checkConfig).
+func readConfigFile(path string) (*config.Config, error) {
+	path, err := configPath(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot locate default config: %w", err)
+	}
+	if err := checkConfig(path); err != nil {
+		return nil, err
+	}
+	return config.Load(path)
+}
+
+func loadConfig(log *slog.Logger, path, stateDir string) (*config.Config, bool) {
+	warnBinary(log)
+	cfg, err := readConfig(path, stateDir)
+	if err != nil {
+		log.Error("cannot load config", errAttrs(err)...)
+		return nil, false
+	}
+	log.Debug("config loaded", "path", cfg.Path, "state_dir", cfg.StateDir)
+	return cfg, true
+}
+
+// runActive reports whether a zfs-tierd run holds the mover lock at
+// lockPath ("" : not checked) and its PID, without taking the lock.
+func runActive(log *slog.Logger, lockPath string) (int, bool) {
+	if lockPath == "" {
+		return 0, false
+	}
+	pid, held, err := lock.Holder(lockPath)
+	if err != nil {
+		log.Debug("cannot tell whether a run holds the mover lock", "lock", lockPath, "err", err)
+	}
+	return pid, held
+}
+
+// cmdCheck verifies the prerequisites. Exit 1 on errors. full
+// adds the file scan (check --full).
+func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, full bool, lockPath string) int {
+	env := check.SystemEnv()
+	env.ScanFiles = full
+	env.Running = func() (int, bool) { return runActive(log, lockPath) }
+	r := check.Run(ctx, c, cfg, env)
+	if out != nil {
+		printCheck(out, r)
+		if r.Errors() > 0 {
+			return 1
+		}
+		return 0
+	}
+	r.Log(ctx, log)
+	if n := r.Errors(); n > 0 {
+		log.Error("check failed", "errors", n, "warnings", r.Warnings())
+		return 1
+	}
+	log.Info("check passed", "warnings", r.Warnings())
+	return 0
+}
+
+// parseInterleaved parses flags before and after positional arguments, so
+// "zfs-tierd run-once --now" works like "zfs-tierd --now run-once". Everything
+// after "--" is positional.
+func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return pos, nil
+		}
+		// fs.Parse stops at "--" (consumed) or at the first non-flag.
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			return append(pos, rest...), nil
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
+	}
+}
+
+// parseCLI parses the command line and handles help and usage errors.
+// done means: exit with code (help printed to stdout, or an error and the
+// relevant help to stderr).
+func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done bool) {
+	fs := flag.NewFlagSet("zfs-tierd", flag.ContinueOnError)
+	fs.SetOutput(io.Discard) // errors and help are printed below
+	fs.StringVar(&o.logFormat, "log-format", logx.Auto, "")
+	fs.StringVar(&o.config, "config", "", "")
+	fs.StringVar(&o.stateDir, "state-dir", "", "")
+	fs.BoolVar(&o.debug, "debug", false, "")
+	fs.BoolVar(&o.allowUnsafePaths, "allow-unsafe-paths", false, "")
+	fs.StringVar(&o.lock, flagLock.name, lock.DefaultPath, "")
+	fs.BoolVar(&o.now, flagNow.name, false, "")
+	fs.DurationVar(&o.recoverInterval, flagRecoverInterval.name, DefaultRecoverInterval, "")
+	fs.BoolVar(&o.all, flagAll.name, false, "")
+	fs.BoolVar(&o.full, flagFull.name, false, "")
+	fs.BoolVar(&o.verbose, flagVerbose.name, false, "")
+	fs.BoolVar(&o.verbose, flagVerbose.short, false, "")
+	fs.StringVar(&o.target, flagTarget.name, "", "")
+	fs.StringVar(&o.dataset, flagDataset.name, "", "")
+	fs.BoolVar(&o.yes, flagYes.name, false, "")
+	fs.BoolVar(&o.dryRun, flagDryRun.name, false, "")
+	fs.BoolVar(&o.emergency, flagEmergency.name, false, "")
+	fs.BoolVar(&o.guide, flagGuide.name, false, "")
+	var minAge string
+	fs.StringVar(&minAge, flagMinAge.name, "", "")
+	var help bool
+	fs.BoolVar(&help, "help", false, "")
+	fs.BoolVar(&help, "h", false, "")
+
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return o, usageError(stderr, guessCommand(args), flagErrorText(err)), true
+	}
+	if len(pos) == 0 {
+		if help {
+			fmt.Fprint(stdout, usageText())
+			return o, 0, true
+		}
+		if len(args) == 0 {
+			fmt.Fprint(stderr, usageText())
+			return o, 2, true
+		}
+		return o, usageError(stderr, nil, "no command given"), true
+	}
+	c := findCommand(pos[0])
+	if c == nil {
+		return o, usageError(stderr, nil, fmt.Sprintf("unknown command %q", pos[0])), true
+	}
+	if help {
+		fmt.Fprint(stdout, c.helpText())
+		return o, 0, true
+	}
+	var bad string
+	fs.Visit(func(f *flag.Flag) {
+		if bad == "" && !c.allows(f.Name) {
+			bad = flagSpelling(f.Name)
+		}
+	})
+	if bad != "" {
+		return o, usageError(stderr, c, fmt.Sprintf("flag %s is not valid for %s", bad, c.name)), true
+	}
+	o.cmd, o.args = c, pos[1:]
+	switch {
+	case c.name == "help" && len(o.args) > 0 && findCommand(o.args[0]) != nil:
+		return o, usageError(stderr, c, fmt.Sprintf("help takes no command: run \"zfs-tierd %s --help\"", o.args[0])), true
+	case c.nargs == 0 && len(o.args) > 0:
+		return o, usageError(stderr, c, fmt.Sprintf("%s takes no arguments (got %q)", c.name, strings.Join(o.args, " "))), true
+	case o.recoverInterval < time.Second:
+		return o, usageError(stderr, c, "--recover-interval must be at least 1s"), true
+	case c.name == "completion" && len(o.args) != 1:
+		return o, usageError(stderr, c, "completion needs one shell: "+strings.Join(shells, ", ")), true
+	case c.name == "completion" && !slices.Contains(shells, o.args[0]):
+		return o, usageError(stderr, c, fmt.Sprintf("unknown shell %q (%s)", o.args[0], strings.Join(shells, ", "))), true
+	case c.name == "move":
+		if msg := moveUsage(o.target, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
+			return o, usageError(stderr, c, msg), true
+		}
+	}
+	if flagSet(fs, flagMinAge.name) {
+		d, err := config.ParseDuration(minAge)
+		if err != nil {
+			return o, usageError(stderr, c, "--min-age: "+err.Error()), true
+		}
+		o.minAge = &d
+	}
+	if c.name == "help" && !o.guide {
+		fmt.Fprint(stdout, usageText())
+		return o, 0, true
+	}
+	return o, 0, false
+}
+
+// flagSet reports whether the flag name was given on the command line.
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+// flagSpelling returns "-v" for one-letter flags, "--name" otherwise.
+func flagSpelling(name string) string {
+	if len(name) == 1 {
+		return "-" + name
+	}
+	return "--" + name
+}
+
+// usageError prints msg, the usage of c and where to read more (without
+// c: the command names) to w and returns exit code 2.
+func usageError(w io.Writer, c *command, msg string) int {
+	fmt.Fprintf(w, "zfs-tierd: %s\n", msg)
+	if c == nil {
+		fmt.Fprintf(w, "Commands: %s\nRun \"zfs-tierd --help\" for more.\n", names())
+		return 2
+	}
+	fmt.Fprintf(w, "%sRun \"zfs-tierd %s --help\" for more.\n", c.usageBlock(), c.name)
+	return 2
+}
+
+// flagErrorText rewrites an error of the flag package in the spelling of
+// the help ("--name", the placeholder of the value).
+func flagErrorText(err error) string {
+	msg := err.Error()
+	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
+		return "unknown flag " + flagSpelling(name)
+	}
+	if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
+		if f := findFlag(name); f != nil && f.arg != "" {
+			return fmt.Sprintf("flag %s needs a value: %s %s", flagSpelling(name), flagSpelling(name), f.arg)
+		}
+		return fmt.Sprintf("flag %s needs a value", flagSpelling(name))
+	}
+	// invalid value "x" for flag -name: parse error
+	// invalid boolean value "x" for -name: parse error
+	if m := flagValueError.FindStringSubmatch(msg); m != nil {
+		spell := flagSpelling(m[2])
+		if f := findFlag(m[2]); f != nil && f.arg != "" {
+			spell += " " + f.arg
+		}
+		return m[1] + " for " + spell
+	}
+	return msg
+}
+
+var flagValueError = regexp.MustCompile(`^(invalid (?:boolean )?value ".*") for (?:flag )?-([\w-]+): `)
+
+// findFlag returns the flag spec of a long or short name.
+func findFlag(name string) *flagSpec {
+	for _, f := range allFlags() {
+		if f.name == name || f.short == name {
+			return &f
+		}
+	}
+	return nil
+}
+
+// guessCommand finds the command in args that could not be parsed.
+func guessCommand(args []string) *command {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if c := findCommand(a); c != nil {
+			return c
+		}
+	}
+	return nil
+}

@@ -1,0 +1,465 @@
+
+Traversing all blocks ...
+
+objset 12839 object 2 level 1 offset 0x0 DVA[0]=<0:579000:1000> DVA[1]=<0:11f6000:1000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=12329L/12329P fill=60 cksum=0000018dbb3570e6:0002e12e459e4af0:03bc183f4352efb6:be6c3789509005c7
+objset 12839 object 2 level 0 offset 0x0 DVA[0]=<0:862000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12270L/12270P fill=1 cksum=000040036d4ea540:0ff89f9637574740:2e469cff6488daca:8e0c61ada0afcb76
+objset 12839 object 2 level 0 offset 0x20000 DVA[0]=<0:926000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12271L/12271P fill=1 cksum=0000405b17e06a6f:1014bd64270da3c8:9a802922f44eed65:3d066f298307ea0d
+objset 12839 object 2 level 0 offset 0x40000 DVA[0]=<0:99c000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12272L/12272P fill=1 cksum=00003ffb0cd81599:0ffbb78d7018d22f:59d1e3ab5359fe75:b237766e0c2a8273
+objset 12839 object 2 level 0 offset 0x60000 DVA[0]=<0:a17000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12273L/12273P fill=1 cksum=00003f8651885ffe:0fcffb9597bd9242:3369fa660060484e:d34dac277b71e53b
+objset 12839 object 2 level 0 offset 0x80000 DVA[0]=<0:a37000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12274L/12274P fill=1 cksum=0000401ab9a56a33:101236ab461dc5a5:eea4e2a1a7ab3f7d:b2ffe39dec1d550b
+objset 12839 object 2 level 0 offset 0xa0000 DVA[0]=<0:b34000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12275L/12275P fill=1 cksum=0000401489275cff:101484cfc6255c18:be964db70bfcb419:b926402271cb81e4
+objset 12839 object 2 level 0 offset 0xc0000 DVA[0]=<0:b79000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12276L/12276P fill=1 cksum=00003ffa611a1392:100a80afd42cea9d:c4cc248d3cd4424c:a39e9557cb51343d
+objset 12839 object 2 level 0 offset 0xe0000 DVA[0]=<0:b99000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12277L/12277P fill=1 cksum=00003fb9c382e46d:0fefdc4fd91ffa84:925aac013f45aa74:edbeec18a9592502
+objset 12839 object 2 level 0 offset 0x100000 DVA[0]=<0:bc3000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12278L/12278P fill=1 cksum=0000401f53cd243b:0fffb2117cd1d981:ca1188432a2b27b4:fc948a6bdd0208b2
+objset 12839 object 2 level 0 offset 0x120000 DVA[0]=<0:be3000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12279L/12279P fill=1 cksum=00003ff81f38958d:0ffcae65e1fda681:c577d7b6461a94f8:9f915f7144efcfd8
+objset 12839 object 2 level 0 offset 0x140000 DVA[0]=<0:c1c000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12280L/12280P fill=1 cksum=00003febb39b82da:0ff75420db2db6c6:5bbc4245b0ee4564:a9c02593f5fc1fa2
+objset 12839 object 2 level 0 offset 0x160000 DVA[0]=<0:c59000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12281L/12281P fill=1 cksum=00003fb48467174b:0fe73094cd4c6f15:2568f800bc387e38:cd67bb61b3774a5f
+objset 12839 object 2 level 0 offset 0x180000 DVA[0]=<0:d53000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12282L/12282P fill=1 cksum=00003ff72b84c6f3:1008e1acc08a0700:11731632b2606918:e110cffa96cd0176
+objset 12839 object 2 level 0 offset 0x1a0000 DVA[0]=<0:d85000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12283L/12283P fill=1 cksum=00003fe9e35c630f:0ff7a1b2fe049cb1:f0ac9ddd08923163:4468c6b59b158f1f
+objset 12839 object 2 level 0 offset 0x1c0000 DVA[0]=<0:da5000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12284L/12284P fill=1 cksum=00003fc3afbcc637:0ffb3228b8adc188:27d0bc12a4fb3106:62573538b9640f05
+objset 12839 object 2 level 0 offset 0x1e0000 DVA[0]=<0:e6a000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12285L/12285P fill=1 cksum=00003ff52feda589:0feedb2ec80cda43:2b09f1738816d415:2da100619f7e17c2
+objset 12839 object 2 level 0 offset 0x200000 DVA[0]=<0:ed3000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12286L/12286P fill=1 cksum=0000400087256278:1003e4758aeca589:47a22f31996520fd:28ad1801c4ce0b27
+objset 12839 object 2 level 0 offset 0x220000 DVA[0]=<0:fd2000:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=12287L/12287P fill=1 cksum=0000400b81e702f4:0ff94b1096a32e3d:f8062d7e397ba637:6731555c1941a2dd
+objset 12839 object 2 level 0 offset 0x240000 DVA[0]=<0:6e7000:21000> DVA[1]=<0:103b000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12288L/12288P fill=1 cksum=00003ff4602e45be:0ff555148d86ee51:5563ba3e414671f0:ace75327035f3c9b
+objset 12839 object 2 level 0 offset 0x260000 DVA[0]=<0:61b000:21000> DVA[1]=<0:1011000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12289L/12289P fill=1 cksum=00003fe0fc20d2fc:0ff380ac95191720:7fde4e3cfb98be02:b5d641f461dac7b0
+objset 12839 object 2 level 0 offset 0x280000 DVA[0]=<0:214000:21000> DVA[1]=<0:1096000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12290L/12290P fill=1 cksum=0000401e8175f0a8:101d7c0cce1545f3:7f3767103715e970:03d0baf3c19c5916
+objset 12839 object 2 level 0 offset 0x2a0000 DVA[0]=<0:6e000:21000> DVA[1]=<0:1004000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12291L/12291P fill=1 cksum=0000400a6f2d752f:100670fbbbbb0b70:243d68f11e745aa0:fe38910b32c1c4ba
+objset 12839 object 2 level 0 offset 0x2c0000 DVA[0]=<0:2b0000:21000> DVA[1]=<0:1048000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12292L/12292P fill=1 cksum=00003fbae89fba53:0fec8a1a09a2c7f9:a77c546c020315f8:823c7f090d8eb7b4
+objset 12839 object 2 level 0 offset 0x2e0000 DVA[0]=<0:4e0000:21000> DVA[1]=<0:101a000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12293L/12293P fill=1 cksum=00003fab4e98b95b:0ff4b0de8a62b88f:41236e660d63c8c2:dba846f3982f4569
+objset 12839 object 2 level 0 offset 0x300000 DVA[0]=<0:471000:21000> DVA[1]=<0:10a0000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12294L/12294P fill=1 cksum=0000408705f3ece6:102daf1255639e55:177f5293d8752d5b:5887c8c8c6b88801
+objset 12839 object 2 level 0 offset 0x320000 DVA[0]=<0:84000:21000> DVA[1]=<0:102b000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12295L/12295P fill=1 cksum=00003ff65bcf9ed3:0ffa124ed8489cf9:006b9def1c8715a4:b0a4895875d02350
+objset 12839 object 2 level 0 offset 0x340000 DVA[0]=<0:7e9000:21000> DVA[1]=<0:104c000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12296L/12296P fill=1 cksum=0000401775f1ded1:10016c8a39fc345d:319f4be4782e3e83:872f8d95fd823b05
+objset 12839 object 2 level 0 offset 0x360000 DVA[0]=<0:347000:21000> DVA[1]=<0:1034000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12297L/12297P fill=1 cksum=0000401d05e75863:1015741bfa1eaddd:693f99d1c7a386d6:f3b9cdcb0ac61d1c
+objset 12839 object 2 level 0 offset 0x380000 DVA[0]=<0:4ca000:21000> DVA[1]=<0:10a3000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12298L/12298P fill=1 cksum=00003fee903ee3c0:0fffaf5ccf80d4c6:3d76a1af230f5853:e951e6560a72f466
+objset 12839 object 2 level 0 offset 0x3a0000 DVA[0]=<0:e3000:21000> DVA[1]=<0:1078000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12299L/12299P fill=1 cksum=0000403f7cfe7dd0:10051a33a5e77edb:4a32b0000152726a:344efd9de75beb67
+objset 12839 object 2 level 0 offset 0x3c0000 DVA[0]=<0:784000:21000> DVA[1]=<0:1069000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12300L/12300P fill=1 cksum=00003feb682aab27:0ff900af53e70064:fd7397a55aedebc3:6e95a191478790da
+objset 12839 object 2 level 0 offset 0x3e0000 DVA[0]=<0:524000:21000> DVA[1]=<0:113b000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12301L/12301P fill=1 cksum=00003fad48e3cde0:0fece9a92603e16e:e0af7457512ad504:17177677f2156c1a
+objset 12839 object 2 level 0 offset 0x400000 DVA[0]=<0:52f000:21000> DVA[1]=<0:1110000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12302L/12302P fill=1 cksum=00004013c336b1c5:0ffc0faa26fbe146:a02a346c67ac3047:bee6f2ea105dabf1
+objset 12839 object 2 level 0 offset 0x420000 DVA[0]=<0:9000:21000> DVA[1]=<0:10e5000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12303L/12303P fill=1 cksum=000040273366fa4e:10024ff6ad6eec9c:5d06a28c68714154:9912878d959e81b8
+objset 12839 object 2 level 0 offset 0x440000 DVA[0]=<0:aa9000:21000> DVA[1]=<0:106b000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12304L/12304P fill=1 cksum=00004044b273bf1b:101406699792af0f:e9a0e3080b9aabd7:24d167db3791df07
+objset 12839 object 2 level 0 offset 0x460000 DVA[0]=<0:780000:21000> DVA[1]=<0:1165000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12305L/12305P fill=1 cksum=00004039f5d2f700:101540d738ec07a1:083ba97b28d12b34:33e349eb191ad962
+objset 12839 object 2 level 0 offset 0x480000 DVA[0]=<0:25a000:21000> DVA[1]=<0:1115000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12306L/12306P fill=1 cksum=00004046d8b74732:101708f21d5d9c41:2d38ffbafdbf68ec:d997f55c202b0801
+objset 12839 object 2 level 0 offset 0x4a0000 DVA[0]=<0:113000:21000> DVA[1]=<0:1109000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12307L/12307P fill=1 cksum=000040120bc790db:10070dbdcf1730c1:43961f1fc40257e7:b4df5cf5aa30be14
+objset 12839 object 2 level 0 offset 0x4c0000 DVA[0]=<0:cce000:21000> DVA[1]=<0:1074000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12308L/12308P fill=1 cksum=00003fdfc747f006:0ffbc645e4e2d044:6e3bc84f86af410a:adf32de90b779492
+objset 12839 object 2 level 0 offset 0x4e0000 DVA[0]=<0:7bf000:21000> DVA[1]=<0:1168000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12309L/12309P fill=1 cksum=00003ff4e5b5e696:0ff905a9fd690a0a:0a610c034e938725:0444c4c38cbdf1d8
+objset 12839 object 2 level 0 offset 0x500000 DVA[0]=<0:68a000:21000> DVA[1]=<0:1121000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12310L/12310P fill=1 cksum=0000402b9896f629:10112d4018696051:9a5a1afbe9a2cb1e:7591487f26bda458
+objset 12839 object 2 level 0 offset 0x520000 DVA[0]=<0:2a2000:21000> DVA[1]=<0:110c000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12311L/12311P fill=1 cksum=00003fc46bc632c7:1002a98c950f5870:89d9b91f9a16fba5:54ee2d078dcee1ff
+objset 12839 object 2 level 0 offset 0x540000 DVA[0]=<0:54a000:21000> DVA[1]=<0:1076000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12312L/12312P fill=1 cksum=0000400e084b2bf3:100b82f484e6b9ea:dee3267e6dfb747c:30113a45c485cc39
+objset 12839 object 2 level 0 offset 0x560000 DVA[0]=<0:546000:21000> DVA[1]=<0:116c000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12313L/12313P fill=1 cksum=00003fd9329ff0dc:0fed7b34197e51db:77b2ca75a69fefcd:2bd2ccc22682b885
+objset 12839 object 2 level 0 offset 0x580000 DVA[0]=<0:581000:21000> DVA[1]=<0:1149000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12314L/12314P fill=1 cksum=00003ff527fde4fd:10025e614ec035e0:465861df08785a91:17d708d853dcf4ee
+objset 12839 object 2 level 0 offset 0x5a0000 DVA[0]=<0:49a000:21000> DVA[1]=<0:110e000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12315L/12315P fill=1 cksum=00003ffb0555a029:1004481de5b6248f:adb58fa8dec22602:d86ffd12e4d0358b
+objset 12839 object 2 level 0 offset 0x5c0000 DVA[0]=<0:29e000:21000> DVA[1]=<0:1170000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12316L/12316P fill=1 cksum=00003ffb2712a4b6:100a1f457f35ded1:6c6917f496e01c9a:efc5d74ff58ea1b7
+objset 12839 object 2 level 0 offset 0x5e0000 DVA[0]=<0:b29000:21000> DVA[1]=<0:1172000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12317L/12317P fill=1 cksum=00003fef737c3548:100177d51224d538:5ee658b27364253f:6a861e3544f92304
+objset 12839 object 2 level 0 offset 0x600000 DVA[0]=<0:452000:21000> DVA[1]=<0:1178000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12318L/12318P fill=1 cksum=0000402462bb4093:1013e555e190f7ff:f31eb30fbc3fedb3:bb5f722326737381
+objset 12839 object 2 level 0 offset 0x620000 DVA[0]=<0:58b000:21000> DVA[1]=<0:117b000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12319L/12319P fill=1 cksum=0000400aff867db7:10024c4c6aba64eb:898918d84b356e95:8003f7d537baf528
+objset 12839 object 2 level 0 offset 0x640000 DVA[0]=<0:23cf000:21000> DVA[1]=<0:11a7000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12320L/12320P fill=1 cksum=00003ff4b46575aa:1007ead955d511fc:e78f17b3816219ea:e41531acaac168c0
+objset 12839 object 2 level 0 offset 0x660000 DVA[0]=<0:10f000:21000> DVA[1]=<0:11b9000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12321L/12321P fill=1 cksum=0000409ac5ce8f01:10248b4bc27a070a:4322aa99af059ca7:c76baf8ce44758eb
+objset 12839 object 2 level 0 offset 0x680000 DVA[0]=<0:215a000:21000> DVA[1]=<0:117e000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12322L/12322P fill=1 cksum=00004001b64aa70d:0fff8ea98c4c66ad:991876628be84021:5e4aba39767d277a
+objset 12839 object 2 level 0 offset 0x6a0000 DVA[0]=<0:e5c000:21000> DVA[1]=<0:1181000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12323L/12323P fill=1 cksum=000040057d16c48a:0fff879b8ae8f7e5:11d55e8d03d983ad:4b18a8fd8281ca43
+objset 12839 object 2 level 0 offset 0x6c0000 DVA[0]=<0:246f000:21000> DVA[1]=<0:11de000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12324L/12324P fill=1 cksum=00003fcac02a904b:0ffa0c1cb4785ab4:e0391cf0c3e44b5f:82e6a81f4f85bddb
+objset 12839 object 2 level 0 offset 0x6e0000 DVA[0]=<0:9ce000:21000> DVA[1]=<0:11ec000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12325L/12325P fill=1 cksum=00003febec295ffe:0ff33d36c505aa17:a965bb47f589556b:2620a97d8942c9eb
+objset 12839 object 2 level 0 offset 0x700000 DVA[0]=<0:21be000:21000> DVA[1]=<0:1185000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12326L/12326P fill=1 cksum=000040077c69c276:1000331a7e1a9b26:03c756a80119f7da:f85ddd70cc0d2c4f
+objset 12839 object 2 level 0 offset 0x720000 DVA[0]=<0:1e5000:21000> DVA[1]=<0:1187000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12327L/12327P fill=1 cksum=00003fdcccabdd24:0fea0ef6bc1e12bf:28b5c77308d20ca6:da63bf41ff8de3f2
+objset 12839 object 2 level 0 offset 0x740000 DVA[0]=<0:24cb000:21000> DVA[1]=<0:11ee000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12328L/12328P fill=1 cksum=00003ff848350c29:0ff7bd1242124692:42b3648b1e787399:96fd5bb693c4fd31
+objset 12839 object 2 level 0 offset 0x760000 DVA[0]=<0:772000:21000> DVA[1]=<0:11f0000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE gang unique double size=20000L/20000P birth=12329L/12329P fill=1 cksum=00003ffe14986756:10071c11f87720cb:eb30e82523dea1e9:72bad08d9f46a480
+
+	bp count:                  2960
+	ganged count:                84
+	bp logical:            25754624      avg:   8700
+	bp physical:           20049408      avg:   6773     compression:   1.28
+	bp allocated:          22454272      avg:   7585     compression:   1.15
+	bp deduped:                   0    ref>1:      0   deduplication:   1.00
+	bp cloned:                    0    count:      0
+	Normal class:          22134784     used: 43.98%
+	Embedded log class              0     used:  -nan%
+
+	additional, non-pointer bps of type 0:         39
+	 number of (compressed) bytes:  number of bps
+			 28:      1 *
+			 29:     12 ************
+			 30:      0 
+			 31:      0 
+			 32:      0 
+			 33:      2 **
+			 34:      0 
+			 35:      0 
+			 36:      0 
+			 37:      0 
+			 38:      0 
+			 39:      0 
+			 40:      0 
+			 41:      3 ***
+			 42:      0 
+			 43:      0 
+			 44:      1 *
+			 45:      1 *
+			 46:      0 
+			 47:      0 
+			 48:      0 
+			 49:      0 
+			 50:      1 *
+			 51:      1 *
+			 52:      0 
+			 53:      1 *
+			 54:      0 
+			 55:      0 
+			 56:      0 
+			 57:      2 **
+			 58:      0 
+			 59:      0 
+			 60:      0 
+			 61:      3 ***
+			 62:      3 ***
+			 63:      0 
+			 64:      0 
+			 65:      1 *
+			 66:      1 *
+			 67:      1 *
+			 68:      0 
+			 69:      0 
+			 70:      0 
+			 71:      0 
+			 72:      0 
+			 73:      1 *
+			 74:      0 
+			 75:      1 *
+			 76:      0 
+			 77:      0 
+			 78:      0 
+			 79:      0 
+			 80:      0 
+			 81:      0 
+			 82:      0 
+			 83:      0 
+			 84:      0 
+			 85:      0 
+			 86:      0 
+			 87:      0 
+			 88:      0 
+			 89:      0 
+			 90:      0 
+			 91:      2 **
+			 92:      1 *
+	Dittoed blocks on same vdev: 302
+
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+     -	    -	    -	    -	    -	    -	     -	unallocated
+     3	  48K	  12K	  36K	  12K	 4.00	  0.16	object directory
+psize (in 512-byte sectors): number of blocks
+			  8:      3 ***
+     -	    -	    -	    -	    -	    -	     -	object array
+     1	  16K	   4K	  12K	  12K	 4.00	  0.05	packed nvlist
+psize (in 512-byte sectors): number of blocks
+			  8:      1 *
+     -	    -	    -	    -	    -	    -	     -	packed nvlist size
+     -	    -	    -	    -	    -	    -	     -	bpobj
+     -	    -	    -	    -	    -	    -	     -	bpobj header
+     -	    -	    -	    -	    -	    -	     -	SPA space map header
+     3	  48K	  12K	  36K	  12K	 4.00	  0.16	    L1 SPA space map
+psize (in 512-byte sectors): number of blocks
+			  8:      3 ***
+    12	1.50M	 380K	1.11M	  95K	 4.04	  5.20	    L0 SPA space map
+psize (in 512-byte sectors): number of blocks
+			  8:      3 ***
+			  9:      0 
+			 10:      0 
+			 11:      0 
+			 12:      0 
+			 13:      0 
+			 14:      0 
+			 15:      0 
+			 16:      1 *
+			 17:      0 
+			 18:      0 
+			 19:      0 
+			 20:      0 
+			 21:      0 
+			 22:      0 
+			 23:      0 
+			 24:      0 
+			 25:      0 
+			 26:      0 
+			 27:      0 
+			 28:      0 
+			 29:      0 
+			 30:      0 
+			 31:      0 
+			 32:      1 *
+			 33:      0 
+			 34:      0 
+			 35:      0 
+			 36:      0 
+			 37:      0 
+			 38:      0 
+			 39:      0 
+			 40:      0 
+			 41:      0 
+			 42:      0 
+			 43:      0 
+			 44:      0 
+			 45:      0 
+			 46:      0 
+			 47:      0 
+			 48:      0 
+			 49:      0 
+			 50:      0 
+			 51:      0 
+			 52:      0 
+			 53:      0 
+			 54:      0 
+			 55:      0 
+			 56:      0 
+			 57:      0 
+			 58:      0 
+			 59:      0 
+			 60:      0 
+			 61:      0 
+			 62:      0 
+			 63:      0 
+			 64:      0 
+			 65:      0 
+			 66:      0 
+			 67:      0 
+			 68:      0 
+			 69:      0 
+			 70:      0 
+			 71:      0 
+			 72:      0 
+			 73:      0 
+			 74:      0 
+			 75:      0 
+			 76:      0 
+			 77:      0 
+			 78:      0 
+			 79:      0 
+			 80:      2 **
+			 81:      0 
+			 82:      0 
+			 83:      0 
+			 84:      0 
+			 85:      0 
+			 86:      0 
+			 87:      0 
+			 88:      2 **
+			 89:      0 
+			 90:      0 
+			 91:      0 
+			 92:      0 
+			 93:      0 
+			 94:      0 
+			 95:      0 
+			 96:      0 
+			 97:      0 
+			 98:      0 
+			 99:      0 
+			100:      0 
+			101:      0 
+			102:      0 
+			103:      0 
+			104:      2 **
+			105:      0 
+			106:      0 
+			107:      0 
+			108:      0 
+			109:      0 
+			110:      0 
+			111:      0 
+			112:      0 
+			113:      0 
+			114:      0 
+			115:      0 
+			116:      0 
+			117:      0 
+			118:      0 
+			119:      0 
+			120:      0 
+			121:      0 
+			122:      0 
+			123:      0 
+			124:      0 
+			125:      0 
+			126:      0 
+			127:      0 
+			128:      0 
+			129:      0 
+			130:      0 
+			131:      0 
+			132:      0 
+			133:      0 
+			134:      0 
+			135:      0 
+			136:      0 
+			137:      0 
+			138:      0 
+			139:      0 
+			140:      0 
+			141:      0 
+			142:      0 
+			143:      0 
+			144:      1 *
+    15	1.55M	 392K	1.15M	78.4K	 4.04	  5.36	SPA space map
+psize (in 512-byte sectors): number of blocks
+			  8:      6 ******
+			  9:      0 
+			 10:      0 
+			 11:      0 
+			 12:      0 
+			 13:      0 
+			 14:      0 
+			 15:      0 
+			 16:      1 *
+			 17:      0 
+			 18:      0 
+			 19:      0 
+			 20:      0 
+			 21:      0 
+			 22:      0 
+			 23:      0 
+			 24:      0 
+			 25:      0 
+			 26:      0 
+			 27:      0 
+			 28:      0 
+			 29:      0 
+			 30:      0 
+			 31:      0 
+			 32:      1 *
+			 33:      0 
+			 34:      0 
+			 35:      0 
+			 36:      0 
+			 37:      0 
+			 38:      0 
+			 39:      0 
+			 40:      0 
+			 41:      0 
+			 42:      0 
+			 43:      0 
+			 44:      0 
+			 45:      0 
+			 46:      0 
+			 47:      0 
+			 48:      0 
+			 49:      0 
+			 50:      0 
+			 51:      0 
+			 52:      0 
+			 53:      0 
+			 54:      0 
+			 55:      0 
+			 56:      0 
+			 57:      0 
+			 58:      0 
+			 59:      0 
+			 60:      0 
+			 61:      0 
+			 62:      0 
+			 63:      0 
+			 64:      0 
+			 65:      0 
+			 66:      0 
+			 67:      0 
+			 68:      0 
+			 69:      0 
+			 70:      0 
+			 71:      0 
+			 72:      0 
+			 73:      0 
+			 74:      0 
+			 75:      0 
+			 76:      0 
+			 77:      0 
+			 78:      0 
+			 79:      0 
+			 80:      2 **
+			 81:      0 
+			 82:      0 
+			 83:      0 
+			 84:      0 
+			 85:      0 
+			 86:      0 
+			 87:      0 
+			 88:      2 **
+			 89:      0 
+			 90:      0 
+			 91:      0 
+			 92:      0 
+			 93:      0 
+			 94:      0 
+			 95:      0 
+			 96:      0 
+			 97:      0 
+			 98:      0 
+			 99:      0 
+			100:      0 
+			101:      0 
+			102:      0 
+			103:      0 
+			104:      2 **
+			105:      0 
+			106:      0 
+			107:      0 
+			108:      0 
+			109:      0 
+			110:      0 
+			111:      0 
+			112:      0 
+			113:      0 
+			114:      0 
+			115:      0 
+			116:      0 
+			117:      0 
+			118:      0 
+			119:      0 
+			120:      0 
+			121:      0 
+			122:      0 
+			123:      0 
+			124:      0 
+			125:      0 
+			126:      0 
+			127:      0 
+			128:      0 
+			129:      0 
+			130:      0 
+			131:      0 
+			132:      0 
+			133:      0 
+			134:      0 
+			135:      0 
+			136:      0 
+			137:      0 
+			138:      0 
+			139:      0 
+			140:      0 
+			141:      0 
+			142:      0 
+			143:      0 
+			144:      1 *
+     -	    -	    -	    -	    -	    -	     -	ZIL intent log
+     2	 256K	   8K	  16K	   8K	32.00	  0.07	    L5 DMU dnode
+psize (in 512-byte sectors): number of blocks
+			  8:      2 **
+     2	 256K	   8K	  16K	   8K	32.00	  0.07	    L4 DMU dnode
+psize (in 512-byte sectors): number of blocks
+			  8:      2 **
+     2	 256K	   8K	  16K	   8K	32.00	  0.07	    L3 DMU dnode
+psize (in 512-byte sectors): number of blocks
+			  8:      2 **
+     2	 256K	   8K	  16K	   8K	32.00	  0.07	    L2 DMU dnode
+psize (in 512-byte sectors): number of blocks
+			  8:      2 **
+     3	 384K	  20K	  44K	14.7K	19.20	  0.20	    L1 DMU dnode
+psize (in 512-byte sectors): number of blocks
+			  8:      2 **
+			  9:      0 
+			 10:      0 
+			 11:      0 
+			 12:      0 
+			 13:      0 
+			 14:      0 
+			 15:      0 
+			 16:      0 
+			 17:      0 
+			 18:      0 
+			 19:      0 

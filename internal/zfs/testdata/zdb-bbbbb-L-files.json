@@ -1,0 +1,399 @@
+[
+ {
+  "name": "tiertest-fx/data",
+  "cuts": [
+   11,
+   15,
+   16,
+   20,
+   22
+  ],
+  "files": [
+   {
+    "obj": 2,
+    "path": "a.bin",
+    "size": 524288,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     },
+     {
+      "Offset": 131072,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 15
+     },
+     {
+      "Offset": 262144,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     },
+     {
+      "Offset": 393216,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 20
+     }
+    ]
+   },
+   {
+    "obj": 3,
+    "path": "tiny.txt",
+    "size": 5,
+    "btime": 1796471103,
+    "blksize": 512,
+    "extents": null
+   },
+   {
+    "obj": 4,
+    "path": "zeros.bin",
+    "size": 1048576,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": null
+   },
+   {
+    "obj": 6,
+    "path": "trunc.bin",
+    "size": 100000,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 15
+     }
+    ]
+   },
+   {
+    "obj": 7,
+    "path": "punch.bin",
+    "size": 524288,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     },
+     {
+      "Offset": 262144,
+      "Length": 262144,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 8,
+    "path": "dir/new\nline",
+    "size": 131072,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 9,
+    "path": "b.bin",
+    "size": 493216,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 393216,
+      "Class": 2,
+      "Birth": 16
+     },
+     {
+      "Offset": 393216,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 20
+     }
+    ]
+   },
+   {
+    "obj": 128,
+    "path": "sparse.bin",
+    "size": 1048576,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 524288,
+      "Length": 131072,
+      "Class": 1,
+      "Birth": 22
+     }
+    ]
+   },
+   {
+    "obj": 384,
+    "path": "b-clone.bin",
+    "size": 493216,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 393216,
+      "Class": 2,
+      "Birth": 16
+     },
+     {
+      "Offset": 393216,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 20
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tiertest-fx/clone",
+  "cuts": [
+   11,
+   24
+  ],
+  "files": [
+   {
+    "obj": 2,
+    "path": "a.bin",
+    "size": 524288,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 262144,
+      "Class": 2,
+      "Birth": 11
+     },
+     {
+      "Offset": 262144,
+      "Length": 131072,
+      "Class": 1,
+      "Birth": 24
+     },
+     {
+      "Offset": 393216,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 3,
+    "path": "tiny.txt",
+    "size": 5,
+    "btime": 1796471103,
+    "blksize": 512,
+    "extents": null
+   },
+   {
+    "obj": 4,
+    "path": "zeros.bin",
+    "size": 1048576,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": null
+   },
+   {
+    "obj": 5,
+    "path": "del.bin",
+    "size": 262144,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 262144,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 6,
+    "path": "trunc.bin",
+    "size": 524288,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 524288,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 8,
+    "path": "dir/new\nline",
+    "size": 131072,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   },
+   {
+    "obj": 9,
+    "path": "c.bin",
+    "size": 262144,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 262144,
+      "Class": 1,
+      "Birth": 24
+     }
+    ]
+   },
+   {
+    "obj": 128,
+    "path": "sparse.bin",
+    "size": 1048576,
+    "btime": 1796471103,
+    "blksize": 131072,
+    "extents": [
+     {
+      "Offset": 524288,
+      "Length": 131072,
+      "Class": 2,
+      "Birth": 11
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tiertest-fx/h",
+  "cuts": [
+   26,
+   31
+  ],
+  "files": [
+   {
+    "obj": 2,
+    "path": "l1.bin",
+    "size": 8388608,
+    "btime": 1796471103,
+    "blksize": 4096,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 4194304,
+      "Class": 2,
+      "Birth": 26
+     }
+    ]
+   },
+   {
+    "obj": 3,
+    "path": "zero.bin",
+    "size": 6152192,
+    "btime": 1796471103,
+    "blksize": 4096,
+    "extents": [
+     {
+      "Offset": 6144000,
+      "Length": 8192,
+      "Class": 2,
+      "Birth": 31
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tiertest-fx/cp2",
+  "cuts": [
+   33
+  ],
+  "files": [
+   {
+    "obj": 2,
+    "path": "f",
+    "size": 9000,
+    "btime": 1796471103,
+    "blksize": 4096,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 12288,
+      "Class": 2,
+      "Birth": 33
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tiertest-fx/enc",
+  "cuts": [
+   35,
+   39
+  ],
+  "files": [
+   {
+    "obj": 2,
+    "path": "f",
+    "size": 20000,
+    "btime": 1796471103,
+    "blksize": 4096,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 20480,
+      "Class": 2,
+      "Birth": 35
+     }
+    ]
+   },
+   {
+    "obj": 3,
+    "path": "g",
+    "size": 8192,
+    "btime": 1796471103,
+    "blksize": 4096,
+    "extents": [
+     {
+      "Offset": 0,
+      "Length": 8192,
+      "Class": 2,
+      "Birth": 39
+     }
+    ]
+   }
+  ]
+ }
+]

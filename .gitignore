@@ -1,0 +1,24 @@
+# Local docs and Claude instructions, not versioned
+CLAUDE.md
+/docs/
+.claude
+
+# Build output (./build.sh)
+build/
+
+# Binary from `go build ./cmd/zfs-tierd` in the repo root
+/zfs-tierd
+
+# Release files (tools/release.sh build)
+/dist/
+
+# Dev VM provisioning (local machine setup, not part of the project)
+/.vmchamp.sh
+
+# apt repository from tools/release.sh repo site
+/site/
+
+# Test binaries, coverage and profiles
+*.test
+*.out
+*.prof

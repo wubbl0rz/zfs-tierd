@@ -1,0 +1,811 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"zfs-tierd/internal/check"
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/emergency"
+	"zfs-tierd/internal/lock"
+	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/night"
+	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+)
+
+// cmdDryRun plans every enabled dataset and reports the result (a table
+// with out, slog records without). It takes no lock and changes nothing
+// (zpool sync aside; the pool health state is only read). While a run
+// holds the lock at lockPath, its windows and night state are reported
+// as in use and its datasets with an open window are left out.
+func cmdDryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string) int {
+	if tieringOff(log, cfg) {
+		return 0
+	}
+	if !selfTest(log) {
+		return 1
+	}
+	logAdvice(ctx, log, c, cfg)
+	return dryRunWith(ctx, log, out, c, cfg, nil, lockPath)
+}
+
+// dryRunWith is dry-run with em (dry-run --emergency, nil otherwise).
+func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, em *mover.Emergency, lockPath string) int {
+	if !selfTest(log) {
+		return 1
+	}
+	vs, err := c.Versions(ctx)
+	if err != nil {
+		// Without the version every version gate stays closed.
+		log.Warn("cannot determine ZFS version", "err", err)
+	}
+	g := newGuard(log, c, cfg, false)
+	env := mover.NewEnv(g.c, log)
+	env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
+	env.Datasets = cfg.Datasets // one inventory per pool
+	env.StateDir = cfg.StateDir // read only
+	env.SkipCloned = rewrite.CapabilitiesFor(vs.Kmod).SkipCloned && cfg.RewriteFlags.SkipCloned != "off"
+	env.Emergency = em
+	reportReceived(ctx, log, c, cfg.Pools())
+	reportUnclosed(ctx, log, c, zfs.NewScope(cfg.Names()), em == nil)
+	reportMarkers(ctx, log, c, cfg)
+	var rep *report
+	if out != nil {
+		env.RecordFiles = out.Verbose()
+		rep = newReport(out, cfg, false)
+	}
+	busy := runWindows(ctx, log, c, lockPath)
+	for _, n := range mover.UnfinishedNights(cfg.StateDir) {
+		if busy != nil {
+			log.Info(check.RunningNightMsg, n.Attrs...)
+			continue
+		}
+		log.Warn(n.Msg, n.Attrs...)
+	}
+	failed := 0
+	for _, d := range cfg.Datasets {
+		if !d.IsEnabled() {
+			log.Info("dataset disabled", "dataset", d.Name)
+			rep.add(dsRow{Name: d.Name, Status: "disabled"})
+			continue
+		}
+		if j, ok := busy[d.Name]; ok {
+			log.Info(check.RunningWindowMsg, "dataset", d.Name, "journal", j)
+			rep.add(dsRow{Name: d.Name, Status: "skipped: run in progress"})
+			continue
+		}
+		if skip, bad := g.enter(ctx, d.Pool()); skip != "" {
+			st := "skipped: " + skip
+			if bad {
+				st = "failed"
+				failed++
+			}
+			rep.add(dsRow{Name: d.Name, Status: st})
+			continue
+		}
+		showProgress(out, d.Name+"  planning")
+		p, err := env.MakePlan(ctx, d, cfg.Names())
+		if mover.IsSkip(err) {
+			if out == nil {
+				log.Warn("dataset skipped", mover.SkipAttrs(d.Name, err)...)
+			}
+			rep.add(dsRow{Name: d.Name, Status: mover.SkipStatus(err)})
+			continue
+		}
+		if stoppedBy(ctx, err) {
+			showProgress(out, "")
+			logStopped(log, d.Name, err)
+			rep.add(dsRow{Name: d.Name, Status: "stopped"})
+			continue
+		}
+		if err != nil {
+			showProgress(out, "")
+			logPlanError(log, "dataset cannot be planned", d.Name, err)
+			rep.add(dsRow{Name: d.Name, Status: "failed"})
+			failed++
+			continue
+		}
+		env.LogPlan(ctx, p)
+		s := &p.Selection
+		status := "ok"
+		if len(s.Move)+len(s.Correct) > 0 {
+			status = "ready"
+		}
+		rep.add(dsRow{Name: d.Name, Status: status, Numbers: true,
+			Files: len(s.Move), Bytes: mover.Bytes(s.Move), Correct: len(s.Correct),
+			Skipped: s.SkippedCount(), Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
+			Outcomes: outcomes(env, p.Outcomes)})
+	}
+	rep.finish(0)
+	if failed > 0 {
+		return 1
+	}
+	return 0
+}
+
+// runWindows returns, while a run holds the mover lock at lockPath, the
+// open windows (dataset → journal): they belong to that run, dry-run
+// leaves their datasets out instead of failing them as left open by a
+// crash. nil if no run is active.
+func runWindows(ctx context.Context, log *slog.Logger, c *zfs.Client, lockPath string) map[string]string {
+	pid, ok := runActive(log, lockPath)
+	if !ok {
+		return nil
+	}
+	log.Info(check.RunningMsg, "pid", pid)
+	busy := map[string]string{}
+	ws, err := c.OpenWindows(ctx)
+	if err != nil {
+		log.Warn("cannot list open tiering windows", "err", err)
+	}
+	for _, w := range ws {
+		busy[w.Dataset] = w.Raw
+	}
+	return busy
+}
+
+// outcomes returns the file list for the verbose table, nil otherwise.
+func outcomes(env *mover.Env, f func() []mover.FileOutcome) []mover.FileOutcome {
+	if !env.RecordFiles {
+		return nil
+	}
+	return f()
+}
+
+// cmdRunOnce is a manual run: lock, recover, then plan and
+// move each dataset until the schedule window ends.
+func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, now bool, minAge *config.Duration) int {
+	l, err := lock.TryLock(lockPath)
+	if errors.Is(err, lock.ErrLocked) {
+		if out != nil {
+			out.Println("another zfs-tierd run is active, not starting")
+		} else {
+			log.Warn("another zfs-tierd run is active; not starting")
+		}
+		return 0
+	}
+	if err != nil {
+		log.Error("cannot take lock", "err", err)
+		return 1
+	}
+	defer l.Unlock()
+
+	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, configPath, stateDir, minAge)
+	if !ok {
+		return 1
+	}
+	if tieringOff(log, cfg) {
+		return pendingCode
+	}
+	start := time.Now()
+	deadline, inside := cfg.Schedule.EndAfter(start)
+	if !inside {
+		if !now {
+			if out != nil {
+				out.Println(fmt.Sprintf("outside the schedule window %s, nothing to do (use --now)", cfg.Schedule.String()))
+			} else {
+				log.Info("outside the schedule window; nothing to do (use --now to force)", "schedule", cfg.Schedule.String())
+			}
+			return pendingCode
+		}
+		length := cfg.Schedule.End - cfg.Schedule.Start
+		if length <= 0 {
+			length += 24 * time.Hour
+		}
+		deadline = start.Add(length)
+	}
+	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil))
+}
+
+// startRun is what run-once and move do after they hold the lock:
+// recover open windows (on the pools of the config, on all pools
+// if it cannot be read – then the run stops), then correct an unfinished
+// night and the tree members back since a night (pending markers) first,
+// also outside the schedule window: no window is opened.
+// ok is false if the run must stop (exit 1); pendingCode is
+// the exit code of the correction of an unfinished night. minAge
+// (run-once --min-age, nil for move) replaces every dataset's min_age
+// before that correction, so it and the run use the same one.
+//
+// g is the guard of the run, shared by the correction and the moves.
+func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
+	// The human output reports closed windows in one line instead of a
+	// warning per window.
+	warnBinary(log)
+	cfg, cfgErr := readConfig(configPath, stateDir)
+	var sc *zfs.Scope
+	if cfgErr == nil {
+		sc = scope(cfg)
+	} else {
+		log.Warn("config unreadable, recovering windows on all pools")
+	}
+	recLog := log
+	if out != nil {
+		recLog = slog.New(minLevel{log.Handler(), slog.LevelError})
+	}
+	// Pools recover cannot look into (not imported, SUSPENDED): a
+	// warning; the run skips a
+	// suspended pool for its health and fails on a missing one anyway.
+	if unreach, err := c.UnreachablePools(ctx, sc.Pools()); err != nil {
+		log.Warn("cannot check whether the pools are imported and readable", "err", err)
+	} else {
+		for _, u := range unreach {
+			log.Warn(u.Msg(), "pool", u.Pool, "state", u.State)
+		}
+	}
+	res, err := c.RecoverWindows(ctx, recLog, sc)
+	if out == nil {
+		zfs.LogClosed(log, res.Closed)
+	}
+	// Windows left open: the full log, also on a terminal.
+	zfs.LogUnclosed(log, res.Unclosed, nil)
+	n := len(res.Closed)
+	if n > 0 && out != nil {
+		out.Println(fmt.Sprintf("closed %s left open by a crash", ui.Plural(n, "window")))
+	}
+	if stoppedBy(ctx, err) {
+		log.Info("stopped before moving anything: run interrupted", "closed", n, "err", err)
+		return nil, nil, 0, false
+	}
+	if err != nil {
+		log.Error("recover failed; not moving anything", "closed", n, "err", err)
+		return nil, nil, 0, false
+	}
+	if cfgErr != nil {
+		log.Error("cannot load config", errAttrs(cfgErr)...)
+		return nil, nil, 0, false
+	}
+	overrideMinAge(log, out, cfg, minAge)
+	// The corrections rewrite files too: not without what the moves need.
+	if !cfg.Off() && !selfTest(log) {
+		return nil, nil, 0, false
+	}
+	g = newGuard(log, c, cfg, true)
+	code := correctPending(ctx, log, out, c, cfg, g)
+	return cfg, g, max(code, correctMarked(ctx, log, out, c, cfg, g)), true
+}
+
+// tieringOff logs that no dataset is configured (config.Off): the runs
+// have nothing to do then and exit 0.
+func tieringOff(log *slog.Logger, cfg *config.Config) bool {
+	if !cfg.Off() {
+		return false
+	}
+	log.Warn(config.OffMsg, "fix", config.OffFix)
+	return true
+}
+
+// overrideMinAge sets rules.min_age of every dataset of cfg to minAge
+// (run-once and dry-run --min-age; nil: nothing changes). The config in
+// memory is the only place the rules are read from, so the selection,
+// the correction run (young files written during the windows go back to
+// the SSD, keepReason), a correction of an unfinished night and the
+// future-ctime handling all use the override; pinned, the keep
+// list (its expiry is stored when move writes it) and the size rules stay.
+// It logs one INFO per enabled dataset and prints one line (one per
+// dataset if their configured min_age differs).
+func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *config.Duration) {
+	if minAge == nil {
+		return
+	}
+	var enabled []config.Dataset
+	for i := range cfg.Datasets {
+		d := &cfg.Datasets[i]
+		if d.IsEnabled() {
+			enabled = append(enabled, *d)
+		}
+		d.Rules.MinAge = *minAge
+	}
+	same := true
+	for _, d := range enabled {
+		log.Info("min_age overridden for this run", "dataset", d.Name, "min_age", minAge.String(), "config_min_age", d.Rules.MinAge.String())
+		same = same && d.Rules.MinAge == enabled[0].Rules.MinAge
+	}
+	if out == nil || len(enabled) == 0 {
+		return
+	}
+	if same {
+		out.Println(fmt.Sprintf("min_age overridden: %s (config: %s)", minAge, enabled[0].Rules.MinAge))
+		return
+	}
+	for _, d := range enabled {
+		out.Println(fmt.Sprintf("min_age overridden for %s: %s (config: %s)", d.Name, minAge, d.Rules.MinAge))
+	}
+}
+
+// moveAll is the mover run shared by run-once and the daemon, after the
+// lock is held and open windows are recovered: check the OpenZFS version,
+// then plan and move every enabled dataset of cfg until deadline. It logs
+// "run started" and "run finished" and returns the exit code of run-once
+// (runExit). status, if set, receives a short progress text ("moving
+// tiertest/data 412.0 MiB / 1.5 GiB") for the daemon's STATUS line. g
+// is the guard of the correction of unfinished nights before (nil: a new
+// one).
+func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
+	start, deadline time.Time, status func(string)) int {
+	r, ok := newRunner(ctx, log, out, c, cfg, g, start, deadline, status, nil, false)
+	if !ok {
+		return 1
+	}
+	// What check reports about the special vdevs, once per run (most
+	// users never run check after setup), and the fill before and after
+	// the moves for its fill trend.
+	logAdvice(ctx, log, c, cfg)
+	recordFill(ctx, log, c, cfg, emergency.SampleBefore)
+	defer recordFill(context.WithoutCancel(ctx), log, c, cfg, emergency.SampleAfter)
+	stopped := false
+	for _, d := range cfg.Datasets {
+		if !d.IsEnabled() {
+			r.rep.add(dsRow{Name: d.Name, Status: "disabled"})
+			continue
+		}
+		if !stopped && (ctx.Err() != nil || !time.Now().Before(deadline)) {
+			log.Info("stopping before dataset", "dataset", d.Name, "reason", stopReason(ctx))
+			stopped = true
+		}
+		if stopped {
+			r.rep.add(dsRow{Name: d.Name, Status: "stopped"})
+			continue
+		}
+		pd := r.plan(ctx, d)
+		if pd == nil {
+			continue
+		}
+		if r.move(ctx, pd) {
+			return 1
+		}
+	}
+	return r.finish()
+}
+
+// runner is one mover run: run-once, a daemon run, or a move (the
+// same run with a target filter). Datasets are planned (plan) and
+// moved (move) one after the other; a move plans all its datasets first,
+// shows the overview and asks, then moves them.
+type runner struct {
+	log         *slog.Logger
+	out         *ui.Out
+	c           *zfs.Client // through the guard's timed runner
+	cfg         *config.Config
+	g           *guard
+	env         *mover.Env
+	rep         *report
+	caps        rewrite.Capabilities
+	flagsByPool map[string]rewrite.Flags
+	start       time.Time
+	deadline    time.Time
+	status      func(string)
+	target      *mover.Target
+	dry         bool // move --dry-run: plan only, change nothing
+	// failed counts the datasets that failed, rewriteFailed the files
+	// whose rewrite failed.
+	failed, rewriteFailed int
+	// held are the rows of datasets a move could not plan: printed with
+	// the rows of the moves, after the overview.
+	held []dsRow
+	// enough is mover.Options.Enough of every dataset (the emergency
+	// run); nil for other runs.
+	enough func(ctx context.Context, p mover.Progress) string
+	// lastMoved is what the last dataset moved (bytes).
+	lastMoved uint64
+}
+
+// planned is a dataset planned by runner.plan.
+type planned struct {
+	d     config.Dataset
+	p     *mover.Plan
+	fl    rewrite.Flags
+	start time.Time
+}
+
+// newRunner checks the OpenZFS version (a dry run only warns) and sets up
+// the guard, the mover environment and the report. It logs "run started"
+// (with the targets of a move). ok is false if the run must stop (exit
+// 1).
+func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
+	start, deadline time.Time, status func(string), target *mover.Target, dry bool) (*runner, bool) {
+	if status == nil {
+		status = func(string) {}
+	}
+	r := &runner{log: log, out: out, cfg: cfg, start: start, deadline: deadline, status: status, target: target, dry: dry,
+		flagsByPool: map[string]rewrite.Flags{}}
+	if !dry {
+		attrs := []any{"until", deadline.Format(logx.Minute)}
+		if target != nil {
+			attrs = append(attrs, "move_to", string(target.To), "targets", targetArgs(target))
+		}
+		log.Info("run started", attrs...)
+	}
+	vs, err := c.Versions(ctx)
+	switch {
+	case stoppedBy(ctx, err):
+		log.Info("stopped before planning: run interrupted")
+		return nil, false
+	case dry && err != nil:
+		// Without the version every version gate stays closed.
+		log.Warn("cannot determine ZFS version", "err", err)
+	case !dry && (err != nil || !vs.Kmod.AtLeastPatch(zfs.MinVersion) || !vs.Userland.AtLeastPatch(zfs.MinVersion)):
+		log.Error(fmt.Sprintf("unsupported ZFS version, need >= %s", zfs.MinVersion), "userland", vs.Userland.Raw, "kmod", vs.Kmod.Raw, "err", err)
+		return nil, false
+	}
+	// With a guard the caller (startRun, daemonRun, emergencyRuns) ran
+	// the self-tests before its corrections.
+	if g == nil && !selfTest(log) {
+		return nil, false
+	}
+	r.caps = rewrite.CapabilitiesFor(vs.Kmod)
+	reportReceived(ctx, log, c, cfg.Pools())
+	r.g = g
+	if r.g == nil {
+		r.g = newGuard(log, c, cfg, !dry)
+	}
+	r.c = r.g.c
+	r.env = mover.NewEnv(r.c, log)
+	r.env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
+	r.env.Datasets = cfg.Datasets // one inventory per pool
+	r.env.StateDir, r.env.SaveOpen = cfg.StateDir, !dry && target == nil
+	r.env.Target = target
+	if target != nil {
+		r.env.Datasets = target.Datasets(cfg.Datasets)
+	}
+	if out != nil {
+		r.env.RecordFiles = out.Verbose()
+		if target == nil {
+			r.rep = newReport(out, cfg, true)
+		}
+	}
+	return r, true
+}
+
+// addRow adds the row of a dataset to the report; a move keeps the rows
+// of its plans until the overview is shown (held).
+func (r *runner) addRow(row dsRow) {
+	if r.target != nil && r.rep == nil {
+		r.held = append(r.held, row)
+		return
+	}
+	r.rep.add(row)
+}
+
+// plan plans dataset d: the pool's health gate,
+// the rewrite flags of its pool, the plan, its log. nil if the dataset
+// is not moved (its row is added).
+func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
+	log, out := r.log, r.out
+	dsStart := time.Now()
+	if skip, bad := r.g.enter(ctx, d.Pool()); skip != "" {
+		st := "skipped: " + skip
+		if bad {
+			st = "failed"
+			r.failed++
+		}
+		r.addRow(dsRow{Name: d.Name, Status: st})
+		return nil
+	}
+	fl, known := r.flagsByPool[d.Pool()]
+	if !known {
+		var err error
+		fl, err = resolveFlags(ctx, r.c, r.cfg.RewriteFlags, r.caps, d.Pool())
+		if stoppedBy(ctx, err) {
+			logStopped(log, d.Name, err)
+			r.addRow(dsRow{Name: d.Name, Status: "stopped"})
+			return nil
+		}
+		if err != nil {
+			log.Error("cannot use pool", "pool", d.Pool(), "err", err)
+			r.addRow(dsRow{Name: d.Name, Status: "failed"})
+			r.failed++
+			return nil
+		}
+		r.flagsByPool[d.Pool()] = fl
+		if !r.dry {
+			log.Info("rewrite mode", "pool", d.Pool(), "physical_P", fl.Physical, "skip_cloned_C", fl.SkipCloned)
+		}
+	}
+	showProgress(out, d.Name+"  planning")
+	r.status("planning " + d.Name)
+	r.env.SkipCloned = fl.SkipCloned
+	p, err := r.env.MakePlan(ctx, d, r.cfg.Names())
+	if mover.IsSkip(err) {
+		if out == nil {
+			log.Warn("dataset skipped", mover.SkipAttrs(d.Name, err)...)
+		}
+		r.addRow(dsRow{Name: d.Name, Status: mover.SkipStatus(err)})
+		return nil
+	}
+	if stoppedBy(ctx, err) {
+		// SIGTERM while zdb or a zfs command ran: not a failure of the
+		// dataset.
+		showProgress(out, "")
+		logStopped(log, d.Name, err)
+		r.addRow(dsRow{Name: d.Name, Status: "stopped"})
+		return nil
+	}
+	if err != nil {
+		showProgress(out, "")
+		logPlanError(log, "dataset skipped", d.Name, err)
+		r.addRow(dsRow{Name: d.Name, Status: "failed"})
+		r.failed++
+		return nil
+	}
+	showProgress(out, "")
+	r.env.LogPlan(ctx, p)
+	return &planned{d: d, p: p, fl: fl, start: dsStart}
+}
+
+// move moves the files of a plan and adds its row.
+// abort: a window could not be closed, the run ends (exit 1).
+func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
+	log, out := r.log, r.out
+	d, p := pd.d, pd.p
+	if r.target != nil {
+		// A move planned every dataset first: the pool may have been
+		// stopped by an earlier dataset, and the guard must know the
+		// pool now worked on (slow commands).
+		if skip, _ := r.g.enter(ctx, d.Pool()); skip != "" {
+			r.rep.add(dsRow{Name: d.Name, Status: "skipped: " + skip})
+			return false
+		}
+	}
+	toSSD := r.target != nil && r.target.To == mover.ToSSD
+	opt := mover.Options{Batch: r.cfg.Batch, Flags: pd.fl, Deadline: r.deadline, Health: r.g.check(d.Pool()),
+		Night: night.Store{Dir: r.cfg.StateDir}, ToSSD: toSSD, Enough: r.enough}
+	total := mover.Bytes(p.Selection.Move)
+	if toSSD {
+		total = mover.Bytes(p.Selection.Correct)
+	}
+	name := d.Name
+	r.status(statusLine(name, mover.Progress{Total: total}))
+	if out != nil {
+		moveStart := time.Now()
+		opt.Progress = func(pr mover.Progress) {
+			out.Progress(progressLine(name, pr, time.Since(moveStart)))
+			r.status(statusLine(name, pr))
+		}
+		switch {
+		case toSSD:
+			out.Progress(name + "  moving to the SSD " + mover.HumanBytes(total))
+		case total > 0:
+			out.Progress(progressLine(name, mover.Progress{Total: total}, 0))
+		default:
+			out.Progress(name + "  checking")
+		}
+	} else {
+		opt.Progress = func(pr mover.Progress) { r.status(statusLine(name, pr)) }
+	}
+	res, err := r.env.Move(ctx, p, opt)
+	if stoppedBy(ctx, err) {
+		// A zfs command of the run (zpool sync, the night state …) cut
+		// short by the stop: the dataset stopped, it did not fail.
+		logStopped(log, d.Name, err)
+		err = nil
+		if res.Stopped == "" {
+			res.Stopped = "interrupted"
+		}
+	}
+	r.rewriteFailed += res.FailedFiles()
+	r.lastMoved = res.Moved.Bytes
+	row := dsRow{Name: d.Name, Status: "done", Numbers: true,
+		Files: res.Moved.Files, Bytes: res.Moved.Bytes,
+		Correct: res.Corrected.Files, Skipped: res.Skipped,
+		Windows: len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
+		Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers}
+	if toSSD {
+		row.Files, row.Bytes, row.Correct = res.Corrected.Files, res.Corrected.Bytes, 0
+	}
+	var ps *mover.PoolStopError
+	switch {
+	case errors.As(err, &ps):
+		row.Status = "stopped: " + ps.Reason
+	case err != nil || res.Failed > 0 || res.FailedFiles() > 0 || res.Blind > 0 || res.ChildFailed > 0:
+		row.Status = "failed"
+	case res.Stopped != "":
+		row.Status = "stopped"
+	case res.CorrectionSkipped && toSSD:
+		row.Status = "skipped: SSD full"
+	}
+	if errors.Is(err, mover.ErrCloseWindow) {
+		showProgress(out, "")
+		log.Error(abortMsg(err), "dataset", d.Name, "err", err)
+		r.rep.add(row)
+		r.rep.finish(time.Since(r.start))
+		return true
+	}
+	switch {
+	case ps != nil:
+		// Health stops are warnings (exit 0); an I/O error also
+		// failed a rewrite, which makes the exit code 1.
+		showProgress(out, "")
+		r.g.stopped(d.Pool(), ps.Reason)
+		log.Warn("no more work on this pool tonight", "pool", d.Pool(), "dataset", d.Name, "reason", ps.Reason, "err", err)
+	case err != nil:
+		showProgress(out, "")
+		log.Error("mover stopped for dataset", "dataset", d.Name, "err", err)
+		r.failed++
+	case res.Blind > 0 || res.ChildFailed > 0:
+		// The ERROR was logged; files left out for blind detection, and
+		// a rewrite child that died on its own, fail the run.
+		r.failed++
+	}
+	r.rep.add(row)
+	return false
+}
+
+// finish logs "run finished", prints the closing line and returns the
+// exit code (runExit).
+func (r *runner) finish() int {
+	r.log.Info("run finished", "duration", time.Since(r.start).Round(time.Second), "failed_datasets", r.failed)
+	r.rep.finish(time.Since(r.start))
+	return runExit(r.log, r.failed, r.rewriteFailed)
+}
+
+// statusLine is the daemon's STATUS while a dataset is moved, e.g.
+// "moving tiertest/data 412.0 MiB / 1.5 GiB".
+func statusLine(name string, p mover.Progress) string {
+	if p.Total == 0 {
+		return "checking " + name
+	}
+	return fmt.Sprintf("moving %s %s / %s", name, mover.HumanBytes(p.Done), mover.HumanBytes(p.Total))
+}
+
+// runExit returns the exit code of run-once: 1 if a dataset failed or a
+// zfs rewrite failed (so systemd marks the run failed), 0 otherwise –
+// also when the run stopped at the end of the schedule window.
+func runExit(log *slog.Logger, failedDatasets, rewriteFailed int) int {
+	if rewriteFailed > 0 {
+		log.Error(fmt.Sprintf("zfs rewrite failed for %s", ui.Plural(rewriteFailed, "file")), "files", rewriteFailed)
+	}
+	if failedDatasets > 0 || rewriteFailed > 0 {
+		return 1
+	}
+	return 0
+}
+
+// resolveFlags decides the rewrite flags of a pool. -P fails
+// with "Operation not supported" while the pool feature physical_rewrite
+// is disabled (measured 2026-12-04), so it is used only with the feature
+// on. -C needs a ZFS 2.4.5 kernel module (rewrite.CapabilitiesFor); -S is
+// never used (the block selection leaves shared blocks out).
+// Encrypted members drop -P later (mover.Safety).
+func resolveFlags(ctx context.Context, c *zfs.Client, rf config.Rewrite, caps rewrite.Capabilities, pool string) (rewrite.Flags, error) {
+	var fl rewrite.Flags
+	var err error
+	fl.Physical, err = resolvePhysical(ctx, c, rf.Physical, caps, pool)
+	if err != nil {
+		return fl, err
+	}
+	switch rf.SkipCloned {
+	case "auto":
+		fl.SkipCloned = caps.SkipCloned
+	case "on":
+		if !caps.SkipCloned {
+			return fl, fmt.Errorf("rewrite_flags.skip_cloned is on, but zfs rewrite -C needs ZFS %s (kernel module)", zfs.SkipFlagsRelease)
+		}
+		fl.SkipCloned = true
+	}
+	return fl, nil
+}
+
+// resolvePhysical decides whether to pass -P (see resolveFlags).
+func resolvePhysical(ctx context.Context, c *zfs.Client, mode string, caps rewrite.Capabilities, pool string) (bool, error) {
+	if mode == "off" {
+		return false, nil
+	}
+	state, known, err := c.PoolFeature(ctx, pool, "physical_rewrite")
+	if err != nil {
+		return false, err
+	}
+	usable := caps.Physical && known && (state == "enabled" || state == "active")
+	if mode == "on" && !usable {
+		return false, fmt.Errorf("rewrite_flags.physical is on, but -P is unusable (supported=%v, feature=%q)", caps.Physical, state)
+	}
+	return usable, nil
+}
+
+func stopReason(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return "interrupted"
+	}
+	return "end of schedule window"
+}
+
+// stoppedBy reports whether err is only a consequence of a stop (SIGTERM,
+// SIGINT, the daemon's stop): a command killed by the cancellation, not
+// a failure. A window that could not be
+// closed is never one, nor a pool stop (an I/O error), nor a tool
+// SIGKILLed from outside (systemd's OOMPolicy=stop sends SIGTERM right
+// after an OOM kill).
+func stoppedBy(ctx context.Context, err error) bool {
+	var ke *zfs.KilledError
+	var ps *mover.PoolStopError
+	return err != nil && mover.Interrupted(ctx) && !errors.Is(err, mover.ErrCloseWindow) && !errors.As(err, &ke) && !errors.As(err, &ps)
+}
+
+// logStopped logs a dataset whose work a stop cut short (stoppedBy).
+func logStopped(log *slog.Logger, dataset string, err error) {
+	log.Info("dataset stopped: run interrupted", "dataset", dataset, "err", err)
+}
+
+// abortMsg is the ERROR of a run aborted by mover.ErrCloseWindow: if
+// only the journal could not be removed, special_small_blocks is
+// restored and new writes go to the SSD again (recover removes the
+// journal).
+func abortMsg(err error) string {
+	if errors.Is(err, zfs.ErrJournalNotRemoved) {
+		return "aborting run: a tiering window is closed but its journal could not be removed"
+	}
+	return "aborting run: a tiering window could not be closed"
+}
+
+// logPlanError logs a failed plan: as out of memory with the sizing
+// hint and the MemoryMax fix if zdb or another tool was SIGKILLed from
+// outside, else msg with the error.
+func logPlanError(log *slog.Logger, msg, dataset string, err error) {
+	if kmsg, attrs, ok := zfs.Killed(err); ok {
+		log.Error(kmsg, append([]any{"dataset", dataset}, attrs...)...)
+		return
+	}
+	log.Error(msg, "dataset", dataset, "err", err)
+}
+
+// leaseAccess, openat2Access, sendAccess, capsAccess and fownerAccess
+// are the self-tests run before any plan; tests replace them.
+var (
+	leaseAccess   = func() error { return scan.LeaseAccess("/proc") }
+	openat2Access = scan.Openat2Access
+	sendAccess    = func() bool { return scan.SendAccess("/proc") }
+	capsAccess    = func() error { return scan.CapsAccess("/proc") }
+	fownerAccess  = func() bool { return scan.FownerAccess("/proc") }
+)
+
+// selfTest runs the self-tests before any plan: without CAP_SYS_ADMIN
+// no window opens, without CAP_DAC_OVERRIDE files of other users are
+// never moved; without file leases, files cannot be probed for other
+// openers (their writers would be invisible and their files moved while
+// written); without openat2 no file can be opened. It logs an ERROR per failed test and returns false:
+// nothing is planned or moved.
+func selfTest(log *slog.Logger) bool {
+	ok := true
+	if err := capsAccess(); err != nil {
+		cause := err.Error()
+		var c *scan.CapsError
+		if errors.As(err, &c) {
+			cause = c.Cause
+		}
+		log.Error(scan.CapsMsg, "cause", cause, "fix", scan.CapsFix)
+		ok = false
+	}
+	if err := leaseAccess(); err != nil {
+		cause := err.Error()
+		var b *scan.BlindError
+		if errors.As(err, &b) {
+			cause = b.Cause
+		}
+		log.Error(scan.BlindMsg, "cause", cause, "fix", scan.BlindFix)
+		ok = false
+	}
+	if err := openat2Access(); err != nil {
+		cause := err.Error()
+		var o *scan.Openat2Error
+		if errors.As(err, &o) {
+			cause = o.Cause
+		}
+		log.Error(scan.Openat2Msg, "cause", cause, "fix", scan.Openat2Fix)
+		ok = false
+	}
+	// Not fatal: the mover waits for every send it cannot tell apart.
+	if !sendAccess() {
+		log.Warn(scan.SendBlindMsg, "fix", scan.SendBlindFix)
+	}
+	if !fownerAccess() {
+		log.Warn(scan.FownerMsg, "fix", scan.FownerFix)
+	}
+	return ok
+}

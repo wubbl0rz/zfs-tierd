@@ -1,0 +1,26 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {"version": [7, 4], "argv": ["smartctl", "-j", "-a", "/dev/sdb"], "exit_status": 0},
+  "device": {"name": "/dev/sdb", "info_name": "/dev/sdb [SAT]", "type": "sat", "protocol": "ATA"},
+  "model_name": "INTEL SSDSC2KB480G8",
+  "logical_block_size": 512,
+  "ata_smart_attributes": {
+    "revision": 1,
+    "table": [
+      {"id": 9, "name": "Power_On_Hours", "value": 100, "worst": 100, "thresh": 0, "raw": {"value": 26280, "string": "26280"}},
+      {"id": 233, "name": "Media_Wearout_Indicator", "value": 98, "worst": 98, "thresh": 0, "raw": {"value": 0, "string": "0"}},
+      {"id": 241, "name": "Total_LBAs_Written", "value": 100, "worst": 100, "thresh": 0, "raw": {"value": 20000000000, "string": "20000000000"}}
+    ]
+  },
+  "ata_device_statistics": {
+    "pages": [
+      {"number": 1, "name": "General Statistics", "revision": 1, "table": [
+        {"offset": 8, "name": "Lifetime Power-On Resets", "size": 4, "value": 40}
+      ]},
+      {"number": 7, "name": "Solid State Device Statistics", "revision": 1, "table": [
+        {"offset": 8, "name": "Percentage Used Endurance Indicator", "size": 1, "value": 3}
+      ]}
+    ]
+  },
+  "power_on_time": {"hours": 26280}
+}
