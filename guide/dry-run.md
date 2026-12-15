@@ -10,26 +10,18 @@ zfs-tierd dry-run [FLAGS]
 
 ## Description
 
-`dry-run` plans every enabled dataset the way `run-once` does and shows
-what a run would do now: per dataset how many files and bytes would move
-to the HDDs, how many need a correction (back to the SSD) and how many
-are skipped, and why. It takes the `zdb` inventory like a real run, so it
-takes about as long as the planning of a night.
+`dry-run` plans every enabled dataset like `run-once` and shows what a
+run would do now: per dataset the files and bytes to move to the HDDs,
+to correct back to the SSD, and skipped, with the reason. It takes as
+long as a night's planning (`zdb` inventory).
 
-Very small files may have no data block at all: with compression, data
-of up to about 112 bytes is stored inside the block pointer, with the
-metadata on the SSD. No rewrite can move it, so these files stay on the
-SSD for good. They count as skipped (`in metadata` in `-v`, `in_metadata`
-in the log), and a line below the table names how many there are.
-Empty files and files of holes only have no data on the SSD and are not
-counted.
+It changes nothing, takes no lock and may run while the daemon moves
+files; datasets of a running run are left out. It logs the same
+warnings as a night, `check`'s findings included.
 
-It takes no lock, opens no tiering window and changes nothing; it may
-run while the daemon moves files. While a run holds the mover lock
-(`--lock`), its open windows and night state are reported as a run in
-progress, not as left by a crash, and its datasets are left out. It logs the same warnings as a night
-(the findings of `check` included). Without datasets in the config
-(tiering off) it only warns about that and exits 0.
+Files of up to about 112 bytes may be stored inside the metadata on
+the SSD; no rewrite can move them. They count as skipped
+(`in_metadata`), with a line below the table.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -44,15 +36,10 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 ## Flags in detail
 
-- `--min-age DURATION` shows what `run-once --min-age` would move: it
-  replaces `rules.min_age` of every dataset for this run only. Durations
-  are written like in the config: `2h`, `7d`, `1d12h`, `0`.
-- `--emergency` shows what `run-once --emergency` would move: for every
-  pool whose special vdev fill is above `emergency.stop_at`, the oldest
-  files first, up to the emergency budget. A real emergency run stops
-  earlier, as soon as the fill is below `stop_at`. Pools below `stop_at`
-  are reported as such.
-- `-v` lists every file with its reason.
+- `--min-age DURATION`: what `run-once --min-age` would move.
+- `--emergency`: what `run-once --emergency` would move on pools above
+  `emergency.stop_at`, oldest files first. A real run stops earlier,
+  once the fill is below `stop_at`.
 
 ## Examples
 

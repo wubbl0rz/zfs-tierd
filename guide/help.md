@@ -10,22 +10,15 @@ zfs-tierd help [FLAGS]
 
 ## Description
 
-`help` prints the general help: the commands and the global flags, the
-same text as `zfs-tierd --help`. For the help of one command, run
-`zfs-tierd COMMAND --help` (for example `zfs-tierd move --help`); `help`
-takes no command.
+`help` prints the same text as `zfs-tierd --help`. For one command run
+`zfs-tierd COMMAND --help`; `help` takes no command.
 
-With `--guide`, `help` shows the guide pages of all commands in one
-piece, in the order of the command list: the same text as the man pages
-`zfs-tierd-COMMAND`(8), as Markdown, built into the binary. A line of `=`
-separates the pages.
+`--guide` shows the guide pages of all commands in one piece, built
+into the binary. On a terminal it goes through `PAGER` (split at white
+space, no shell quoting), else `less -FRX`, else `more`. Without a
+terminal, or if no pager starts, the text goes to stdout as it is.
 
-On a terminal the text goes through a pager: the command in `PAGER` if
-set (split at white space, without shell quoting), otherwise `less -FRX`,
-otherwise `more`. If none of them starts, or stdout is not a terminal
-(a pipe or a file), the text goes to stdout as it is.
-
-Like `completion`, `help` runs without root.
+It runs without root.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -36,8 +29,6 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 <!-- END GENERATED flags -->
 
 ## Examples
-
-Show the general help, read all guide pages, or save them as a file:
 
 ```
 zfs-tierd help
@@ -52,8 +43,8 @@ zfs-tierd help --guide > zfs-tierd-guide.txt   # plain text, no pager
 ## Exit status
 
 - 0: the help was shown.
-- 1: the guide pages could not be read or the pager failed (quitting it
-  with Ctrl-C is no failure).
+- 1: the guide pages could not be read or the pager failed (Ctrl-C in
+  it is no failure).
 - 2: usage error, for example a command name after `help`.
 
 ## See also

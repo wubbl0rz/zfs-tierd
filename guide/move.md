@@ -11,17 +11,14 @@ zfs-tierd move --target ssd|hdd [FLAGS] --dataset DATASET
 
 ## Description
 
-`move` moves files and directories (everything below them) to the HDDs
-or to the SSD now, whatever the schedule and `min_age` say. Use it to
-free the SSD of a large finished project, or to bring a directory you
-will work on back to the SSD.
+`move` moves files and directories to the HDDs or the SSD now, whatever
+the schedule and `min_age` say: to free the SSD of a finished project,
+or to bring back a directory you will work on.
 
-A path must lie in a filesystem of an enabled, configured tree. Symlinks
-are never followed and other mounts never crossed: such a path is an
-error that names the symlink or the mount. The mountpoint of a
-filesystem is moved only with `--dataset` (a whole filesystem only on
-purpose). `--dataset` takes a configured dataset (its whole tree) or a
-member of a tree (that member and the members below it).
+- A path must lie in an enabled, configured tree. Symlinks and other
+  mounts are never crossed (an error names them).
+- A filesystem's mountpoint only moves with `--dataset`: a configured
+  dataset (its tree) or a tree member (with the members below it).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -38,50 +35,34 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 ## Overview and question
 
-`move` always shows an overview first: per target the files, the bytes
-on the SSD and on the HDDs, what moves, what is already there, open,
-pinned and young files, and an estimate of the time (at an assumed
-100 MiB/s, with the pauses of `batch.max_open_ratio`). OTHER counts the
-files skipped for other reasons, also files so small that ZFS keeps
-their data in the metadata on the SSD: no rewrite can move it (to the
-SSD they count as already there). Then it asks
-`Start? [y/N]`; only `y` or `yes` starts.
+`move` first shows an overview per target: files and bytes on the SSD
+and the HDDs, what moves, what is already there, open, pinned, young
+and other skipped files, and an estimated time (at 100 MiB/s with the
+pauses of `batch.max_open_ratio`). Then it asks `Start? [y/N]`.
 
-- `--yes`: do not ask, start at once (for scripts).
-- `--dry-run`: show the overview only, move nothing; with `-v` also the
-  files.
-- Without a terminal on stdin and without `--yes`, move refuses before
-  it reads anything (exit 2) and names `--yes`.
+- `--yes`: do not ask. Without a terminal it is required (exit 2).
+- `--dry-run`: the overview only; with `-v` also the files.
 
-The question is asked without holding the mover lock, so a forgotten
-prompt does not keep the daemon from its night. After `y` move takes the
-lock, closes crashed windows and plans again; it moves what the new plan
-finds.
+The question holds no lock, so a forgotten prompt does not block the
+night. After `y` move takes the lock and plans again.
 
 ## To the HDDs
 
-`--target hdd` moves the files like a night: in tiering windows of at
-most `batch.max_seconds`, with pauses between them. During a window
-other writes to the dataset go to the HDDs too; the correction run
-afterwards brings them back. Pinned files are skipped (the correction
-run would bring them back); young files move: `move` ignores `min_age`,
-the size rules and the keep list. YOUNG counts only young files with
-something to move. A `move --target hdd`
-removes the target from the keep list.
+Like a night: in tiering windows, with a correction run afterwards.
+Pinned files are skipped; young files move (`min_age`, the size rules
+and the keep list do not apply). `--target hdd` removes its targets
+from the keep list.
 
 ## To the SSD
 
-`--target ssd` rewrites the files under the dataset's own
-`special_small_blocks`, without a window. They then stay on the SSD for
-the dataset's `min_age`: a keep list in the state directory
-(`keep.json`) holds one entry per target, and the nightly runs skip what
-it covers. A directory covers everything below it, also files moved into
-it later; a file moved out of it loses the protection. With `min_age: 0`
-there is no entry, and the next night moves the files back (move warns).
+`--target ssd` rewrites the files without a window. They then stay on
+the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
+state directory) has one entry per target, and nightly runs skip it. A
+directory covers files moved into it later. With `min_age: 0` there is
+no entry and the next night moves the files back (move warns).
 
-The files must fit on the special vdev below its data limit (and below
-the quota of the filesystem): what does not fit is cut, with a warning
-that names the numbers. If nothing fits, move refuses (exit 1).
+What does not fit below the SSD's data limit or the quota is cut, with
+a warning; if nothing fits, move refuses (exit 1).
 
 ## Examples
 
@@ -94,22 +75,19 @@ zfs-tierd move --target ssd --dry-run -v /tank/data/project
 
 ## What it changes
 
-Only the location of file blocks; contents, times and attributes stay.
-It uses the machinery of a night: the mover lock (it refuses while the
-daemon's run, `run-once` or another `move` holds it), recovery of open
-windows, the pool health check, the open-file checks and the space
-guard. It ignores the schedule (a move may run for days), `min_age`, the
-size rules and the keep list. Output and log are those of `run-once`.
+Only where file blocks are; contents, times and attributes stay. It runs
+like `run-once` (lock, recovery, pool health, open-file checks, space
+guard, output) but ignores the schedule: a move may run for days.
 
 ## Exit status
 
 - 0: moved, or nothing to move.
-- 1: a failure, no room on the SSD, the lock is held by another run, or
-  the question was answered with no.
-- 2: usage error, a wrong target (an error names it), a question
-  without a terminal (pass `--yes`), or a start inside a container.
-- 130 or 143: stopped by SIGINT or SIGTERM, unless an error was logged
-  before (then 1).
+- 1: a failure, no room on the SSD, another run holds the lock, or the
+  answer was no.
+- 2: usage error, a wrong target, a question without a terminal, or a
+  start inside a container.
+- 130 or 143: stopped by SIGINT or SIGTERM (1 if an error was logged
+  before).
 
 ## See also
 

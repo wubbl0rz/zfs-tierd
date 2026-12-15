@@ -10,35 +10,23 @@ zfs-tierd check [FLAGS]
 
 ## Description
 
-`check` reads the config and checks everything tiering needs. It changes
-nothing: for every problem it prints the command that fixes it. Run it
-after `config add` and after every change to the pool or the config.
+`check` checks everything tiering needs and prints the fix for every
+problem; it changes nothing. Run it after `config add` and after every
+change to the pool or the config. It reads no files; it checks:
 
-It is fast: it does not read the files of the datasets. It checks:
+- OpenZFS (2.4.1 or newer) and the `zfs rewrite` flags it supports;
+- the pool: health, the special vdev's redundancy, vdev layout, open
+  tiering windows, an unfinished night;
+- the SSDs: wear and projected life, fill trend, frequent emergency
+  runs;
+- every configured dataset tree: `special_small_blocks` against
+  `ssd_value` and recordsize, keys, mounts, snapshots, clones, zvols,
+  overlaps;
+- a trial `zdb` inventory per pool.
 
-- the OpenZFS version (2.4.1 or newer, userland and kernel module) and the
-  `zfs rewrite` flags it supports;
-- the pool: its health, the special vdev and its redundancy against the
-  data vdevs, the vdev layout (raidz, ashift), open or received tiering
-  windows, an unfinished night;
-- the special vdev SSDs: wear and projected life (via `smartctl` or
-  `nvme`), the fill trend from the nightly runs, frequent emergency runs;
-- every configured dataset and its tree: `special_small_blocks` against
-  `ssd_value` and the recordsize of every member, encryption keys,
-  mounts, read-only members and replication targets, snapshots and
-  clones, zvols that would stay on the SSD, overlapping datasets;
-- a trial `zdb` inventory per pool, to make sure its output is
-  understood.
-
-A config without datasets (tiering off, the default of the Debian
-package) is a warning with the fix `zfs-tierd config add DATASET`.
-
-The nightly log of `dry-run`, `run-once` and the daemon reports the same
-findings as warnings and errors, so they are seen even if `check` is
-never run again.
-
-While a run holds the mover lock (`--lock`), its open windows and night
-state are reported as a run in progress, not as left by a crash.
+No datasets (tiering off) is a warning. Windows of a run that holds the
+mover lock count as a run in progress, not a crash. The nightly log of
+`dry-run`, `run-once` and the daemon reports the same findings.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -51,23 +39,16 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 ## Full check
 
-With `--full`, check also scans every file of every tree member and
-reports the files the mover can never move: immutable or append-only
-files, files of a user or group at its quota. It also checks the
-`pinned` patterns (patterns that match nothing, pinned files larger than
-the SSD) and files with a change time (ctime) in the future. This takes as
-long as the scan of a night.
+`--full` also scans every file, as long as a night's scan, and reports:
+files the mover can never move (immutable, append-only, owner at its
+quota), `pinned` patterns that match nothing or pin more than fits on
+the SSD, and change times in the future.
 
 ## Examples
 
 ```
 zfs-tierd check
 zfs-tierd check --full   # also find files the mover can never move
-```
-
-Check another config:
-
-```
 zfs-tierd --config /etc/zfs-tierd/config.yaml check
 ```
 
@@ -75,8 +56,7 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml check
 
 - 0: tiering can run; warnings are allowed.
 - 1: at least one error, or the config cannot be read.
-- 2: usage error, or a start inside a container (reported as the only
-  finding).
+- 2: usage error, or a start inside a container.
 
 ## See also
 

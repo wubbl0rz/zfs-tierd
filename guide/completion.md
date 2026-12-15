@@ -10,14 +10,10 @@ zfs-tierd completion bash|zsh|fish
 
 ## Description
 
-`completion` prints a completion script for bash, zsh or fish to stdout.
-It completes the commands and the subcommands of `config`, the flags of
-each, the values of `--log-format` and `--target`, files for
-`--config`, `--lock` and the paths of `move`, directories for
-`--state-dir`, and dataset names (from `zfs list`) for `config add`,
-`config remove` and `--dataset`.
-
-Like `help`, it runs without root.
+`completion` prints a completion script for bash, zsh or fish. It
+completes commands, flags and their values, paths, and dataset names
+(from `zfs list`) for `config add`, `config remove` and `--dataset`.
+It runs without root.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -29,8 +25,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 ## Examples
 
-Install the script for all users (first line) or for yourself (bash,
-zsh, fish; create the directory first if it is missing):
+For all users (first line) or for yourself (create the directory if it
+is missing):
 
 ```
 zfs-tierd completion bash > /etc/bash_completion.d/zfs-tierd
@@ -39,16 +35,14 @@ zfs-tierd completion zsh > "${fpath[1]}/_zfs-tierd"
 zfs-tierd completion fish > ~/.config/fish/completions/zfs-tierd.fish
 ```
 
-Open a new shell afterwards. For the current bash only, for example with
-a binary that is not installed:
+Then open a new shell. For the current bash only:
 
 ```
 source <(./zfs-tierd completion bash)
 ```
 
-The bash script completes the name `zfs-tierd` and any path to it, such
-as `./zfs-tierd`, also after a TAB that bash-completion answered with
-file names before the script was loaded.
+The bash script also completes paths to the binary, such as
+`./zfs-tierd`.
 
 ## Exit status
 
