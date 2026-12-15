@@ -53,7 +53,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 
 pkg=zfs-tierd
-maintainer='wubbl0rz <wubbl0rz@users.noreply.github.com>'
+maintainer='wubbl0rz <30373916+wubbl0rz@users.noreply.github.com>'
 homepage=https://github.com/wubbl0rz/zfs-tierd
 ghrepo=wubbl0rz/zfs-tierd
 repo_url=https://wubbl0rz.github.io/zfs-tierd/
