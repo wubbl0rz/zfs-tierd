@@ -34,7 +34,7 @@ func TestGeneralHelp(t *testing.T) {
 	}
 	u := usageText()
 	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\n", "  run-once    move files to the HDDs now", "--log-format FORMAT",
-		"zfs-tierd COMMAND --help"} {
+		"zfs-tierd COMMAND --help", "help --guide\n"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("general help lacks %q:\n%s", want, u)
 		}
@@ -58,7 +58,7 @@ func TestCommandHelp(t *testing.T) {
 	h := findCommand("run-once").helpText()
 	for _, want := range []string{"Usage: zfs-tierd run-once [FLAGS]\n",
 		"  -v, --verbose       list every file\n", "  --lock PATH         mover lock file (default: /run/zfs-tierd.lock)\n",
-		"  zfs-tierd run-once --now --min-age 2h", "Global flags: zfs-tierd --help. More: man zfs-tierd-run-once\n"} {
+		"  zfs-tierd run-once --now --min-age 2h", "Global flags: zfs-tierd --help. More: zfs-tierd help --guide\n"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)
 		}
@@ -66,11 +66,11 @@ func TestCommandHelp(t *testing.T) {
 	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
 		"       zfs-tierd config add [FLAGS] DATASET ...\n       zfs-tierd config remove DATASET ...\n") ||
 		!strings.Contains(h, "\nSubcommands:\n  add     add datasets, create the config if missing\n") ||
-		!strings.HasSuffix(h, "More: man zfs-tierd-config\n") {
+		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
 		t.Errorf("config help:\n%s", h)
 	}
 	if h := findCommand("config").sub("remove").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config remove DATASET ...\n\n") ||
-		!strings.HasSuffix(h, "More: man zfs-tierd-config\n") {
+		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
 		t.Errorf("config remove help:\n%s", h)
 	}
 	if h := findCommand("check").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd check [FLAGS]\n") {

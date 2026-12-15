@@ -340,7 +340,7 @@ func usageText() string {
 	b.WriteString("\nFlags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
 	b.WriteString(`
-Start with "zfs-tierd config". More: zfs-tierd COMMAND --help, man zfs-tierd
+Start with "zfs-tierd config". More: zfs-tierd COMMAND --help, help --guide
 `)
 	return b.String()
 }
@@ -405,6 +405,6 @@ func (c *command) helpText() string {
 	for _, e := range c.examples {
 		b.WriteString("  " + e + "\n")
 	}
-	fmt.Fprintf(&b, "\nGlobal flags: zfs-tierd --help. More: man zfs-tierd-%s\n", c.root().name)
+	b.WriteString("\nGlobal flags: zfs-tierd --help. More: zfs-tierd help --guide\n")
 	return b.String()
 }

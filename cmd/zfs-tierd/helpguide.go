@@ -12,30 +12,30 @@ import (
 	"syscall"
 
 	"zfs-tierd/guide"
+	"zfs-tierd/internal/mdrender"
 )
 
 // pageRule separates the guide pages in help --guide.
 var pageRule = strings.Repeat("=", 78)
 
 // guideText is the guide pages of all commands in the order of the
-// command list, as Markdown without the generated-block markers.
-func guideText(pages fs.FS) (string, error) {
+// command list, rendered as text. overstrike marks bold and underline
+// for a pager (less and more show them).
+func guideText(pages fs.FS, overstrike bool) (string, error) {
 	var b strings.Builder
 	for i, c := range commands {
 		src, err := fs.ReadFile(pages, c.name+".md")
 		if err != nil {
 			return "", err
 		}
+		text, err := mdrender.Text(src, mdrender.TextOptions{Overstrike: overstrike})
+		if err != nil {
+			return "", fmt.Errorf("%s.md: %w", c.name, err)
+		}
 		if i > 0 {
 			b.WriteString("\n" + pageRule + "\n\n")
 		}
-		for _, l := range strings.SplitAfter(strings.TrimRight(string(src), "\n"), "\n") {
-			if t := strings.TrimSpace(l); strings.HasPrefix(t, "<!--") && strings.HasSuffix(t, "-->") {
-				continue
-			}
-			b.WriteString(l)
-		}
-		b.WriteString("\n")
+		b.WriteString(text)
 	}
 	return b.String(), nil
 }
@@ -63,12 +63,12 @@ func pagers(getenv func(string) string, lookPath func(string) (string, error)) [
 // through the first pager that starts, otherwise (or without one) to
 // stdout.
 func showGuide(stdout, stderr io.Writer, tty bool, getenv func(string) string, lookPath func(string) (string, error)) int {
-	text, err := guideText(guide.Pages)
-	if err != nil {
-		fmt.Fprintf(stderr, "zfs-tierd: cannot read the guide pages: %v\n", err)
-		return 1
-	}
 	if tty {
+		text, err := guideText(guide.Pages, true)
+		if err != nil {
+			fmt.Fprintf(stderr, "zfs-tierd: cannot read the guide pages: %v\n", err)
+			return 1
+		}
 		// Ctrl-C belongs to the pager (less ignores it): dying here
 		// would hand the terminal back to the shell while it still runs.
 		sig := make(chan os.Signal, 1)
@@ -86,6 +86,11 @@ func showGuide(stdout, stderr io.Writer, tty bool, getenv func(string) string, l
 			}
 			return 0
 		}
+	}
+	text, err := guideText(guide.Pages, false)
+	if err != nil {
+		fmt.Fprintf(stderr, "zfs-tierd: cannot read the guide pages: %v\n", err)
+		return 1
 	}
 	// A reader that stops early (help --guide | head) is no failure.
 	if _, err := io.WriteString(stdout, text); err != nil && !errors.Is(err, syscall.EPIPE) {

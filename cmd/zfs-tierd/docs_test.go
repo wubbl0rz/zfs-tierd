@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"zfs-tierd/internal/mdrender"
 )
 
 var (
@@ -37,6 +39,8 @@ const (
 	// overviewPage is the guide page of zfs-tierd itself (man zfs-tierd).
 	overviewPage = "README.md"
 	regenerate   = "go test ./cmd/zfs-tierd -run TestGuides -update"
+	// manGenerate writes the man pages (tools/release.sh).
+	manGenerate = "go test ./cmd/zfs-tierd -run '^TestManPages$' -args -man-out DIR"
 	// programSummary is the NAME line of man zfs-tierd.
 	programSummary = "move files from the SSD special vdev of a ZFS pool to its HDDs"
 	// guideURL is where links to guide pages without a man page point.
@@ -248,6 +252,40 @@ func TestManPages(t *testing.T) {
 	}
 }
 
+// The man page of help: header, synopsis as a code block, the flag as a
+// term, links to guide pages as man pages.
+func TestManPageContent(t *testing.T) {
+	var p docPage
+	for _, q := range docPages() {
+		if q.file == "help.md" {
+			p = q
+		}
+	}
+	src, err := os.ReadFile(filepath.Join(guideDir, p.file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roff, err := manPage(p, string(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		".\\\" Generated from guide/help.md by: " + manGenerate + "\n" +
+			".TH ZFS-TIERD-HELP 8 \"\" \"zfs-tierd\" \"System Administration\"\n.nh\n" +
+			".SH NAME\nzfs\\-tierd\\-help \\- show ",
+		".SH SYNOPSIS\n.PP\n.RS 4\n.nf\nzfs\\-tierd help [FLAGS]\n.fi\n.RE\n",
+		".TP\n\\fB\\-\\-guide\\fR\nshow the guide pages of all commands\n",
+		"see \\fBzfs\\-tierd\\fR(8).\n",
+	} {
+		if !strings.Contains(roff, want) {
+			t.Errorf("man page of help lacks %q:\n%s", want, roff)
+		}
+	}
+	if strings.Contains(roff, "<!--") || strings.Contains(roff, "```") {
+		t.Errorf("man page of help contains Markdown:\n%s", roff)
+	}
+}
+
 // lintMan formats the page with groff when it is installed and fails on
 // its warnings.
 func lintMan(t *testing.T, name, roff string) {
@@ -264,142 +302,37 @@ func lintMan(t *testing.T, name, roff string) {
 	}
 }
 
-var (
-	mdLink    = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
-	mdBold    = regexp.MustCompile(`(?s)\*\*(.+?)\*\*`)
-	mdOrdered = regexp.MustCompile(`^(\d+)\. (.*)$`)
-	mdTerm    = regexp.MustCompile("^- (`[^`]+`): (.*)$")
-)
-
-// manPage turns a guide page into a man page (section 8). It knows the
-// Markdown the guide pages use: ## and ### headings, paragraphs, "- "
-// and "1. " lists (continuation lines indented), fenced code blocks,
-// `code`, **bold** and links; anything else is an error.
+// manPage turns a guide page into a man page (section 8).
 func manPage(p docPage, md string) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, ".\\\" Generated from guide/%s by: go test ./cmd/zfs-tierd -run TestManPages -update\n", p.file)
-	fmt.Fprintf(&b, ".TH %s 8 \"\" \"zfs-tierd\" \"System Administration\"\n", strings.ToUpper(p.man))
-	b.WriteString(".nh\n") // no hyphenation: names and commands stay whole
-	fmt.Fprintf(&b, ".SH NAME\n%s \\- %s\n", roffCode(p.man), roffText(p.summary))
-	lines := strings.Split(strings.TrimSuffix(md, "\n"), "\n")
-	if len(lines) == 0 || lines[0] != p.title {
+	if !strings.HasPrefix(md, p.title+"\n") {
 		return "", fmt.Errorf("first line must be %q", p.title)
 	}
-	var para []string
-	macro := ".PP"
-	flush := func() {
-		if len(para) == 0 {
-			return
-		}
-		b.WriteString(macro + "\n")
-		for _, l := range strings.Split(roffInline(strings.Join(para, "\n")), "\n") {
-			b.WriteString(roffLine(l) + "\n")
-		}
-		para = nil
+	body, err := mdrender.Roff([]byte(md), mdrender.RoffOptions{Link: manLink})
+	if err != nil {
+		return "", err
 	}
-	fence := false
-	for n, l := range lines[1:] {
-		switch {
-		case fence && strings.HasPrefix(l, "```"):
-			b.WriteString(".fi\n.RE\n")
-			fence = false
-		case fence:
-			b.WriteString(roffLine(roffCode(l)) + "\n")
-		case strings.HasPrefix(l, "```"):
-			flush()
-			b.WriteString(".PP\n.RS 4\n.nf\n")
-			fence = true
-		case strings.TrimSpace(l) == "":
-			flush()
-		case strings.HasPrefix(l, "<!--") && strings.HasSuffix(l, "-->"):
-		case strings.HasPrefix(l, "## "):
-			flush()
-			fmt.Fprintf(&b, ".SH %s\n", strings.ToUpper(roffText(l[3:])))
-		case strings.HasPrefix(l, "### "):
-			flush()
-			fmt.Fprintf(&b, ".SS %s\n", roffText(l[4:]))
-		case mdTerm.MatchString(l):
-			// "- `--flag ARG`: text" is a term and its description.
-			flush()
-			m := mdTerm.FindStringSubmatch(l)
-			macro, para = ".TP\n"+roffLine(roffInline(m[1])), []string{m[2]}
-		case strings.HasPrefix(l, "- "):
-			flush()
-			macro, para = `.IP \(bu 2`, []string{l[2:]}
-		case mdOrdered.MatchString(l):
-			flush()
-			m := mdOrdered.FindStringSubmatch(l)
-			macro, para = ".IP "+m[1]+". 4", []string{m[2]}
-		case strings.HasPrefix(l, "#"), strings.HasPrefix(l, "|"), strings.HasPrefix(l, ">"),
-			strings.HasPrefix(l, "* "), strings.HasPrefix(l, "    ") && len(para) == 0:
-			return "", fmt.Errorf("line %d: Markdown the man page cannot show: %q", n+2, l)
-		default:
-			if len(para) == 0 {
-				macro = ".PP"
-			}
-			para = append(para, strings.TrimSpace(l))
-		}
-	}
-	if fence {
-		return "", fmt.Errorf("code block not closed")
-	}
-	flush()
+	var b strings.Builder
+	fmt.Fprintf(&b, ".\\\" Generated from guide/%s by: %s\n", p.file, manGenerate)
+	fmt.Fprintf(&b, ".TH %s 8 \"\" \"zfs-tierd\" \"System Administration\"\n", strings.ToUpper(p.man))
+	b.WriteString(".nh\n") // no hyphenation: names and commands stay whole
+	fmt.Fprintf(&b, ".SH NAME\n%s \\- %s\n", mdrender.RoffCode(p.man), mdrender.RoffText(p.summary))
+	b.WriteString(body)
 	return b.String(), nil
 }
 
-// roffText escapes prose; characters beyond ASCII become \[uXXXX].
-func roffText(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ReplaceAll(s, `\`, `\e`) {
-		if r > 127 {
-			fmt.Fprintf(&b, `\[u%04X]`, r)
-			continue
-		}
-		b.WriteRune(r)
+// manLink maps a link of a guide page: a guide page with a man page
+// becomes that man page, other targets a URL.
+func manLink(dest string) (man, url string) {
+	if slices.Contains(otherGuides, dest) {
+		return "", guideURL + dest
 	}
-	return b.String()
-}
-
-// roffCode escapes code: hyphens stay ASCII minus signs for copy and paste.
-func roffCode(s string) string { return strings.ReplaceAll(roffText(s), "-", `\-`) }
-
-// roffLine keeps a line from starting a request.
-func roffLine(l string) string {
-	if strings.HasPrefix(l, ".") || strings.HasPrefix(l, "'") {
-		return `\&` + l
+	if strings.HasSuffix(dest, ".md") && !strings.Contains(dest, "/") {
+		if dest == overviewPage {
+			return "zfs-tierd", ""
+		}
+		return "zfs-tierd-" + strings.TrimSuffix(dest, ".md"), ""
 	}
-	return l
-}
-
-// roffInline converts links, `code` and **bold**. A link to a guide page
-// becomes its man page; other links show their URL.
-func roffInline(s string) string {
-	s = mdLink.ReplaceAllStringFunc(s, func(m string) string {
-		sm := mdLink.FindStringSubmatch(m)
-		target := sm[2]
-		if slices.Contains(otherGuides, target) {
-			return sm[1] + " <" + guideURL + target + ">"
-		}
-		if strings.HasSuffix(target, ".md") && !strings.Contains(target, "/") {
-			name := "zfs-tierd"
-			if target != overviewPage {
-				name += "-" + strings.TrimSuffix(target, ".md")
-			}
-			return "**" + name + "**(8)"
-		}
-		return sm[1] + " <" + target + ">"
-	})
-	var b strings.Builder
-	for i, part := range strings.Split(s, "`") {
-		if i%2 == 1 {
-			b.WriteString(`\fB` + roffCode(part) + `\fR`)
-			continue
-		}
-		b.WriteString(mdBold.ReplaceAllStringFunc(roffText(part), func(m string) string {
-			return `\fB` + strings.ReplaceAll(m[2:len(m)-2], "-", `\-`) + `\fR`
-		}))
-	}
-	return b.String()
+	return "", dest
 }
 
 // Every --help is short: at most 20 lines of at most 80 columns,

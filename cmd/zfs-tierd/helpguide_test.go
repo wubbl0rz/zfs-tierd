@@ -14,26 +14,23 @@ import (
 )
 
 // help --guide is the guide page of every command, in the order of the
-// command list, without the overview and the install page.
+// command list, without the overview and the install page, rendered as
+// text: no Markdown, no generated-block markers.
 func TestHelpGuideText(t *testing.T) {
-	text, err := guideText(guide.Pages)
+	text, err := guideText(guide.Pages, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(text, "# zfs-tierd config\n") {
+	if !strings.HasPrefix(text, "zfs-tierd config\n\nSYNOPSIS\n\n        zfs-tierd config\n") {
 		t.Errorf("guide does not start with the config page:\n%.200s", text)
 	}
 	last := -1
 	for _, c := range commands {
-		src, err := os.ReadFile(filepath.Join(guideDir, c.name+".md"))
-		if err != nil {
-			t.Fatal(err)
+		i := strings.Index(text, "\nzfs-tierd "+c.name+"\n\nSYNOPSIS\n")
+		if c.name == "config" {
+			i = 0
 		}
-		// The first and the last line of the page, in order.
-		lines := strings.Split(strings.TrimSpace(string(src)), "\n")
-		i := strings.Index(text, lines[0]+"\n")
-		j := strings.Index(text[max(i, 0):], lines[len(lines)-1]+"\n")
-		if i < 0 || j < 0 || i < last {
+		if i < last {
 			t.Errorf("%s page missing or out of order (at %d, previous page at %d)", c.name, i, last)
 		}
 		last = i
@@ -41,10 +38,18 @@ func TestHelpGuideText(t *testing.T) {
 	if n := strings.Count(text, pageRule+"\n"); n != len(commands)-1 {
 		t.Errorf("%d page separators, want %d", n, len(commands)-1)
 	}
-	for _, bad := range []string{"# zfs-tierd\n", "# Installing zfs-tierd", "## Getting started", "<!--"} {
+	for _, bad := range []string{"Installing zfs-tierd", "GETTING STARTED", "<!--", "```", "## ", "](", "`", "\b"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("guide contains %q", bad)
 		}
+	}
+	// For the pager the headings are bold (overstrike).
+	paged, err := guideText(guide.Pages, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(paged, "z\bzf\bfs\bs-\b-") || !strings.Contains(paged, "\nS\bSY\bYN\bNO\bOP\bPS\bSI\bIS\bS\n") {
+		t.Errorf("guide for the pager without bold headings:\n%q", paged[:min(len(paged), 200)])
 	}
 }
 
@@ -67,7 +72,7 @@ func TestHelpGuideNoTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("help --guide: %v\n%s", err, stderr.String())
 	}
-	want, err := guideText(guide.Pages)
+	want, err := guideText(guide.Pages, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +111,11 @@ func TestHelpGuidePager(t *testing.T) {
 	if err := os.WriteFile(pager, []byte("#!/bin/sh\necho PAGER-RAN \"$@\"\ncat\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want, err := guideText(guide.Pages)
+	want, err := guideText(guide.Pages, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := guideText(guide.Pages, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +128,7 @@ func TestHelpGuidePager(t *testing.T) {
 	}
 	none := func(string) (string, error) { return "", errors.New("not found") }
 	out.Reset()
-	if code := showGuide(&out, &errs, true, env, none); code != 0 || out.String() != want {
+	if code := showGuide(&out, &errs, true, env, none); code != 0 || out.String() != plain {
 		t.Errorf("no pager: code %d stderr %q, stdout starts:\n%.100s", code, errs.String(), out.String())
 	}
 }

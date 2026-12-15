@@ -14,9 +14,10 @@ zfs-tierd help [FLAGS]
 `zfs-tierd COMMAND --help`; `help` takes no command.
 
 `--guide` shows the guide pages of all commands in one piece, built
-into the binary. On a terminal it goes through `PAGER` (split at white
-space, no shell quoting), else `less -FRX`, else `more`. Without a
-terminal, or if no pager starts, the text goes to stdout as it is.
+into the binary and formatted as text like a man page. On a terminal it
+goes through `PAGER` (split at white space, no shell quoting), else
+`less -FRX`, else `more`, with bold and underlined words. Without a
+terminal, or if no pager starts, the text goes to stdout as plain text.
 
 It runs without root.
 

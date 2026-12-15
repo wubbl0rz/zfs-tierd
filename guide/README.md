@@ -77,8 +77,8 @@ systemctl enable --now zfs-tierd
 ## Help and output
 
 - `zfs-tierd --help` lists the commands, `zfs-tierd COMMAND --help`
-  shows one. The full page: `man zfs-tierd-COMMAND`, `guide/COMMAND.md`,
-  or all pages with `zfs-tierd help --guide`.
+  shows one. All pages: `zfs-tierd help --guide`; one page:
+  `man zfs-tierd-COMMAND` or `guide/COMMAND.md`.
 - On a terminal: tables and readable lines, warnings and errors on
   stderr. Under systemd and with `--log-format text` or `json`: log
   records.
