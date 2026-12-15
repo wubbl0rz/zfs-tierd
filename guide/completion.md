@@ -12,7 +12,7 @@ zfs-tierd completion bash|zsh|fish
 
 `completion` prints a completion script for bash, zsh or fish. It
 completes commands, flags and their values, paths, and dataset names
-(from `zfs list`) for `config add`, `config remove` and `--dataset`.
+(from `zfs list`) for `dataset add`, `dataset remove` and `--dataset`.
 It runs without root.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->

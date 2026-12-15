@@ -190,12 +190,14 @@ func newZFS(log *slog.Logger) *zfs.Client {
 // runCommand runs every command but completion and daemon.
 func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int {
 	switch o.cmd.fullName() {
+	case "dataset":
+		return cmdDataset(ctx, log, out, newZFS(log), o.config)
+	case "dataset add":
+		return cmdDatasetAdd(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
+	case "dataset remove":
+		return cmdDatasetRemove(ctx, log, out, newZFS(log), o.config, o.args)
 	case "config":
-		return cmdConfig(ctx, log, out, newZFS(log), o.config)
-	case "config add":
-		return cmdConfigAdd(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
-	case "config remove":
-		return cmdConfigRemove(ctx, log, out, newZFS(log), o.config, o.args)
+		return cmdConfig(log, out, o.config)
 	case "config edit":
 		return cmdConfigEdit(ctx, log, out, o.config)
 	case "config set":

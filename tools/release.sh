@@ -287,8 +287,8 @@ Description: SSD write cache for ZFS: special vdev to HDDs with zfs rewrite
  configurable age to the HDDs with zfs rewrite, so the SSD has room for the
  next day's writes.
  .
- The package starts the daemon with tiering off. Run "zfs-tierd config" to
- see the datasets, "zfs-tierd config add DATASET" to tier one, then
+ The package starts the daemon with tiering off. Run "zfs-tierd dataset" to
+ see the datasets, "zfs-tierd dataset add DATASET" to tier one, then
  "systemctl reload zfs-tierd".
 EOF
 }

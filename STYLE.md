@@ -36,7 +36,8 @@ Log lines, errors, `check` findings, notes, prompts.
 
 ## --help
 
-- Imperative, short sentences. At most 20 lines and 80 columns.
+- Imperative, short sentences, at most 80 columns. The general help
+  (`zfs-tierd --help`) at most 24 lines, a command's help at most 20.
 - One to three examples.
 - Generated from `cmd/zfs-tierd/commands.go`, like the guide's usage block,
   the man pages and the completions. Never write one of them by hand.

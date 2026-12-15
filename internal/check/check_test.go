@@ -752,7 +752,7 @@ func TestCapsMissing(t *testing.T) {
 func TestCheckOff(t *testing.T) {
 	r := run(t, healthy(t), cfg(t, "datasets: []\n"))
 	f := find(r, config.OffMsg)
-	if f == nil || f.Level != slog.LevelWarn || len(f.Fix) != 1 || f.Fix[0] != "zfs-tierd config add DATASET" {
+	if f == nil || f.Level != slog.LevelWarn || len(f.Fix) != 1 || f.Fix[0] != "zfs-tierd dataset add DATASET" {
 		t.Fatalf("finding %+v in %+v", f, r.Findings)
 	}
 	if r.Errors() != 0 || len(r.Rows) != 0 {

@@ -335,8 +335,9 @@ func manLink(dest string) (man, url string) {
 	return "", dest
 }
 
-// Every --help is short: at most 20 lines of at most 80 columns,
-// placeholders in upper case, 1–3 examples per command.
+// Every --help is short: at most 24 lines for zfs-tierd --help and 20
+// for a command, of at most 80 columns, placeholders in upper case, 1–3
+// examples per command.
 func TestHelpShape(t *testing.T) {
 	texts := map[string]string{"zfs-tierd --help": usageText()}
 	for _, c := range allCommands() {
@@ -348,8 +349,12 @@ func TestHelpShape(t *testing.T) {
 	placeholder := regexp.MustCompile(`<[a-z|]+>|\[[a-z]+[ .]`)
 	for name, text := range texts {
 		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		if len(lines) > 20 {
-			t.Errorf("%s: %d lines, want at most 20:\n%s", name, len(lines), text)
+		limit := 20
+		if name == "zfs-tierd --help" {
+			limit = 24
+		}
+		if len(lines) > limit {
+			t.Errorf("%s: %d lines, want at most %d:\n%s", name, len(lines), limit, text)
 		}
 		for _, l := range lines {
 			if n := utf8.RuneCountInString(l); n > 80 {

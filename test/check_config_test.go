@@ -649,16 +649,16 @@ func TestConfigCommands(t *testing.T) {
 		return ls
 	}
 
-	h := human(t, "--config", cfg, "config")
+	h := human(t, "--config", cfg, "dataset")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "no config yet ("+cfg+")\n") ||
-		!strings.HasSuffix(h.stdout, "\nadd one with: zfs-tierd config add DATASET\n") {
-		t.Fatalf("config without a config: %s", h)
+		!strings.HasSuffix(h.stdout, "\nadd one with: zfs-tierd dataset add DATASET\n") {
+		t.Fatalf("dataset without a config: %s", h)
 	}
 	wantAddable := []string{
 		ready[0] + " | ready, 2 filesystems",
 		ready[1] + " | ready",
-		big + " | recordsize 4M of " + big + "/c is above special_small_blocks 1M (config add asks to set it)",
-		nossb + " | special_small_blocks not set (config add asks to set it)",
+		big + " | recordsize 4M of " + big + "/c is above special_small_blocks 1M (dataset add asks to set it)",
+		nossb + " | special_small_blocks not set (dataset add asks to set it)",
 	}
 	if got := norm(addable(h.stdout, pool)); !slices.Equal(got, wantAddable) {
 		t.Errorf("CAN BE ADDED:\n%s\nwant:\n%s\n%s", strings.Join(got, "\n"), strings.Join(wantAddable, "\n"), h.stdout)
@@ -668,9 +668,9 @@ func TestConfigCommands(t *testing.T) {
 	}
 
 	// A new config with one dataset.
-	h = human(t, "--config", cfg, "config", "add", ready[0])
+	h = human(t, "--config", cfg, "dataset", "add", ready[0])
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "wrote "+cfg+" (1 dataset)\n") {
-		t.Fatalf("config add: %s", h)
+		t.Fatalf("dataset add: %s", h)
 	}
 	text, _ := os.ReadFile(cfg)
 	if !strings.Contains(string(text), "  # tree when added: 2 filesystems ("+ready[0]+", "+ready[0]+"/kid); "+
@@ -680,9 +680,9 @@ func TestConfigCommands(t *testing.T) {
 
 	// A dataset that needs special_small_blocks: without a terminal and
 	// without --yes nothing is written and ZFS stays.
-	h = human(t, "--config", cfg, "config", "add", nossb, ready[1])
+	h = human(t, "--config", cfg, "dataset", "add", nossb, ready[1])
 	if h.code != 2 || !strings.Contains(h.stderr, nossb+" needs special_small_blocks=16M; confirm with --yes") {
-		t.Errorf("config add without --yes: %s", h)
+		t.Errorf("dataset add without --yes: %s", h)
 	}
 	if after, _ := os.ReadFile(cfg); !bytes.Equal(after, text) {
 		t.Error("config changed without --yes")
@@ -692,30 +692,45 @@ func TestConfigCommands(t *testing.T) {
 	}
 
 	// A dataset that is not a tree root is refused with the reason.
-	h = human(t, "--config", cfg, "config", "add", ready[0]+"/kid", ready[1])
-	if h.code != 1 || !strings.Contains(h.stderr, ready[0]+"/kid: not ready for tiering, not added") ||
-		!strings.Contains(h.stderr, "no longer a tree root (in the tree of "+ready[0]+")") {
-		t.Errorf("config add of a member: %s", h)
+	h = human(t, "--config", cfg, "dataset", "add", ready[0]+"/kid", ready[1], pool+"/", pool+"/nope")
+	for _, w := range []string{
+		ready[0] + "/kid: part of the tree of " + ready[0] + ": already tiered\n",
+		pool + ": pool root without special_small_blocks: add a dataset below it\n",
+		pool + "/nope: no such dataset\n",
+	} {
+		if h.code != 1 || !strings.Contains(h.stderr, w) {
+			t.Errorf("dataset add of a member, the pool root, a missing dataset: lacks %q: %s", w, h)
+		}
 	}
 	if after, _ := os.ReadFile(cfg); !bytes.Equal(after, text) {
 		t.Error("config changed although a dataset was refused")
 	}
 
-	h = human(t, "--config", cfg, "config", "add", ready[1], ready[0])
+	// By its mountpoint, with a trailing "/".
+	mp, _ := prop(t, ready[1], "mountpoint")
+	h = human(t, "--config", cfg, "dataset", "add", mp, ready[0]+"/")
 	if h.code != 0 || !strings.Contains(h.stdout, ready[0]+": already configured\n") ||
 		!strings.Contains(h.stdout, "added "+ready[1]+" to "+cfg+" (2 datasets)\n") {
-		t.Errorf("config add to the config: %s", h)
+		t.Errorf("dataset add to the config: %s", h)
 	}
 	if after, _ := os.ReadFile(cfg); !bytes.HasPrefix(after, text) {
 		t.Errorf("existing part changed:\n%s", after)
 	}
 
-	// The overview with a config: the datasets, what is left to add.
+	// The config overview: the global options, no datasets.
 	h = human(t, "--config", cfg, "config")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "config: "+cfg+"\n  schedule       02:00-06:00\n"+
 		"  batch          512 MiB / 5s, open 50%\n  emergency      on: 90% → 75%, min_age 1h, cooldown 2h\n") ||
-		!strings.HasSuffix(h.stdout, "\nchange: zfs-tierd config add|remove DATASET\n") {
+		!strings.HasSuffix(h.stdout, "\n  datasets       2 datasets, list them: zfs-tierd dataset\n") ||
+		strings.Contains(h.stdout, "DATASET") {
 		t.Fatalf("config: %s", h)
+	}
+
+	// The dataset overview: the datasets, what is left to add.
+	h = human(t, "--config", cfg, "dataset")
+	if h.code != 0 || !strings.HasPrefix(h.stdout, "DATASET ") ||
+		!strings.HasSuffix(h.stdout, "\nchange: zfs-tierd dataset add|remove DATASET\n") {
+		t.Fatalf("dataset: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET"),
 		ready[0]+" yes 1M 24h any *.tmp *.part move 2 filesystems",
@@ -725,9 +740,9 @@ func TestConfigCommands(t *testing.T) {
 	}
 
 	// Log mode: the same as records.
-	r := cli(t, nil, "--config", cfg, "config")
+	r := cli(t, nil, "--config", cfg, "dataset")
 	if r.code != 0 {
-		t.Fatalf("config (json): %s", r.raw)
+		t.Fatalf("dataset (json): %s", r.raw)
 	}
 	var got []string
 	for _, rec := range r.logs {
@@ -742,18 +757,18 @@ func TestConfigCommands(t *testing.T) {
 	want := []string{
 		"configured " + ready[0] + " 1M",
 		"configured " + ready[1] + " 1M",
-		"not ready " + big + ": recordsize 4M of " + big + "/c is above special_small_blocks 1M | zfs-tierd config add " + big,
-		"not ready " + nossb + ": special_small_blocks not set | zfs-tierd config add " + nossb,
+		"not ready " + big + ": recordsize 4M of " + big + "/c is above special_small_blocks 1M | zfs-tierd dataset add " + big,
+		"not ready " + nossb + ": special_small_blocks not set | zfs-tierd dataset add " + nossb,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("json records:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 
 	// remove: the entry goes, ZFS stays, the undo hint.
-	h = human(t, "--config", cfg, "config", "remove", ready[0])
+	h = human(t, "--config", cfg, "dataset", "remove", ready[0])
 	if h.code != 0 || !strings.Contains(h.stdout, "removed "+ready[0]+" from "+cfg+" (1 dataset)\n"+
 		ready[0]+" still writes to the SSD; undo: zfs inherit special_small_blocks "+ready[0]+"\n") {
-		t.Errorf("config remove: %s", h)
+		t.Errorf("dataset remove: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{ready[1]}) {
 		t.Errorf("config datasets: %v", got)
@@ -762,9 +777,9 @@ func TestConfigCommands(t *testing.T) {
 		t.Errorf("%s special_small_blocks %s (%s)", ready[0], v, src)
 	}
 	before, _ := os.ReadFile(cfg)
-	h = human(t, "--config", cfg, "config", "remove", pool+"/nope")
+	h = human(t, "--config", cfg, "dataset", "remove", pool+"/nope")
 	if h.code != 1 || !strings.Contains(h.stderr, pool+"/nope: not in the config") {
-		t.Errorf("config remove of an unknown dataset: %s", h)
+		t.Errorf("dataset remove of an unknown dataset: %s", h)
 	}
 	if after, _ := os.ReadFile(cfg); !bytes.Equal(before, after) {
 		t.Error("config changed by a refused remove")
@@ -913,17 +928,17 @@ rewrite_flags:
 	if err := os.WriteFile(cfg, []byte(orig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h := human(t, "--config", cfg, "config")
+	h := human(t, "--config", cfg, "dataset")
 	expectRows(t, tableRows(t, h.stdout, "DATASET"),
 		ready[0]+" yes 1M 7d any *.iso move 2 filesystems",
 		gone+" no 16M 24h any - move missing")
-	h = human(t, "--config", cfg, "config", "remove", gone)
+	h = human(t, "--config", cfg, "dataset", "remove", gone)
 	if h.code != 0 || !strings.Contains(h.stdout, "removed "+gone+" from "+cfg+" (1 dataset)\n") {
-		t.Errorf("config remove: %s", h)
+		t.Errorf("dataset remove: %s", h)
 	}
-	h = human(t, "--config", cfg, "config", "add", ready[1])
+	h = human(t, "--config", cfg, "dataset", "add", ready[1])
 	if h.code != 0 || !strings.Contains(h.stdout, "added "+ready[1]+" to "+cfg+" (2 datasets)\n") {
-		t.Errorf("config add: %s", h)
+		t.Errorf("dataset add: %s", h)
 	}
 	got, _ := os.ReadFile(cfg)
 	// Expected: gone's entry with its comment and the blank line above
@@ -943,7 +958,7 @@ rewrite_flags:
 	}
 }
 
-// A dataset without special_small_blocks: config add shows the command,
+// A dataset without special_small_blocks: dataset add shows the command,
 // the child joining the tree and a zvol below it, and asks on the
 // terminal. n changes nothing; y sets special_small_blocks=16M and
 // writes the config; --yes does the same without asking.
@@ -954,7 +969,7 @@ func TestConfigAddSSB(t *testing.T) {
 	vol := nossb + "/vol"
 	run(t, "zfs", "create", "-V", "16M", vol)
 	plan := []string{
-		"config add will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
+		"dataset add will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
 		nossb + ": 1 child filesystem joins its tree:\n    " + kid + "\n",
 		"warning: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
 		"To exclude them first:\n    zfs set special_small_blocks=0 " + vol + "\n",
@@ -982,7 +997,7 @@ func TestConfigAddSSB(t *testing.T) {
 	for _, answer := range []string{"n", "y"} {
 		cfg := filepath.Join(t.TempDir(), "config.yaml")
 		p := openPty(t, 50, 200)
-		cmd := startOnPty(t, p, "--config", cfg, "config", "add", nossb)
+		cmd := startOnPty(t, p, "--config", cfg, "dataset", "add", nossb)
 		p.waitFor(t, "Continue? [y/N] ")
 		text := p.text()
 		// Safety: only nossb may be changed.
@@ -1018,9 +1033,9 @@ func TestConfigAddSSB(t *testing.T) {
 	// --yes without a terminal: the same plan, no question.
 	run(t, "zfs", "inherit", "special_small_blocks", nossb)
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
-	h := human(t, "--config", cfg, "config", "add", "--yes", nossb)
+	h := human(t, "--config", cfg, "dataset", "add", "--yes", nossb)
 	if h.code != 0 || strings.Contains(h.stdout, "Continue?") {
-		t.Errorf("config add --yes: %s", h)
+		t.Errorf("dataset add --yes: %s", h)
 	}
 	for _, w := range plan {
 		if !strings.Contains(h.stdout, w) {

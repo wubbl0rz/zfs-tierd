@@ -46,7 +46,7 @@ func TestCompletion(t *testing.T) {
 }
 
 // fakeZFS puts a zfs into PATH that lists two datasets, for the dataset
-// completion of config add and remove and of --dataset.
+// completion of dataset add and remove and of --dataset.
 func fakeZFS(t *testing.T) string {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nprintf 'tank/a\\ntank/b\\n'\n"
@@ -73,20 +73,22 @@ var completionCases = []struct {
 	line string
 	want string
 }{
-	{"zfs-tierd ", "config check status daemon run-once move explain recover completion help"},
+	{"zfs-tierd ", "dataset config check status daemon run-once move explain recover completion help"},
 	{"zfs-tierd c", "config check completion"},
-	{"zfs-tierd config ", "add remove edit set"},
+	{"zfs-tierd d", "dataset daemon"},
+	{"zfs-tierd dataset ", "add remove"},
+	{"zfs-tierd config ", "edit set"},
 	{"zfs-tierd config set ", "tank/a tank/b " + setKeyWords()},
 	{"zfs-tierd config set batch.max_s", "batch.max_seconds"},
-	{"zfs-tierd config r", "remove"},
+	{"zfs-tierd dataset r", "remove"},
 	{"zfs-tierd config --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd config add --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd config remove --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd dataset add --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd dataset remove --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd config edit --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd config edit ", ""},
-	{"zfs-tierd config add ", "tank/a tank/b"},
-	{"zfs-tierd --config /x/c.yaml config remove tank/a ", "tank/a tank/b"},
-	{"zfs-tierd config --yes add t", "tank/a tank/b"},
+	{"zfs-tierd dataset add ", "tank/a tank/b"},
+	{"zfs-tierd --config /x/c.yaml dataset remove tank/a ", "tank/a tank/b"},
+	{"zfs-tierd dataset --yes add t", "tank/a tank/b"},
 	{"zfs-tierd h", "help"},
 	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
@@ -232,8 +234,8 @@ func TestParseInterleaved(t *testing.T) {
 	}{
 		{[]string{"run-once", "--now"}, "run-once", true},
 		{[]string{"--now", "run-once"}, "run-once", true},
-		{[]string{"config", "add", "a/b", "--debug", "c/d"}, "config add a/b c/d", false},
-		{[]string{"config", "add", "--", "--odd"}, "config add --odd", false},
+		{[]string{"dataset", "add", "a/b", "--debug", "c/d"}, "dataset add a/b c/d", false},
+		{[]string{"dataset", "add", "--", "--odd"}, "dataset add --odd", false},
 	} {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		now := fs.Bool("now", false, "")

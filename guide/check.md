@@ -11,7 +11,7 @@ zfs-tierd check [FLAGS]
 ## Description
 
 `check` checks everything tiering needs and prints the fix for every
-problem; it changes nothing. Run it after `config add` and after every
+problem; it changes nothing. Run it after `dataset add` and after every
 change to the pool or the config. It reads no files; it checks:
 
 - OpenZFS (2.4.1 or newer) and the `zfs rewrite` flags it supports;
@@ -98,5 +98,5 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml check
 
 ## See also
 
-[zfs-tierd config](config.md), [zfs-tierd run-once](run-once.md),
-[zfs-tierd](README.md).
+[zfs-tierd dataset](dataset.md), [zfs-tierd config](config.md),
+[zfs-tierd run-once](run-once.md), [zfs-tierd](README.md).

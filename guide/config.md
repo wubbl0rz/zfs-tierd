@@ -5,8 +5,6 @@
 
 ```
 zfs-tierd config
-zfs-tierd config add [FLAGS] DATASET ...
-zfs-tierd config remove DATASET ...
 zfs-tierd config edit
 zfs-tierd config set [DATASET] KEY VALUE ...
 ```
@@ -14,14 +12,12 @@ zfs-tierd config set [DATASET] KEY VALUE ...
 
 ## Description
 
-`config` shows the config, changes its list of datasets and edits it.
-Start here.
+`config` says how datasets are tiered: it shows the config, edits it and
+sets its options. Which datasets are tiered is
+[dataset](dataset.md).
 
-- `zfs-tierd config`: show the config and the datasets that can be
-  added. Writes nothing, never asks.
-- `zfs-tierd config add DATASET ...`: add datasets; without a config,
-  write one from the template.
-- `zfs-tierd config remove DATASET ...`: remove datasets.
+- `zfs-tierd config`: show the config's path, the global options in
+  effect and the hooks. Writes nothing, never asks.
 - `zfs-tierd config edit`: edit the config in an editor; save it only
   if it is valid.
 - `zfs-tierd config set [DATASET] KEY VALUE ...`: change one option.
@@ -31,55 +27,22 @@ The options are described under Options below.
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-`config add`:
-
-- `--yes`: do not ask
+No flags of its own.
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## The overview
 
-- the config's path and the global options in effect (defaults
-  included), and the hooks that are set;
-- a table of the configured datasets with their rules and TREE (its
-  filesystems, or why it is no tree root any more, such as `missing`);
-- the pool findings of `check`, if any;
-- CAN BE ADDED: datasets in pools with a special vdev that are not
-  configured. Ready ones first, then those that only lack
-  `special_small_blocks` ("config add asks to set it"), then the others
-  with reason and fix.
+- the config's path;
+- the global options in effect, defaults included;
+- the hooks that are set;
+- a `datasets` line: how many there are and the command that lists
+  them, or that tiering is off.
 
-Tree roots can be added: filesystems with their own
-`special_small_blocks` above 0, and children of a pool root that set
-nothing. A filesystem that inherits the value is in its parent's tree;
-a local 0 opts it out.
-
-Without a config the overview says `no config yet (PATH)` and lists what
-can be added. With `--log-format text` or `json` each item is a log
-record.
-
-## Adding datasets
-
-`config add` adds the datasets with the default rules and their current
-`ssd_value`; configured ones are skipped. If one is not ready, it prints
-the reason and fix and writes nothing (exit 1).
-
-If a dataset only lacks `special_small_blocks`, add shows the
-`zfs set special_small_blocks=16M` commands, the children that join the
-tree, and the zvols below with commands to exclude them (else their
-writes stay on the SSD for good). Then it asks `Continue? [y/N]`;
-`--yes` does not ask. Without a terminal and without `--yes`: exit 2.
-
-16M sends every block of any recordsize to the SSD first. It is the only
-ZFS change zfs-tierd makes outside the night's windows.
-
-## Removing datasets
-
-`config remove` removes the entries; a dataset not in the config is an
-error and nothing is written. It never asks and never changes ZFS: new
-writes still go to the SSD. Undo the SSD setting with the printed
-`zfs inherit special_small_blocks DATASET`.
+It does not look at ZFS. Without a config it says `no config yet (PATH)`
+and names `zfs-tierd dataset`. With `--log-format text` or `json` each
+item is a log record.
 
 ## Editing the config
 
@@ -100,7 +63,7 @@ Datasets are not checked against ZFS: run `zfs-tierd check`, then
 `systemctl reload zfs-tierd`.
 
 A second `config edit` at the same time is refused. If the config
-changed on disk while the editor was open (say by `config add`), it is
+changed on disk while the editor was open (say by `dataset add`), it is
 not overwritten: the message names the kept copy; merge it by hand.
 
 It needs a terminal. Without one, edit the file directly, then run
@@ -127,23 +90,19 @@ the file:
 - The new config is checked like the daemon does it. An invalid value
   is an error naming the key and its form; nothing is written (exit 1).
   An unknown key exits 2 and names the keys it may mean.
-- A dataset not in the config is an error: add it with `config add`.
+- A dataset not in the config is an error: add it with `dataset add`.
+- DATASET may be given as its mountpoint; see [dataset](dataset.md).
 - `ssd_value` only changes what `check` expects; set the property with
   `zfs set special_small_blocks=VALUE DATASET`.
 
 ## Writing the config
 
-- A new config comes from the template: each option with a short
-  comment and its default. The Debian package installs it with
-  `datasets: []` (tiering off).
-- An existing config is edited, not rewritten: only the `datasets:`
-  list changes; a removed entry takes the comment lines above it.
-  Other comments and the file mode stay.
-- Each new entry gets a comment naming its tree when added; children
-  created later join by themselves.
-- `config set` edits the option's line the same way.
-- No command reloads the daemon: run `check` and `run-once --dry-run`, then
-  `systemctl reload zfs-tierd`.
+- `config set` edits the option's line, not the file: other comments
+  and the file mode stay.
+- Without a config, `config edit` starts from the template: each option
+  with a short comment and its default.
+- No command reloads the daemon: run `check` and `run-once --dry-run`,
+  then `systemctl reload zfs-tierd`.
 
 ## Options
 
@@ -325,37 +284,30 @@ Example alert: `zfs_tierd_last_run_result{kind="night",result="ok"} == 0`.
 
 ```
 zfs-tierd config
-zfs-tierd config add tank/data
-zfs-tierd config add --yes tank/vm   # also set special_small_blocks
-zfs-tierd config remove tank/old
 zfs-tierd config edit
 EDITOR=vim zfs-tierd config edit
 zfs-tierd config set schedule 01:00-05:00
 zfs-tierd config set tank/data rules.min_age 7d
 zfs-tierd config set tank/data rules.pinned "*.iso" cache/
 zfs-tierd config set tank/data rules.pinned   # no pinned files
-zfs-tierd --config /etc/zfs-tierd/config.yaml config add tank/data
+zfs-tierd --config /etc/zfs-tierd/config.yaml config set schedule 01:00-05:00
 ```
 
 ## What it changes
 
-`add` and `remove` change only the `datasets:` list of the config;
-`add` also sets `special_small_blocks` after asking. `edit` replaces the
-config with the edited copy, `set` changes one option; neither changes
-ZFS.
+`edit` replaces the config with the edited copy, `set` changes one
+option; neither changes ZFS.
 
 ## Exit status
 
 - 0: success, also when nothing had to change.
-- 1: a dataset is not ready or not in the config, a value is invalid,
-  the answer was no, `edit` quit without saving or refused (another
-  edit, config changed meanwhile), or an error; the config stays as it
-  was.
-- 2: usage error (also an unknown key of `set`), a question without a
-  terminal (pass `--yes`), `edit` without a terminal, or a start inside
-  a container.
+- 1: a value is invalid, a dataset is not in the config, `edit` quit
+  without saving or was refused (another edit, config changed
+  meanwhile), or an error; the config stays as it was.
+- 2: usage error (also an unknown key of `set`), `edit` without a
+  terminal, or a start inside a container.
 
 ## See also
 
-[zfs-tierd check](check.md), [zfs-tierd run-once](run-once.md),
-[zfs-tierd](README.md).
+[zfs-tierd dataset](dataset.md), [zfs-tierd check](check.md),
+[zfs-tierd run-once](run-once.md), [zfs-tierd](README.md).

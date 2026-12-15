@@ -33,8 +33,9 @@ func TestGeneralHelp(t *testing.T) {
 		}
 	}
 	u := usageText()
-	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\n", "  run-once    move files to the HDDs now", "--log-format FORMAT",
-		"zfs-tierd COMMAND --help", "help --guide\n"} {
+	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\n\nCommands:\n  dataset     ", "  run-once    move files to the HDDs now",
+		"--log-format FORMAT", "\n  help        show this help or the guide pages of all commands\n\nFlags (before or after the command):\n",
+		"\n\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help", "help --guide\n"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("general help lacks %q:\n%s", want, u)
 		}
@@ -63,22 +64,27 @@ func TestCommandHelp(t *testing.T) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)
 		}
 	}
-	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
-		"       zfs-tierd config add [FLAGS] DATASET ...\n       zfs-tierd config remove DATASET ...\n") ||
+	if h := findCommand("dataset").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd dataset\n"+
+		"       zfs-tierd dataset add [FLAGS] DATASET ...\n       zfs-tierd dataset remove DATASET ...\n\n") ||
 		!strings.Contains(h, "\nSubcommands:\n  add     add datasets, create the config if missing\n") ||
 		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
-		t.Errorf("config help:\n%s", h)
+		t.Errorf("dataset help:\n%s", h)
 	}
-	if h := findCommand("config").sub("remove").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config remove DATASET ...\n\n") ||
+	if h := findCommand("dataset").sub("remove").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd dataset remove DATASET ...\n\n") ||
 		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
-		t.Errorf("config remove help:\n%s", h)
+		t.Errorf("dataset remove help:\n%s", h)
+	}
+	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
+		"       zfs-tierd config edit\n       zfs-tierd config set [DATASET] KEY VALUE ...\n\n") ||
+		!strings.Contains(h, "\nSubcommands:\n  edit  ") {
+		t.Errorf("config help:\n%s", h)
 	}
 	if h := findCommand("check").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd check [FLAGS]\n") {
 		t.Errorf("check help:\n%s", h)
 	}
-	if h := findCommand("config").sub("add").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config add [FLAGS] DATASET ...\n") ||
+	if h := findCommand("dataset").sub("add").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd dataset add [FLAGS] DATASET ...\n") ||
 		!strings.Contains(h, "\nFlags:\n  --yes  do not ask\n") {
-		t.Errorf("config add help:\n%s", h)
+		t.Errorf("dataset add help:\n%s", h)
 	}
 }
 
@@ -101,10 +107,14 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"dry-run"}, `zfs-tierd: unknown command "dry-run"`, ""},
 		{[]string{"run-once", "--dry-run", "--all"}, "zfs-tierd: flag --all is not valid for run-once", "run-once"},
 		{[]string{"config", "--force"}, "zfs-tierd: unknown flag --force", "config"},
-		{[]string{"config", "add", "--force"}, "zfs-tierd: unknown flag --force", "config add"},
+		{[]string{"dataset", "add", "--force"}, "zfs-tierd: unknown flag --force", "dataset add"},
 		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
-		{[]string{"config", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
-		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove, edit, set)`, "config"},
+		{[]string{"dataset", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for dataset remove", "dataset remove"},
+		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (edit, set)`, "config"},
+		{[]string{"config", "add", "a/b"}, `zfs-tierd: unknown subcommand "add" of config (edit, set)`, "config"},
+		{[]string{"config", "remove", "a/b"}, `zfs-tierd: unknown subcommand "remove" of config (edit, set)`, "config"},
+		{[]string{"dataset", "frob"}, `zfs-tierd: unknown subcommand "frob" of dataset (add, remove)`, "dataset"},
+		{[]string{"dataset", "--yes"}, "zfs-tierd: flag --yes is not valid for dataset", "dataset"},
 		{[]string{"config", "set", "schedule"}, "zfs-tierd: config set needs [DATASET] KEY VALUE ...", "config set"},
 		{[]string{"config", "set", "batch.max_secs", "5"}, `zfs-tierd: unknown key "batch.max_secs"; did you mean batch.max_seconds?`, "config set"},
 		{[]string{"config", "set", "tank/a", "min_age", "7d"}, `zfs-tierd: unknown key "min_age"; did you mean emergency.min_age, rules.min_age?`, "config set"},
@@ -114,8 +124,8 @@ func TestUsageErrors(t *testing.T) {
 			"rules.max_size, rules.pinned, rules.snapshot_shared", "config set"},
 		{[]string{"config", "set", "schedule", "a", "b"}, "zfs-tierd: schedule takes one value", "config set"},
 		{[]string{"config", "set", "tank/a", "enabled"}, "zfs-tierd: enabled takes one value", "config set"},
-		{[]string{"config", "add"}, "zfs-tierd: config add needs DATASET ...", "config add"},
-		{[]string{"--yes", "config", "remove"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
+		{[]string{"dataset", "add"}, "zfs-tierd: dataset add needs DATASET ...", "dataset add"},
+		{[]string{"--yes", "dataset", "remove"}, "zfs-tierd: flag --yes is not valid for dataset remove", "dataset remove"},
 		{[]string{"run-once", "--recover-interval", "1m"}, "zfs-tierd: flag --recover-interval is not valid for run-once", "run-once"},
 		{[]string{"run-once", "--all"}, "zfs-tierd: flag --all is not valid for run-once", "run-once"},
 		{[]string{"daemon", "--now"}, "zfs-tierd: flag --now is not valid for daemon", "daemon"},
@@ -139,7 +149,7 @@ func TestUsageErrors(t *testing.T) {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
 		if tc.msg != "" {
-			want = tc.msg + "\nCommands: config check status daemon run-once move explain recover completion help\nRun \"zfs-tierd --help\" for more.\n"
+			want = tc.msg + "\nCommands: dataset config check status daemon run-once move explain recover completion help\nRun \"zfs-tierd --help\" for more.\n"
 			name, sub, _ := strings.Cut(tc.help, " ")
 			if c := findCommand(name); c != nil {
 				if sub != "" {
@@ -162,9 +172,10 @@ func TestValidInvocations(t *testing.T) {
 	}{
 		{[]string{"--config", "c.yaml", "run-once", "--now", "-v", "--lock", "/l"}, "run-once", ""},
 		{[]string{"--now", "--lock", "/l", "run-once"}, "run-once", ""},
-		{[]string{"config", "add", "a/b", "--debug", "c/d"}, "config add", "a/b c/d"},
-		{[]string{"config", "remove", "--", "--odd"}, "config remove", "--odd"},
-		{[]string{"--yes", "config", "add", "a/b"}, "config add", "a/b"},
+		{[]string{"dataset", "add", "a/b", "--debug", "c/d"}, "dataset add", "a/b c/d"},
+		{[]string{"dataset", "remove", "--", "--odd"}, "dataset remove", "--odd"},
+		{[]string{"--yes", "dataset", "add", "a/b"}, "dataset add", "a/b"},
+		{[]string{"dataset"}, "dataset", ""},
 		{[]string{"config"}, "config", ""},
 		{[]string{"run-once", "--dry-run", "--verbose", "--log-format", "json"}, "run-once", ""},
 		{[]string{"run-once", "--dry-run", "--now", "--emergency", "--min-age", "0"}, "run-once", ""},

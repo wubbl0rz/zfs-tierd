@@ -164,7 +164,7 @@ func TestConfigEditFixedOrEOF(t *testing.T) {
 	}
 }
 
-// The config changed on disk while the editor was open (config add):
+// The config changed on disk while the editor was open (dataset add):
 // it is not overwritten, the edited copy is kept and named.
 func TestConfigEditChangedMeanwhile(t *testing.T) {
 	path := writeConfigFile(t, existing, 0o600)

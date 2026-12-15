@@ -66,12 +66,12 @@ func TemplateTrees(datasets []TemplateDataset) string {
 
 // templateHead names every option in one line or two; the details are
 // in guide/config.md. Comments are blocks above the options; the dataset options are
-// explained in one block above "datasets:" (config add and remove append
+// explained in one block above "datasets:" (dataset add and remove append
 // and remove entries, and a comment at the indentation of an entry goes
 // with it).
 const templateHead = `# zfs-tierd configuration. Details: zfs-tierd help --guide
 # Sizes: 512MiB, 16M, 1G. Durations: 30m, 24h, 7d.
-# "zfs-tierd config" shows it; "zfs-tierd config add|remove DATASET"
+# "zfs-tierd config" shows it; "zfs-tierd dataset add|remove DATASET"
 # changes the datasets. Apply a change: systemctl reload zfs-tierd
 
 # When the mover runs, daily, local time. Pick a time without backups

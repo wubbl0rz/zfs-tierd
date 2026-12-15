@@ -79,7 +79,7 @@ func bashValues(values string) string {
 	return fmt.Sprintf(`COMPREPLY=($(compgen -W %q -- "$cur"))`, values)
 }
 
-// bashCase is a case pattern for a command name: "config add" quoted.
+// bashCase is a case pattern for a command name: "dataset add" quoted.
 func bashCase(name string) string {
 	if strings.Contains(name, " ") {
 		return `"` + name + `"`
@@ -327,20 +327,29 @@ function __zfs_tierd_datasets
 	%s
 end
 
+# Like __fish_seen_subcommand_from, whose regex in fish 4.0 takes the
+# word "set" for "dataset".
+function __zfs_tierd_seen
+	for w in (commandline -pxc)[2..]
+		contains -- $w $argv; and return 0
+	end
+	return 1
+end
+
 complete -c zfs-tierd -f
 `, datasetsCmd)
 	for _, f := range globalFlags {
 		fishFlag(&b, f, "")
 	}
-	noCmd := fmt.Sprintf("not __fish_seen_subcommand_from %s", names())
+	noCmd := fmt.Sprintf("not __zfs_tierd_seen %s", names())
 	for _, c := range commands {
 		fmt.Fprintf(&b, "complete -c zfs-tierd -n %q -a %s -d %s\n", noCmd, c.name, fishQuote(c.short))
 	}
 	for _, c := range allCommands() {
 		// A subcommand: after its parent and itself.
-		cond := "__fish_seen_subcommand_from " + c.name
+		cond := "__zfs_tierd_seen " + c.name
 		if c.parent != nil {
-			cond = "__fish_seen_subcommand_from " + c.parent.name + "; and " + cond
+			cond = "__zfs_tierd_seen " + c.parent.name + "; and " + cond
 		}
 		for _, f := range c.flags {
 			fishFlag(&b, f, cond)
@@ -349,7 +358,7 @@ complete -c zfs-tierd -f
 		case len(c.subs) > 0:
 			for _, s := range c.subs {
 				fmt.Fprintf(&b, "complete -c zfs-tierd -n %q -a %s -d %s\n",
-					cond+"; and not __fish_seen_subcommand_from "+c.subNames(), s.name, fishQuote(s.short))
+					cond+"; and not __zfs_tierd_seen "+c.subNames(), s.name, fishQuote(s.short))
 			}
 		case c.values != "":
 			fmt.Fprintf(&b, "complete -c zfs-tierd -n %q %s\n", cond, fishArgs(c.values))

@@ -46,18 +46,23 @@
   summed up by reason (`-v`: every file). It uses the mover's own
   selection, takes no lock and changes nothing; a single file is read
   with `zdb` on its own object only.
-- `zfs-tierd config` replaces `setup` and its checklist. `config` shows
-  the config with its defaults, a table of the datasets, the pool
-  findings and the datasets that can be added (with reason and fix for
-  those that are not ready); it writes nothing and never asks.
-  `config add DATASET...` creates the config from the template or adds
+- `zfs-tierd dataset` and `zfs-tierd config` replace `setup` and its
+  checklist: `dataset` is what is tiered, `config` how. `dataset` shows
+  a table of the configured datasets, the pool findings and the datasets
+  that can be added (with reason and fix for those that are not ready);
+  `config` shows the config's path, the global options with their
+  defaults and the hooks. Both write nothing and never ask.
+  `dataset add DATASET...` creates the config from the template or adds
   to its list and, after `Continue? [y/N]` or with `--yes`, sets
   `special_small_blocks=16M` on a dataset that only lacks it (without a
-  terminal and without `--yes`: exit 2 naming `--yes`).
-  `config remove DATASET...` removes entries with their comments and
-  prints the `zfs inherit` that undoes the SSD setting. The Debian
-  package installs the commented template with `datasets: []` as its
-  default config.
+  terminal and without `--yes`: exit 2 naming `--yes`). A refused
+  dataset gets one line with its reason: `no such dataset`, `pool root
+  without special_small_blocks`, `part of the tree of Y` with the
+  command that adds Y. `dataset remove DATASET...` removes entries with
+  their comments and prints the `zfs inherit` that undoes the SSD
+  setting. DATASET may end in `/` or be the dataset's mountpoint (also
+  for `config set`). The Debian package installs the commented template
+  with `datasets: []` as its default config.
 - `zfs-tierd config edit` opens a copy of the config in `$SUDO_EDITOR`,
   `$VISUAL`, `$EDITOR`, `editor`, `nano` or `vi` and saves it only if it is valid
   (else: edit again or quit). It keeps owner and mode, refuses a second
@@ -240,9 +245,9 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   starts the daemon with tiering off. See `guide/install.md`.
 - An empty `datasets:` list is valid and means tiering is off: the daemon
   only closes windows left open by a crash (on all pools) and logs that it
-  is off; `check` warns with the fix `zfs-tierd config add DATASET`;
-  `run-once` (also `--dry-run`) says so and exits 0. `config add` and
-  `config remove` name `systemctl reload zfs-tierd` after every write.
+  is off; `check` warns with the fix `zfs-tierd dataset add DATASET`;
+  `run-once` (also `--dry-run`) says so and exits 0. `dataset add` and
+  `dataset remove` name `systemctl reload zfs-tierd` after every write.
 - A seccomp filter that blocks `openat2` (systemd's `RestrictSUIDSGID=`)
   stops every run with an error and the fix, and `check` reports it;
   without `CAP_SYS_PTRACE` `check` and every run warn, and a `zfs send` of

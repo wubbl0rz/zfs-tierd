@@ -111,7 +111,7 @@ func TestConfigSetRefuses(t *testing.T) {
 		{[]string{"tiertest/media", "rules.max_size", "1"}, 0, ""}, // min_size 0
 		{[]string{"tiertest/media", "rules.snapshot_shared", "keep"}, 1, "rules.snapshot_shared: invalid value keep, expected move or skip"},
 		{[]string{"tiertest/nope", "enabled", "false"}, 1, "tiertest/nope: not in the config  path="},
-		{[]string{"tiertest/nope", "enabled", "false"}, 1, "\n  zfs-tierd config add tiertest/nope\n"},
+		{[]string{"tiertest/nope", "enabled", "false"}, 1, "\n  zfs-tierd dataset add tiertest/nope\n"},
 		{[]string{"frob", "1"}, 2, `unknown key "frob"`},
 	} {
 		path := writeConfigFile(t, existing, 0o600)
@@ -129,7 +129,7 @@ func TestConfigSetRefuses(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "config.yaml")
 	rc, _, stderr := runSet(t, missing, "tank/a", "enabled", "false")
-	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "no config yet  path="+missing+"\n  zfs-tierd config add tank/a\n") {
+	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "no config yet  path="+missing+"\n  zfs-tierd dataset add tank/a\n") {
 		t.Errorf("missing config: rc %d\n%s", rc, stderr)
 	}
 	// An invalid config is named as such, not the value.

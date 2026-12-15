@@ -246,7 +246,7 @@ func TestOffConfig(t *testing.T) {
 		return f
 	}
 	closed := `level=WARN msg="closed window left open by a crash" dataset=tank/vm`
-	off := `level=WARN msg="` + config.OffMsg + `" fix="zfs-tierd config add DATASET"`
+	off := `level=WARN msg="` + config.OffMsg + `" fix="zfs-tierd dataset add DATASET"`
 	f := fake()
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))

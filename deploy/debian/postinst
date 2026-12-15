@@ -19,7 +19,7 @@ if [ "$1" = configure ]; then
 	chmod 0700 "$state"
 	# The default config is the commented template with no datasets:
 	# tiering is off, the daemon closes windows left open by a crash and
-	# waits for "zfs-tierd config add". Not a conffile: config add edits
+	# waits for "zfs-tierd dataset add". Not a conffile: dataset add edits
 	# it, so it is created only when missing. A
 	# symlink is the admin's, even when its target is missing (a dataset
 	# not mounted yet): replacing it would turn tiering off unnoticed.

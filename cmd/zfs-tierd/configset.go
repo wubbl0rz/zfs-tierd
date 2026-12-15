@@ -54,13 +54,21 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		log.Error(msg)
 		return 2
 	}
+	if dataset != "" {
+		n, err := datasetArg(dataset)
+		if err != nil {
+			log.Error(err.Error(), "dataset", dataset)
+			return 1
+		}
+		dataset = n
+	}
 	f, ok := openConfigFile(log, path)
 	if !ok {
 		return 1
 	}
-	addFix := "zfs-tierd config add DATASET"
+	addFix := config.OffFix
 	if dataset != "" {
-		addFix = "zfs-tierd config add " + shell.Quote(dataset)
+		addFix = "zfs-tierd dataset add " + shell.Quote(dataset)
 	}
 	if f.old == nil {
 		log.Error("no config yet", "path", f.path, "fix", addFix)

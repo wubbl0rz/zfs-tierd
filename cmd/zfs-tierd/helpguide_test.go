@@ -21,13 +21,13 @@ func TestHelpGuideText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(text, "zfs-tierd config\n\nSYNOPSIS\n\n        zfs-tierd config\n") {
-		t.Errorf("guide does not start with the config page:\n%.200s", text)
+	if !strings.HasPrefix(text, "zfs-tierd dataset\n\nSYNOPSIS\n\n        zfs-tierd dataset\n") {
+		t.Errorf("guide does not start with the dataset page:\n%.200s", text)
 	}
 	last := -1
 	for _, c := range commands {
 		i := strings.Index(text, "\nzfs-tierd "+c.name+"\n\nSYNOPSIS\n")
-		if c.name == "config" {
+		if c.name == "dataset" {
 			i = 0
 		}
 		if i < last {
@@ -216,7 +216,7 @@ func TestHelpCompletion(t *testing.T) {
 	for sh, want := range map[string][]string{
 		"bash": {" help\"", "help) words=\"--guide\""},
 		"zsh":  {"'help:show this help", "'--guide[show the guide pages"},
-		"fish": {"-a help -d", "__fish_seen_subcommand_from help\" -l guide"},
+		"fish": {"-a help -d", "__zfs_tierd_seen help\" -l guide"},
 	} {
 		var b bytes.Buffer
 		if err := writeCompletion(&b, sh); err != nil {

@@ -34,7 +34,8 @@ imports the pool (not in a container).
 <!-- BEGIN GENERATED commands: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Commands
 
-- [`config`](config.md): show the config, add or remove datasets, edit it, set options
+- [`dataset`](dataset.md): show, add or remove the datasets to tier
+- [`config`](config.md): show the global options, edit the config, set options
 - [`check`](check.md): check pools and datasets, print the fixes
 - [`status`](status.md): show the SSD fill, the last run and the daemon
 - [`daemon`](daemon.md): run the mover every night (systemd service)
@@ -60,16 +61,16 @@ They go before or after the command.
 
 [Install zfs-tierd](install.md), then:
 
-1. `zfs-tierd config` lists the datasets that can be tiered;
-   `zfs-tierd config add DATASET` writes the config.
+1. `zfs-tierd dataset` lists the datasets that can be tiered;
+   `zfs-tierd dataset add DATASET` writes the config.
 2. `zfs-tierd check`: fix what it reports.
 3. `zfs-tierd run-once --dry-run`: see what a night would move.
 4. `systemctl enable --now zfs-tierd`, or `systemctl reload zfs-tierd`
    if the package already started it.
 
 ```
-zfs-tierd config
-zfs-tierd config add tank/data
+zfs-tierd dataset
+zfs-tierd dataset add tank/data
 zfs-tierd check
 zfs-tierd run-once --dry-run
 systemctl enable --now zfs-tierd
@@ -120,8 +121,9 @@ writable by others; otherwise every command refuses them
 
 ## See also
 
-[zfs-tierd config](config.md), [zfs-tierd check](check.md),
-[zfs-tierd status](status.md), [zfs-tierd daemon](daemon.md),
+[zfs-tierd dataset](dataset.md), [zfs-tierd config](config.md),
+[zfs-tierd check](check.md), [zfs-tierd status](status.md),
+[zfs-tierd daemon](daemon.md),
 [zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
 [zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
 [zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).

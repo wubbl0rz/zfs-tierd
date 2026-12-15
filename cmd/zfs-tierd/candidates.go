@@ -14,12 +14,12 @@ import (
 	"zfs-tierd/internal/zfs"
 )
 
-// dsState is how config sees a dataset that can be added.
+// dsState is how dataset sees a dataset that can be added.
 type dsState int
 
 const (
 	stateReady    dsState = iota // would pass check
-	stateSettable                // only special_small_blocks keeps it out: config add can set it
+	stateSettable                // only special_small_blocks keeps it out: dataset add can set it
 	stateHidden                  // something else keeps it out (locked, not mounted, ...)
 )
 
@@ -73,18 +73,62 @@ func (d *candidate) reason() string {
 }
 
 // whyNot says why name is not a ready tree root, with fix commands; for
-// a settable one the fix is config add.
+// a settable one the fix is dataset add.
 func (sc *poolScan) whyNot(name string) (reason string, fixes []string) {
 	if d := sc.find(name); d != nil {
 		for _, f := range d.findings {
 			fixes = append(fixes, f.Fix...)
 		}
 		if d.state == stateSettable {
-			fixes = []string{"zfs-tierd config add " + shell.Quote(name)}
+			fixes = []string{"zfs-tierd dataset add " + shell.Quote(name)}
 		}
 		return d.reason(), fixes
 	}
 	return sc.notRoot(name), nil
+}
+
+// whyNotAdd says why dataset add refuses name, with fix commands;
+// configured are the names in the config.
+func (sc *poolScan) whyNotAdd(name string, configured []string) (reason string, fixes []string) {
+	if sc.find(name) != nil {
+		return sc.whyNot(name)
+	}
+	pool, _, _ := strings.Cut(name, "/")
+	pr, ok := sc.props[name]
+	switch {
+	case ok:
+	case sc.vanished[pool]:
+		return "pool " + pool + " gone while it was read", nil
+	case sc.pools[pool] && !sc.special[pool]:
+		return "pool has no special vdev", nil
+	default:
+		return "no such dataset", nil
+	}
+	if root := sc.treeOf(name); root != "" {
+		if slices.Contains(configured, root) {
+			return "part of the tree of " + root + ": already tiered", nil
+		}
+		return "part of the tree of " + root, []string{"zfs-tierd dataset add " + shell.Quote(root)}
+	}
+	if pool == name {
+		return "pool root without special_small_blocks: add a dataset below it", nil
+	}
+	ssb := pr[zfs.PropSpecialSmallBlocks]
+	if from, ok := strings.CutPrefix(ssb.Source, "inherited from "); ok {
+		return "special_small_blocks=" + ssb.Value + " inherited from " + from, nil
+	}
+	return "special_small_blocks=" + ssb.Value + ": opted out", nil
+}
+
+// treeOf is the nearest candidate whose tree holds name, "" if none.
+func (sc *poolScan) treeOf(name string) string {
+	root := ""
+	for _, d := range sc.cands {
+		if slices.Contains(d.members, name) && len(d.name) > len(root) {
+			root = d.name
+		}
+	}
+	return root
 }
 
 // notRoot is the note for a dataset that is not a candidate.
@@ -118,7 +162,7 @@ func (sc *poolScan) notRoot(name string) string {
 // settable if it would be ready with special_small_blocks=16M, else
 // hidden. The zdb probe is
 // skipped. A pool exported or destroyed while it is read is skipped
-// (INFO); config add refuses the named datasets in it.
+// (INFO); dataset add refuses the named datasets in it.
 func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env check.Env) (*poolScan, error) {
 	pools, err := c.Pools(ctx)
 	if err != nil {
@@ -242,7 +286,7 @@ func withSSB(props map[string]zfs.Prop, v config.Size) map[string]zfs.Prop {
 // poolGoneMsg: a pool vanished during the scan.
 const poolGoneMsg = "pool gone while it was read, skipped"
 
-// addSSB is the special_small_blocks config add sets on a dataset that
+// addSSB is the special_small_blocks dataset add sets on a dataset that
 // is not ready: 16M, the maximum, covers every recordsize.
 const addSSB config.Size = config.DefaultSSDValue
 

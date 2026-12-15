@@ -493,7 +493,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		case cfg == nil:
 			d.notify.Status("recover-only: config error (fix it, then systemctl reload zfs-tierd)")
 		case cfg.Off():
-			d.notify.Status("off: no datasets configured (zfs-tierd config add DATASET, then systemctl reload zfs-tierd)")
+			d.notify.Status("off: no datasets configured (zfs-tierd dataset add DATASET, then systemctl reload zfs-tierd)")
 		case lockWait:
 			if retryAt.Before(wake) {
 				wake = retryAt

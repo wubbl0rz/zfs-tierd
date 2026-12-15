@@ -12,7 +12,7 @@ import (
 )
 
 // TestSpacesInDatasetNames: configured datasets whose names contain a
-// space or ": " (valid in ZFS). config add writes and edits
+// space or ": " (valid in ZFS). dataset add writes and edits
 // the config (YAML quotes where needed), says "already configured" for
 // a name it has, and run-once moves the files.
 func TestSpacesInDatasetNames(t *testing.T) {
@@ -21,19 +21,19 @@ func TestSpacesInDatasetNames(t *testing.T) {
 	co := mkds(t, pool+"/co: lon")
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
 
-	h := human(t, "--config", cfg, "config", "add", sp)
+	h := human(t, "--config", cfg, "dataset", "add", sp)
 	if h.code != 0 || !strings.Contains(h.stdout, "wrote "+cfg+" (1 dataset)\n") {
-		t.Fatalf("config add: %s", h)
+		t.Fatalf("dataset add: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{sp}) {
 		t.Fatalf("config datasets: %q", got)
 	}
 	// Edit the existing config: add the second one, the first one is
 	// already there.
-	h = human(t, "--config", cfg, "config", "add", sp, co)
+	h = human(t, "--config", cfg, "dataset", "add", sp, co)
 	if h.code != 0 || !strings.Contains(h.stdout, "'"+sp+"': already configured\n") ||
 		!strings.Contains(h.stdout, "added '"+co+"' to "+cfg+" (2 datasets)") {
-		t.Fatalf("config add to the config: %s", h)
+		t.Fatalf("dataset add to the config: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{sp, co}) {
 		text, _ := os.ReadFile(cfg)
@@ -43,7 +43,7 @@ func TestSpacesInDatasetNames(t *testing.T) {
 		t.Errorf("check: %s", h)
 	}
 
-	// config add writes the default min_age (24h); these files are new.
+	// dataset add writes the default min_age (24h); these files are new.
 	text, _ := os.ReadFile(cfg)
 	if strings.Count(string(text), "      min_age: 24h\n") != 2 {
 		t.Fatalf("config without min_age 24h:\n%s", text)

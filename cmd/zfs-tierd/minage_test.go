@@ -39,7 +39,7 @@ func TestMinAgeFlag(t *testing.T) {
 		{[]string{"move", "--target", "hdd", "--min-age", "2h", "/x"}, "flag --min-age is not valid for move"},
 		{[]string{"check", "--min-age", "2h"}, "flag --min-age is not valid for check"},
 		{[]string{"recover", "--min-age", "2h"}, "flag --min-age is not valid for recover"},
-		{[]string{"config", "add", "--min-age", "2h", "a/b"}, "flag --min-age is not valid for config add"},
+		{[]string{"dataset", "add", "--min-age", "2h", "a/b"}, "flag --min-age is not valid for dataset add"},
 		{[]string{"run-once", "--min-age", "2x"}, `--min-age: invalid duration "2x" (e.g. 24h, 7d, 0)`},
 		{[]string{"run-once", "--min-age", "-1h"}, `--min-age: negative duration "-1h"`},
 		{[]string{"run-once", "--dry-run", "--min-age", ""}, "--min-age: empty duration"},

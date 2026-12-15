@@ -174,7 +174,7 @@ func TestOff(t *testing.T) {
 }
 
 // The template without datasets plus an added entry is the template
-// with that dataset: config add on the default config of the package.
+// with that dataset: dataset add on the default config of the package.
 func TestTemplateEmptyListAdd(t *testing.T) {
 	out, err := EditDatasets([]byte(Template(nil)), nil, []TemplateDataset{{Name: "tank/data"}})
 	if err != nil {
@@ -246,7 +246,7 @@ func TestValidPattern(t *testing.T) {
 	}
 }
 
-// The template written by config add parses, its values are the defaults,
+// The template written by dataset add parses, its values are the defaults,
 // and every option has a comment. Removing and adding its dataset entry
 // gives the same text.
 func TestTemplateRoundTrip(t *testing.T) {

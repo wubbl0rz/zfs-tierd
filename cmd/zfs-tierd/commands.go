@@ -85,7 +85,7 @@ type command struct {
 	// values completes the arguments: "file", "dataset", "setkey" (the
 	// keys of config set and datasets) or a word list.
 	values string
-	// subs are the subcommands ("config add"); a command with subs runs
+	// subs are the subcommands ("dataset add"); a command with subs runs
 	// without one too and then takes no arguments. They share the guide
 	// and man page of their parent.
 	subs []command
@@ -101,7 +101,7 @@ func init() {
 	}
 }
 
-// fullName is "config add" for a subcommand, else the name.
+// fullName is "dataset add" for a subcommand, else the name.
 func (c *command) fullName() string {
 	if c.parent != nil {
 		return c.parent.name + " " + c.name
@@ -149,13 +149,14 @@ var shells = []string{"bash", "zsh", "fish"}
 
 var commands = []command{
 	{
-		name:  "config",
-		short: "show the config, add or remove datasets, edit it, set options",
-		long: `Show the config with its defaults and the datasets that can be added.
-Change nothing; the subcommands change it.`,
+		name:  "dataset",
+		short: "show, add or remove the datasets to tier",
+		long: `Show the configured datasets with their rules, the pool findings and
+the datasets that can be added. Change nothing; the subcommands change
+the config. Give a DATASET by name or by its mountpoint.`,
 		examples: []string{
-			"zfs-tierd config",
-			"zfs-tierd config add tank/data",
+			"zfs-tierd dataset",
+			"zfs-tierd dataset add tank/data",
 		},
 		subs: []command{
 			{
@@ -167,8 +168,9 @@ lacks special_small_blocks, show the zfs set commands and ask first;
 without a terminal, pass --yes.`,
 				flags: []flagSpec{flagYes},
 				examples: []string{
-					"zfs-tierd config add tank/data",
-					"zfs-tierd config add --yes tank/vm   # also set special_small_blocks",
+					"zfs-tierd dataset add tank/data",
+					"zfs-tierd dataset add --yes tank/vm   # also set special_small_blocks",
+					"zfs-tierd dataset add /tank/media   # by its mountpoint",
 				},
 			},
 			{
@@ -177,9 +179,22 @@ without a terminal, pass --yes.`,
 				long: `Remove datasets and the comment lines above them from the config.
 Change nothing in ZFS: print the command that undoes special_small_blocks.`,
 				examples: []string{
-					"zfs-tierd config remove tank/old",
+					"zfs-tierd dataset remove tank/old",
 				},
 			},
+		},
+	},
+	{
+		name:  "config",
+		short: "show the global options, edit the config, set options",
+		long: `Show the config's path, the global options with their defaults and the
+hooks. Change nothing; the subcommands change it. Show and change the
+datasets with zfs-tierd dataset.`,
+		examples: []string{
+			"zfs-tierd config",
+			"zfs-tierd config set schedule 01:00-05:00",
+		},
+		subs: []command{
 			{
 				name:  "edit",
 				short: "edit the config in an editor, check it, then save",
@@ -356,7 +371,7 @@ const generalUsage = "zfs-tierd [FLAGS] COMMAND"
 // usageText is the general help: commands and global flags.
 func usageText() string {
 	var b strings.Builder
-	b.WriteString("Usage: " + generalUsage + "\nCommands:\n")
+	b.WriteString("Usage: " + generalUsage + "\n\nCommands:\n")
 	w := 0
 	for _, c := range commands {
 		w = max(w, len(c.name))
@@ -364,11 +379,10 @@ func usageText() string {
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-*s  %s\n", w, c.name, c.short)
 	}
-	// No blank line: the help must stay within 20 lines.
-	b.WriteString("Flags (before or after the command):\n")
+	b.WriteString("\nFlags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
 	b.WriteString(`
-Start with "zfs-tierd config". More: zfs-tierd COMMAND --help, help --guide
+Start with "zfs-tierd dataset". More: zfs-tierd COMMAND --help, help --guide
 `)
 	return b.String()
 }

@@ -130,7 +130,7 @@ func (c *Config) Pools() map[string]bool {
 // windows left open by a crash then; check warns, the runs do nothing.
 const (
 	OffMsg = "no datasets configured: tiering is off"
-	OffFix = "zfs-tierd config add DATASET"
+	OffFix = "zfs-tierd dataset add DATASET"
 )
 
 // Off reports whether no dataset is configured.
@@ -183,7 +183,7 @@ const (
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("config file not found: %s (create one with \"zfs-tierd config add DATASET\" or use --config PATH)", path)
+		return nil, fmt.Errorf("config file not found: %s (create one with \"zfs-tierd dataset add DATASET\" or use --config PATH)", path)
 	}
 	if err != nil {
 		return nil, err

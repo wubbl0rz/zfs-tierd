@@ -56,8 +56,8 @@ It starts the daemon with tiering off (`datasets: []`); the daemon then
 only closes windows left open by a crash. To turn tiering on:
 
 ```
-zfs-tierd config
-zfs-tierd config add tank/data
+zfs-tierd dataset
+zfs-tierd dataset add tank/data
 zfs-tierd check
 zfs-tierd run-once --dry-run
 systemctl reload zfs-tierd
@@ -103,8 +103,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 mkdir -p /opt/zfs-tierd
 tar -xzf zfs-tierd_1.0.0_linux_amd64.tar.gz -C /opt/zfs-tierd --strip-components=1
 cp /opt/zfs-tierd/zfs-tierd.service /etc/systemd/system/
-/opt/zfs-tierd/zfs-tierd config
-/opt/zfs-tierd/zfs-tierd config add tank/data
+/opt/zfs-tierd/zfs-tierd dataset
+/opt/zfs-tierd/zfs-tierd dataset add tank/data
 /opt/zfs-tierd/zfs-tierd check
 /opt/zfs-tierd/zfs-tierd run-once --dry-run
 systemctl daemon-reload
