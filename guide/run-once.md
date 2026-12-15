@@ -15,12 +15,16 @@ on the SSD now, or from your own scheduler. A run:
 
 1. takes the mover lock (refuses if another run holds it);
 2. closes windows left open by a crash and corrects an unfinished night;
-3. plans every enabled dataset: the rules (`min_age`, `min_size`,
-   `max_size`, `pinned`, `snapshot_shared`) pick the files; open files
-   and files kept in the metadata (`in_metadata`) are skipped;
+3. reads the files and blocks of every pool first, then plans each
+   enabled dataset right before it moves: the rules (`min_age`,
+   `min_size`, `max_size`, `pinned`, `snapshot_shared`) pick the files;
+   open files and files kept in the metadata (`in_metadata`) are skipped;
 4. moves the files in batches, each in a short tiering window;
 5. runs the correction: other programs' writes during the windows go
    back to the SSD.
+
+On a terminal a progress line shows the dataset (`[2/5]`) and the
+run's total; `~` marks an estimate, made before the datasets are planned.
 
 The hooks of the config run before and after it (see
 [config](config.md)). It runs until the schedule window ends (finishing the running batch);

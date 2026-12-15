@@ -334,10 +334,11 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 
 // moveAll is the mover run shared by run-once and the daemon, after the
 // lock is held and open windows are recovered: check the OpenZFS version,
-// then plan and move every enabled dataset of cfg until deadline. It logs
+// inventory every pool up front (prefetch), then plan and move every
+// enabled dataset of cfg until deadline. It logs
 // "run started" and "run finished" and returns the exit code of run-once
-// (runExit). status, if set, receives a short progress text ("moving
-// tiertest/data 412.0 MiB / 1.5 GiB") for the daemon's STATUS line. g
+// (runExit). status, if set, receives a short progress text ("[1/2] moving
+// tiertest/data 412.0 MiB / 1.5 GiB, total …") for the daemon's STATUS line. g
 // is the guard of the correction of unfinished nights before (nil: a new
 // one). The run's summary (runSum) comes with ctx.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
@@ -352,6 +353,16 @@ func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	logAdvice(ctx, log, c, cfg)
 	recordFill(ctx, log, c, cfg, emergency.SampleBefore)
 	defer recordFill(context.WithoutCancel(ctx), log, c, cfg, emergency.SampleAfter)
+	var enabled []config.Dataset
+	var names []string
+	for _, d := range cfg.Datasets {
+		if d.IsEnabled() {
+			enabled = append(enabled, d)
+			names = append(names, d.Name)
+		}
+	}
+	r.total = newRunTotal(names)
+	r.prefetch(ctx, enabled)
 	stopped := false
 	for _, d := range cfg.Datasets {
 		if !d.IsEnabled() {
@@ -364,11 +375,13 @@ func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			summaryOf(ctx).markCut()
 		}
 		if stopped {
+			r.total.end(d.Name, 0)
 			r.rep.add(dsRow{Name: d.Name, Status: "stopped"})
 			continue
 		}
 		pd := r.plan(ctx, d)
 		if pd == nil {
+			r.total.end(d.Name, 0)
 			continue
 		}
 		if r.move(ctx, pd) {
@@ -408,6 +421,8 @@ type runner struct {
 	enough func(ctx context.Context, p mover.Progress) string
 	// lastMoved is what the last dataset moved (bytes).
 	lastMoved uint64
+	// total is the progress of the whole run (nil: none shown).
+	total *runTotal
 }
 
 // planned is a dataset planned by runner.plan.
@@ -522,8 +537,8 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 			log.Info("rewrite mode", "pool", d.Pool(), "physical_P", fl.Physical, "skip_cloned_C", fl.SkipCloned)
 		}
 	}
-	showProgress(out, d.Name+"  planning")
-	r.status("planning " + d.Name)
+	showProgress(out, r.total.prefix(d.Name)+d.Name+"  planning")
+	r.status(r.total.prefix(d.Name) + "planning " + d.Name)
 	r.env.SkipCloned = fl.SkipCloned
 	p, err := r.env.MakePlan(ctx, d, r.cfg.Names())
 	if mover.IsSkip(err) {
@@ -563,6 +578,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		// stopped by an earlier dataset, and the guard must know the
 		// pool now worked on (slow commands).
 		if skip, _ := r.g.enter(ctx, d.Pool()); skip != "" {
+			r.total.end(d.Name, 0)
 			r.rep.add(dsRow{Name: d.Name, Status: "skipped: " + skip})
 			return false
 		}
@@ -570,29 +586,24 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	toSSD := r.target != nil && r.target.To == mover.ToSSD
 	opt := mover.Options{Batch: r.cfg.Batch, Flags: pd.fl, Deadline: r.deadline, Health: r.g.check(d.Pool()),
 		Night: night.Store{Dir: r.cfg.StateDir}, ToSSD: toSSD, Enough: r.enough}
-	total := mover.Bytes(p.Selection.Move)
-	if toSSD {
-		total = mover.Bytes(p.Selection.Correct)
-	}
+	total := planBytes(r.target, pd)
 	name := d.Name
-	r.status(statusLine(name, mover.Progress{Total: total}))
-	if out != nil {
-		moveStart := time.Now()
-		opt.Progress = func(pr mover.Progress) {
-			out.Progress(progressLine(name, pr, time.Since(moveStart)))
-			r.status(statusLine(name, pr))
+	moveStart := time.Now()
+	r.total.begin(name, total, moveStart)
+	show := func(pr mover.Progress) {
+		pos := r.total.pos(name, pr.Done, time.Now())
+		r.status(statusLine(name, pr, pos))
+		if out == nil {
+			return
 		}
-		switch {
-		case toSSD:
-			out.Progress(name + "  moving to the SSD " + mover.HumanBytes(total))
-		case total > 0:
-			out.Progress(progressLine(name, mover.Progress{Total: total}, 0))
-		default:
-			out.Progress(name + "  checking")
+		if pr.Total == 0 {
+			out.Progress(r.total.prefix(name) + name + "  checking")
+			return
 		}
-	} else {
-		opt.Progress = func(pr mover.Progress) { r.status(statusLine(name, pr)) }
+		out.Progress(progressLine(name, pr, time.Since(moveStart), pos, out.Width()))
 	}
+	opt.Progress = show
+	show(mover.Progress{Total: total})
 	res, err := r.env.Move(ctx, p, opt)
 	if stoppedBy(ctx, err) {
 		// A zfs command of the run (zpool sync, the night state …) cut
@@ -605,6 +616,11 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	}
 	r.rewriteFailed += res.FailedFiles()
 	r.lastMoved = res.Moved.Bytes
+	if toSSD {
+		r.total.end(name, res.Corrected.Bytes)
+	} else {
+		r.total.end(name, res.Moved.Bytes)
+	}
 	row := dsRow{Name: d.Name, Status: "done", Numbers: true,
 		Files: res.Moved.Files, Bytes: res.Moved.Bytes,
 		Correct: res.Corrected.Files, Skipped: res.Skipped,
@@ -661,13 +677,76 @@ func (r *runner) finish() int {
 	return runExit(r.log, r.failed, r.rewriteFailed)
 }
 
-// statusLine is the daemon's STATUS while a dataset is moved, e.g.
-// "moving tiertest/data 412.0 MiB / 1.5 GiB".
-func statusLine(name string, p mover.Progress) string {
-	if p.Total == 0 {
-		return "checking " + name
+// planBytes is what the plan of pd moves: to the SSD for move --target
+// ssd (target t), to the HDDs otherwise.
+func planBytes(t *mover.Target, pd *planned) uint64 {
+	if t != nil && t.To == mover.ToSSD {
+		return mover.Bytes(pd.p.Selection.Correct)
 	}
-	return fmt.Sprintf("moving %s %s / %s", name, mover.HumanBytes(p.Done), mover.HumanBytes(p.Total))
+	return mover.Bytes(pd.p.Selection.Move)
+}
+
+// statusLine is the daemon's STATUS while a dataset is moved, e.g.
+// "moving tiertest/data 412.0 MiB / 1.5 GiB", with the run's position
+// (pos, nil without) "[2/5] moving tank/data 1.2 / 5.0 GiB, total 3.4 / ~12.0 GiB".
+func statusLine(name string, p mover.Progress, pos *runPos) string {
+	head := ""
+	if pos != nil {
+		head = fmt.Sprintf("[%d/%d] ", pos.I, pos.N)
+	}
+	if p.Total == 0 {
+		return head + "checking " + name
+	}
+	s := head + "moving " + name + " " + pair(p.Done, p.Total, false)
+	if pos != nil {
+		s += ", total " + pair(pos.Done, pos.Total, pos.Approx)
+	}
+	return s
+}
+
+// prefetch scans and inventories every pool of ds (the enabled datasets
+// of the run) before the first move, so the run's total is known up
+// front: an estimate, as the selection runs again right before each
+// dataset moves (mover.Env.Prefetch, Estimate). A pool the health gate
+// would skip now, or whose rewrite flags cannot be read, is left to
+// runner.plan, which plans it as before; so is every pool after a stop
+// or the end of the window. The gate and the flags log nothing here
+// (runner.plan does, as before); the inventory's own warnings come now.
+func (r *runner) prefetch(ctx context.Context, ds []config.Dataset) {
+	var pools []string
+	count := map[string]int{}
+	for _, d := range ds {
+		if count[d.Pool()] == 0 {
+			pools = append(pools, d.Pool())
+		}
+		count[d.Pool()]++
+	}
+	defer r.g.setCurrent(r.g.current())
+	for _, pool := range pools {
+		if ctx.Err() != nil || !time.Now().Before(r.deadline) {
+			break
+		}
+		if !r.g.peek(ctx, pool) {
+			continue
+		}
+		fl, err := resolveFlags(ctx, r.c, r.cfg.RewriteFlags, r.caps, pool)
+		if err != nil {
+			continue
+		}
+		msg := fmt.Sprintf("planning pool %s (%s)", pool, ui.Plural(count[pool], "dataset"))
+		showProgress(r.out, msg)
+		r.status(msg)
+		r.env.Prefetch(ctx, pool, r.cfg.Names())
+		for _, d := range ds {
+			if d.Pool() != pool {
+				continue
+			}
+			if b, ok := r.env.Estimate(d.Name, fl.SkipCloned); ok {
+				r.total.set(d.Name, b, true)
+			}
+		}
+	}
+	showProgress(r.out, "")
 }
 
 // runExit returns the exit code of run-once: 1 if a dataset failed or a

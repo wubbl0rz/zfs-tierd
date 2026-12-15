@@ -15,6 +15,8 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/health"
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
 )
@@ -218,5 +220,94 @@ func TestGuardInterrupted(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "level=ERROR") {
 		t.Errorf("log:\n%s", logs.String())
+	}
+}
+
+// peek, used before a run inventories its pools up front, answers the
+// gate without deciding it: nothing logged, no baseline stored. enter
+// then gates the pool as before.
+func TestGuardPeek(t *testing.T) {
+	ctx := context.Background()
+	for file, want := range map[string]string{
+		"zpool-status-scrub-running.json": "scrub running",
+		"zpool-status-degraded.json":      "pool DEGRADED",
+		"zpool-status-scrub-paused.json":  "",
+	} {
+		f := zfstest.New(t)
+		f.On(statusCmd, testdata(t, file))
+		g, logs, state := guardFor(t, f, true)
+		if ok := g.peek(ctx, "tiertest-scrub"); ok != (want == "") {
+			t.Errorf("%s: peek %v", file, ok)
+		}
+		if _, err := os.Stat(state); err == nil || logs.Len() > 0 {
+			t.Errorf("%s: peek stored a baseline (%v) or logged:\n%s", file, err, logs)
+		}
+		if skip, bad := g.enter(ctx, "tiertest-scrub"); skip != want || bad {
+			t.Errorf("%s: enter after peek: skip %q bad %v", file, skip, bad)
+		}
+		if want != "" && !strings.Contains(logs.String(), `level=WARN msg="pool skipped tonight" pool=tiertest-scrub reason="`+want+`"`) {
+			t.Errorf("%s: log %s", file, logs.String())
+		}
+	}
+	// A health read that fails is still a failure of enter (the dataset
+	// fails, exit 1), not a skip decided by peek.
+	f := zfstest.New(t)
+	f.Fail(statusCmd, "boom")
+	g, logs, _ := guardFor(t, f, true)
+	if g.peek(ctx, "tiertest-scrub") || logs.Len() > 0 {
+		t.Errorf("failing read: peek passed or logged:\n%s", logs)
+	}
+	if skip, bad := g.enter(ctx, "tiertest-scrub"); skip != "pool health unknown" || !bad {
+		t.Errorf("failing read: enter %q %v", skip, bad)
+	}
+	// A slow command after a peek counts for the peeked pool.
+	g.setCurrent("other")
+	g.peek(ctx, "tiertest-scrub")
+	g.slow("zpool sync tiertest-scrub", time.Minute)
+	if g.slowCmd("tiertest-scrub") == "" || g.slowCmd("other") != "" {
+		t.Errorf("slow command not on the peeked pool")
+	}
+}
+
+// The up-front inventory leaves a pool the gate would skip, or whose
+// rewrite flags cannot be read, alone (no zdb, nothing logged, nothing
+// shown): runner.plan handles it as before.
+func TestPrefetchLeavesPoolAlone(t *testing.T) {
+	ctx := context.Background()
+	for file, featureFails := range map[string]bool{
+		"zpool-status-scrub-running.json": false,
+		"zpool-status-scrub-paused.json":  true,
+	} {
+		f := zfstest.New(t)
+		f.On(statusCmd, testdata(t, file))
+		feature := "zpool get -H -o value feature@physical_rewrite tiertest-scrub"
+		if featureFails {
+			f.Fail(feature, "boom")
+		}
+		g, logs, _ := guardFor(t, f, true)
+		var shown bytes.Buffer
+		cfg := &config.Config{Datasets: []config.Dataset{{Name: "tiertest-scrub/data"}, {Name: "tiertest-scrub/media"}}}
+		cfg.RewriteFlags.Physical = "auto"
+		r := &runner{log: g.log, out: ui.New(&shown, &shown, true, false, false), cfg: cfg, g: g, c: g.c,
+			env: mover.NewEnv(g.c, g.log), status: func(string) {}, deadline: time.Now().Add(time.Hour),
+			caps: rewrite.Capabilities{Physical: true}}
+		r.env.Datasets = cfg.Datasets
+		r.total = newRunTotal(cfg.Names())
+		g.setCurrent("before")
+		r.prefetch(ctx, cfg.Datasets)
+		for _, c := range f.Calls {
+			if c != statusCmd && c != feature {
+				t.Errorf("%s: unexpected call %s", file, c)
+			}
+		}
+		if logs.Len() > 0 || shown.Len() > 0 {
+			t.Errorf("%s: logged or shown:\n%s\n%q", file, logs, shown.String())
+		}
+		if g.current() != "before" {
+			t.Errorf("%s: current pool %q after prefetch", file, g.current())
+		}
+		if p := r.total.pos("tiertest-scrub/data", 0, time.Now()); p.Total != 0 || p.Approx {
+			t.Errorf("%s: total %+v", file, *p)
+		}
 	}
 }

@@ -135,6 +135,45 @@ func (g *guard) enter(ctx context.Context, pool string) (skip string, failed boo
 	return "", false
 }
 
+// peek reports whether pool would pass the gate now, without recording
+// a baseline or logging: the gate itself runs at enter. The pool becomes
+// the current one, so a slow command of the caller's work counts for it.
+func (g *guard) peek(ctx context.Context, pool string) bool {
+	g.mu.Lock()
+	g.cur = pool
+	ps := g.pools[pool]
+	if ps == nil {
+		ps = &poolState{}
+		g.pools[pool] = ps
+	}
+	g.mu.Unlock()
+	if g.slowCmd(pool) != "" || ps.skip != "" {
+		return false
+	}
+	if ps.start != nil {
+		return true
+	}
+	h, err := g.c.PoolHealth(ctx, pool)
+	if err != nil || ctx.Err() != nil {
+		return false
+	}
+	return health.Gate(h, g.state.Baseline(pool)).Reason == ""
+}
+
+// current returns the pool worked on; setCurrent sets it (prefetch
+// restores it after its peeks).
+func (g *guard) current() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.cur
+}
+
+func (g *guard) setCurrent(pool string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cur = pool
+}
+
 // stopped records that work on pool stopped during the run.
 func (g *guard) stopped(pool, reason string) {
 	g.mu.Lock()

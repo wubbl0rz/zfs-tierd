@@ -7,11 +7,14 @@ package ui
 import (
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 )
 
 // Out is the human output stream (stdout). It owns the terminal so that
@@ -24,12 +27,42 @@ type Out struct {
 	tty      bool
 	verbose  bool
 	progress string
+	width    func() int
 }
 
 // New returns an Out writing tables to w and log lines to errw. tty
 // enables the progress line, color the ANSI colors.
 func New(w, errw io.Writer, tty, color, verbose bool) *Out {
 	return &Out{w: w, errw: errw, tty: tty, color: color, verbose: verbose}
+}
+
+// SetWidth sets how the terminal width is read (TermWidth); without it
+// the progress line is not cut.
+func (o *Out) SetWidth(f func() int) { o.width = f }
+
+// Width returns the terminal width, 0 if unknown.
+func (o *Out) Width() int {
+	if o.width == nil {
+		return 0
+	}
+	return o.width()
+}
+
+// TermWidth returns the width of the terminal f, 0 if it is none.
+func TermWidth(f *os.File) int {
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return 0
+	}
+	return int(ws.Col)
+}
+
+// Cut shortens s to at most width runes (width <= 0: unchanged).
+func Cut(s string, width int) string {
+	if width <= 0 || utf8.RuneCountInString(s) <= width {
+		return s
+	}
+	return string([]rune(s)[:width])
 }
 
 // Verbose reports whether --verbose was given.
@@ -63,10 +96,14 @@ func (o *Out) Printf(format string, args ...any) {
 func (o *Out) Println(s string) { o.Printf("%s\n", s) }
 
 // Progress shows s as the live progress line (terminal only); "" clears
-// it. It is never part of the final output.
+// it. It is never part of the final output. A line wider than the
+// terminal is cut: a wrapped one could not be cleared.
 func (o *Out) Progress(s string) {
 	if !o.tty {
 		return
+	}
+	if w := o.Width(); w > 1 {
+		s = Cut(s, w-1)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()

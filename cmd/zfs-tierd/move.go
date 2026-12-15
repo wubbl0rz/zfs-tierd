@@ -171,8 +171,18 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			r.rep.add(row)
 		}
 	}
+	// The plans are made: the total is exact.
+	names := make([]string, len(plans))
+	for i, pd := range plans {
+		names[i] = pd.d.Name
+	}
+	r.total = newRunTotal(names)
+	for _, pd := range plans {
+		r.total.set(pd.d.Name, planBytes(target, pd), false)
+	}
 	for _, pd := range plans {
 		if ctx.Err() != nil {
+			r.total.end(pd.d.Name, 0)
 			r.rep.add(dsRow{Name: pd.d.Name, Status: "stopped"})
 			continue
 		}

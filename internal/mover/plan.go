@@ -104,6 +104,9 @@ type Env struct {
 	pending   map[string]pendingPlan
 	planned   map[string]bool
 	committed map[string]*spaceUse
+	// estimated is what the estimates of each pool's plans took
+	// (Estimate), apart from committed.
+	estimated map[string]*spaceUse
 }
 
 // pendingPlan is a plan made with another dataset of the same pool,
@@ -688,6 +691,7 @@ func OverlapError(name string, inner, outer []string) error {
 // other datasets of the pool in Env.Datasets are scanned and
 // inventoried in the same go, their plans wait until MakePlan is called
 // for them (the selection then, so open files and min_age are current).
+// Prefetch does the same for a pool ahead of the first MakePlan.
 func (e *Env) MakePlan(ctx context.Context, d config.Dataset, configured []string) (*Plan, error) {
 	if pp, ok := e.pending[d.Name]; ok {
 		delete(e.pending, d.Name)
@@ -697,9 +701,7 @@ func (e *Env) MakePlan(ctx context.Context, d config.Dataset, configured []strin
 		return pp.p, e.planSelect(pp.p)
 	}
 	if e.planned == nil || e.planned[d.Name] {
-		// The first call, or a new round over the datasets (the next
-		// run with the same Env): plans made ahead are stale.
-		e.planned, e.pending, e.committed = map[string]bool{}, map[string]pendingPlan{}, map[string]*spaceUse{}
+		e.newRound()
 	}
 	group := []config.Dataset{d}
 	for _, o := range e.Datasets {
@@ -707,34 +709,87 @@ func (e *Env) MakePlan(ctx context.Context, d config.Dataset, configured []strin
 			group = append(group, o)
 		}
 	}
+	e.planGroup(ctx, group, configured)
+	pp := e.pending[d.Name]
+	delete(e.pending, d.Name)
+	if pp.err != nil {
+		return nil, pp.err
+	}
+	return pp.p, e.planSelect(pp.p)
+}
+
+// newRound starts a new round over the datasets (the first call, or the
+// next run with the same Env): plans made ahead are stale.
+func (e *Env) newRound() {
+	e.planned, e.pending, e.committed = map[string]bool{}, map[string]pendingPlan{}, map[string]*spaceUse{}
+	e.estimated = map[string]*spaceUse{}
+}
+
+// Prefetch scans and inventories the enabled datasets of pool in
+// Env.Datasets ahead of their MakePlan calls, with one zdb run; MakePlan
+// then only selects (open files and min_age stay current). A run calls
+// it for every pool before the first move, so the total to move can be
+// estimated (Estimate). It changes nothing; errors wait for MakePlan.
+func (e *Env) Prefetch(ctx context.Context, pool string, configured []string) {
+	var group []config.Dataset
+	again := e.planned == nil
+	for _, o := range e.Datasets {
+		if o.Pool() == pool && o.IsEnabled() {
+			group = append(group, o)
+			again = again || e.planned[o.Name]
+		}
+	}
+	if len(group) == 0 {
+		return
+	}
+	if again {
+		e.newRound()
+	}
+	e.planGroup(ctx, group, configured)
+}
+
+// planGroup scans the datasets of group, all of one pool, and runs
+// their inventory with one zdb run; their plans (or why they failed)
+// wait in e.pending for the selection.
+func (e *Env) planGroup(ctx context.Context, group []config.Dataset, configured []string) {
 	var plans []*Plan
-	var first error
-	for i, g := range group {
+	for _, g := range group {
 		e.planned[g.Name] = true
 		p, err := e.planMembers(ctx, g, configured, time.Time{}, nil)
-		switch {
-		case err != nil && i == 0:
-			first = err
-		case err != nil:
+		if err != nil {
 			e.pending[g.Name] = pendingPlan{err: err}
-		default:
-			plans = append(plans, p)
+			continue
 		}
+		plans = append(plans, p)
 	}
 	errs := e.planInventory(ctx, plans)
 	for i, p := range plans {
-		if p.Dataset.Name == d.Name {
-			if errs[i] != nil {
-				return nil, errs[i]
-			}
-			continue
-		}
 		e.pending[p.Dataset.Name] = pendingPlan{p: p, err: errs[i]}
 	}
-	if first != nil {
-		return nil, first
+}
+
+// Estimate returns the bytes the plan of dataset name, made ahead
+// (Prefetch) and not selected yet, would move if it were selected now
+// with -C as skipCloned says; ok is false without such a plan. Files open
+// for writing are not looked for (they count as moving), the space guard
+// counts the estimates of the pool's datasets before; nothing of the
+// selection is kept, MakePlan selects again.
+func (e *Env) Estimate(name string, skipCloned bool) (bytes uint64, ok bool) {
+	pp, ok := e.pending[name]
+	if !ok || pp.err != nil {
+		return 0, false
 	}
-	return plans[0], e.planSelect(plans[0])
+	q := *pp.p
+	use := e.estimated[q.Pool]
+	if use == nil {
+		use = &spaceUse{}
+		e.estimated[q.Pool] = use
+	}
+	e.choose(&q, nil, use, skipCloned, false, false)
+	if e.Target != nil && e.Target.To == ToSSD {
+		return Bytes(q.Selection.Correct), true
+	}
+	return Bytes(q.Selection.Move), true
 }
 
 // planMembers reads the tree of d, its usable members with their
@@ -1034,7 +1089,6 @@ func (e *Env) noteZdbExtra(ctx context.Context, pool string, cloned uint64) {
 
 // planSelect finds the open files of p's members and selects the files.
 func (e *Env) planSelect(p *Plan) error {
-	d := p.Dataset
 	t0 := e.Now()
 	// Only files with blocks off the HDDs can be skipped as open
 	// (Selection.add): no set of every file.
@@ -1056,6 +1110,26 @@ func (e *Env) planSelect(p *Plan) error {
 	p.ScanTime += e.Now().Sub(t0)
 	p.ProbeTime, p.Probed = e.Now().Sub(t0), len(want)
 
+	if e.committed == nil {
+		e.committed = map[string]*spaceUse{}
+	}
+	use := e.committed[p.Pool]
+	if use == nil {
+		use = &spaceUse{}
+		e.committed[p.Pool] = use
+	}
+	e.choose(p, open, use, e.SkipCloned, e.RecordFiles, true)
+	p.keep = e.keep
+	return nil
+}
+
+// choose fills p.Selection from the inventory of p's members, with the
+// files open for writing in open, then applies the space guard (use:
+// what the pool's plans before took) and the cuts of the run. free drops
+// each member's inventory once selected; without it the inventory is
+// only read (Estimate runs it on a copy of a plan).
+func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, skipCloned, record, free bool) {
+	d := p.Dataset
 	p.Selection = Selection{Skipped: map[Reason]*Tally{}}
 	for i, m := range p.Members {
 		mOpen := map[uint64]bool{}
@@ -1076,9 +1150,9 @@ func (e *Env) planSelect(p *Plan) error {
 			Fold:           m.Fold,
 			Now:            e.Now(),
 			InventoryStart: p.InventoryStart,
-			Record:         e.RecordFiles,
+			Record:         record,
 			Shared:         m.Shared,
-			SkipCloned:     e.SkipCloned,
+			SkipCloned:     skipCloned,
 			Target:         m.target,
 			ToSSD:          m.toSSD,
 			Kept:           m.kept,
@@ -1093,26 +1167,18 @@ func (e *Env) planSelect(p *Plan) error {
 			in.OverQuota = m.overQuota
 		}
 		p.Selection.add(in)
-		m.inv, m.hddOnly, m.embedded = nil, nil, nil
+		if free {
+			m.inv, m.hddOnly, m.embedded = nil, nil, nil
+		}
 	}
 	p.Selection.sort()
-	if e.committed == nil {
-		e.committed = map[string]*spaceUse{}
-	}
-	use := e.committed[p.Pool]
-	if use == nil {
-		use = &spaceUse{}
-		e.committed[p.Pool] = use
-	}
-	p.guardSpace(use, e.RecordFiles)
+	p.guardSpace(use, record)
 	if e.Target != nil && e.Target.To == ToSSD {
-		p.guardSSD(use, e.RecordFiles)
+		p.guardSSD(use, record)
 	}
 	if e.Emergency != nil {
-		p.emergencyCut(e.Emergency, e.RecordFiles)
+		p.emergencyCut(e.Emergency, record)
 	}
-	p.keep = e.keep
-	return nil
 }
 
 // ZvolMsg is the warning about zvols of a tree with special_small_blocks

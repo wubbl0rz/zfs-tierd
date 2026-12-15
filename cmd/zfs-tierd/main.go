@@ -90,6 +90,7 @@ func run(args []string) int {
 	} else if human {
 		color := logx.IsTerminal(os.Stdout) && os.Getenv("NO_COLOR") == ""
 		out = ui.New(os.Stdout, os.Stderr, logx.IsTerminal(os.Stdout), color, o.verbose)
+		out.SetWidth(func() int { return ui.TermWidth(os.Stdout) })
 		lvl := slog.LevelWarn
 		if o.debug {
 			lvl = slog.LevelDebug

@@ -414,9 +414,16 @@ func TestMoveToSSDNoWindow(t *testing.T) {
 	opt := scriptOpt(64 << 20)
 	opt.ToSSD = true
 	opt.Night.Dir = stateDir
+	var progress []Progress
+	opt.Progress = func(pr Progress) { progress = append(progress, pr) }
 	res, err := env.Move(context.Background(), p, opt)
 	if err != nil {
 		t.Fatal(err, logs)
+	}
+	// Progress like the batches of a move to the HDDs: by the bytes
+	// brought to the SSD.
+	if w := []Progress{{Done: 300 * M, Total: Bytes(p.Selection.Correct)}}; !slices.Equal(progress, w) {
+		t.Errorf("progress %+v, want %+v", progress, w)
 	}
 	dir := p.Mountpoint
 	want := []string{

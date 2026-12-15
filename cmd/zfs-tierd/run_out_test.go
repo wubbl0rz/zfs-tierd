@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mover"
@@ -139,13 +140,125 @@ func TestCompactDuration(t *testing.T) {
 }
 
 func TestProgressLine(t *testing.T) {
+	gib := uint64(1 << 30)
 	p := mover.Progress{Done: 412 * mib, Total: 1536 * mib, Windows: 12}
-	want := "tiertest/data  412.0 MiB / 1.5 GiB  26%  window 12  eta 0:27"
-	if got := progressLine("tiertest/data", p, 10*time.Second); got != want {
-		t.Errorf("got %q", got)
+	for _, tc := range []struct {
+		name  string
+		p     mover.Progress
+		el    time.Duration
+		pos   *runPos
+		width int
+		want  string
+	}{
+		{"one dataset", p, 10 * time.Second, nil, 0,
+			"tiertest/data  412.0 MiB / 1.5 GiB  26%  window 12  eta 0:27"},
+		{"start", mover.Progress{Total: mib}, 0, nil, 0, "d  0 B / 1.0 MiB  0%"},
+		{"same unit", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib}, 0, nil, 0, "d  1.2 / 5.0 GiB  23%"},
+		{"estimate", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
+			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 0,
+			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:13"},
+		{"exact", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
+			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Elapsed: 100 * time.Second}, 0,
+			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / 12.0 GiB  28%  window 3  eta 4:13"},
+		// A move to the SSD: no windows, otherwise the same line.
+		{"to the SSD", mover.Progress{Done: 512 * mib, Total: gib}, 0,
+			&runPos{I: 1, N: 2, Done: 512 * mib, Total: 3 * gib, Elapsed: 10 * time.Second}, 0,
+			"[1/2] tank/data  512.0 MiB / 1.0 GiB · total 512.0 MiB / 3.0 GiB  16%  eta 0:50"},
+		{"fits", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
+			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 81,
+			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:13"},
+		{"window dropped", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
+			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 72,
+			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  eta ~4:13"},
+	} {
+		name := "tank/data"
+		if tc.pos == nil {
+			name = "d"
+			if tc.name == "one dataset" {
+				name = "tiertest/data"
+			}
+		}
+		if got := progressLine(name, tc.p, tc.el, tc.pos, tc.width); got != tc.want {
+			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
+		}
 	}
-	if got := progressLine("d", mover.Progress{Total: mib}, 0); got != "d  0 B / 1.0 MiB  0%" {
-		t.Errorf("start: %q", got)
+}
+
+// A long dataset name is shortened from the left, so the line fits the
+// terminal (a wrapped progress line cannot be cleared).
+func TestProgressLineNarrow(t *testing.T) {
+	gib := uint64(1 << 30)
+	pr := mover.Progress{Done: gib, Total: 2 * gib, Windows: 7}
+	pos := &runPos{I: 3, N: 12, Done: 5 * gib, Total: 40 * gib, Approx: true, Elapsed: time.Minute}
+	name := "tank/vault/backups/hosts/workstation-01/home"
+	got := progressLine(name, pr, 0, pos, 80)
+	want := "[3/12] …kstation-01/home  1.0 / 2.0 GiB · total 5.0 / ~40.0 GiB  12%  eta ~7:00"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	// Narrower: the dataset's own bytes go, the run's total stays.
+	if got, want := progressLine(name, pr, 0, pos, 60), "[3/12] …ion-01/home · total 5.0 / ~40.0 GiB  12%  eta ~7:00"; got != want {
+		t.Errorf("width 60:\n got %q\nwant %q", got, want)
+	}
+	for _, w := range []int{80, 60, 40, 20} {
+		if n := utf8.RuneCountInString(progressLine(name, pr, 0, pos, w)); n > w-1 {
+			t.Errorf("width %d: %d runes", w, n)
+		}
+	}
+	if got := progressLine(name, pr, 0, pos, 0); !strings.Contains(got, name) || !strings.Contains(got, "window 7") {
+		t.Errorf("unknown width: %q", got)
+	}
+}
+
+func TestStatusLine(t *testing.T) {
+	gib := uint64(1 << 30)
+	pr := mover.Progress{Done: gib * 12 / 10, Total: 5 * gib}
+	pos := &runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true}
+	for _, tc := range []struct {
+		p    mover.Progress
+		pos  *runPos
+		want string
+	}{
+		{pr, nil, "moving tank/data 1.2 / 5.0 GiB"},
+		{pr, pos, "[2/5] moving tank/data 1.2 / 5.0 GiB, total 3.4 / ~12.0 GiB"},
+		{mover.Progress{}, pos, "[2/5] checking tank/data"},
+	} {
+		if got := statusLine("tank/data", tc.p, tc.pos); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// The run's total: estimates until a dataset moves, its plan while it
+// moves, what it moved once done; ~ only while estimates are left.
+func TestRunTotal(t *testing.T) {
+	if newRunTotal([]string{"a"}) != nil {
+		t.Fatal("a total for one dataset")
+	}
+	t0 := time.Unix(1000, 0)
+	tt := newRunTotal([]string{"a", "b", "c"})
+	tt.set("a", 100, true)
+	tt.set("b", 50, true)
+	tt.set("c", 30, true)
+	tt.begin("a", 120, t0)
+	if p := tt.pos("a", 60, t0.Add(time.Minute)); *p != (runPos{I: 1, N: 3, Done: 60, Total: 200, Approx: true, Elapsed: time.Minute}) {
+		t.Errorf("a moving: %+v", *p)
+	}
+	tt.end("a", 110)
+	tt.end("b", 0) // not moved (skipped, stopped)
+	tt.begin("c", 30, t0.Add(2*time.Minute))
+	if p := tt.pos("c", 10, t0.Add(3*time.Minute)); *p != (runPos{I: 3, N: 3, Done: 120, Total: 140, Elapsed: 3 * time.Minute}) {
+		t.Errorf("c moving: %+v", *p)
+	}
+	if tt.prefix("c") != "[3/3] " || tt.prefix("x") != "" {
+		t.Errorf("prefix %q %q", tt.prefix("c"), tt.prefix("x"))
+	}
+	var none *runTotal
+	none.set("a", 1, true)
+	none.begin("a", 1, t0)
+	none.end("a", 1)
+	if none.pos("a", 1, t0) != nil || none.prefix("a") != "" {
+		t.Error("nil total shows something")
 	}
 }
 

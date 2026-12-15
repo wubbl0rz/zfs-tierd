@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mover"
@@ -213,21 +215,181 @@ func compactDuration(d time.Duration) string {
 	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
+// runTotal is the progress of a whole run over its datasets, in order:
+// per dataset an estimate (approx), its plan's total while it moves, and
+// what it moved once done. nil (a run of one dataset, the emergency run)
+// shows only the dataset's own progress.
+type runTotal struct {
+	names  []string
+	bytes  []uint64
+	approx []bool
+	moved  uint64    // by the datasets done
+	start  time.Time // the first dataset began moving
+}
+
+// newRunTotal returns the total of a run over names; nil for fewer than
+// two datasets.
+func newRunTotal(names []string) *runTotal {
+	if len(names) < 2 {
+		return nil
+	}
+	return &runTotal{names: names, bytes: make([]uint64, len(names)), approx: make([]bool, len(names))}
+}
+
+func (t *runTotal) index(name string) int {
+	if t == nil {
+		return -1
+	}
+	for i, n := range t.names {
+		if n == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// set sets the bytes of dataset name; approx marks an estimate.
+func (t *runTotal) set(name string, b uint64, approx bool) {
+	if i := t.index(name); i >= 0 {
+		t.bytes[i], t.approx[i] = b, approx
+	}
+}
+
+// begin marks dataset name as moving total bytes from now.
+func (t *runTotal) begin(name string, total uint64, now time.Time) {
+	if i := t.index(name); i >= 0 {
+		t.set(name, total, false)
+		if t.start.IsZero() {
+			t.start = now
+		}
+	}
+}
+
+// end records what dataset name moved (0: not moved at all).
+func (t *runTotal) end(name string, moved uint64) {
+	if i := t.index(name); i >= 0 {
+		t.bytes[i], t.approx[i] = moved, false
+		t.moved += moved
+	}
+}
+
+// runPos is where a run stands while dataset I of N moves.
+type runPos struct {
+	I, N        int
+	Done, Total uint64
+	Approx      bool // Total holds estimates
+	Elapsed     time.Duration
+}
+
+// pos returns the position while dataset name has moved done bytes; nil
+// without a total.
+func (t *runTotal) pos(name string, done uint64, now time.Time) *runPos {
+	i := t.index(name)
+	if i < 0 {
+		return nil
+	}
+	p := &runPos{I: i + 1, N: len(t.names), Done: t.moved + done}
+	for j, b := range t.bytes {
+		p.Total += b
+		p.Approx = p.Approx || t.approx[j]
+	}
+	if !t.start.IsZero() {
+		p.Elapsed = now.Sub(t.start)
+	}
+	return p
+}
+
+// prefix is "[2/5] " for dataset name, "" without a total.
+func (t *runTotal) prefix(name string) string {
+	if i := t.index(name); i >= 0 {
+		return fmt.Sprintf("[%d/%d] ", i+1, len(t.names))
+	}
+	return ""
+}
+
+// pair formats "1.2 / 5.0 GiB" (one unit if both share it); approx
+// marks the total as an estimate ("~5.0 GiB").
+func pair(done, total uint64, approx bool) string {
+	d, t := mover.HumanBytes(done), mover.HumanBytes(total)
+	if du, tu := d[strings.LastIndexByte(d, ' '):], t[strings.LastIndexByte(t, ' '):]; du == tu {
+		d = strings.TrimSuffix(d, du)
+	}
+	if approx {
+		t = "~" + t
+	}
+	return d + " / " + t
+}
+
+// eta is the time left at the rate so far, "" if unknown.
+func eta(done, total uint64, elapsed time.Duration, approx bool) string {
+	if done == 0 || done >= total || elapsed <= 0 {
+		return ""
+	}
+	s := clock(time.Duration(float64(elapsed) * float64(total-done) / float64(done)))
+	if approx {
+		s = "~" + s
+	}
+	return "  eta " + s
+}
+
+// minName is the fewest runes progressLine shortens a dataset name to.
+const minName = 12
+
 // progressLine is the live line while a dataset is moved, e.g.
-// "tiertest/data  412.0 MiB / 1.5 GiB  27%  window 12  eta 0:29".
-func progressLine(name string, p mover.Progress, elapsed time.Duration) string {
-	s := fmt.Sprintf("%s  %s / %s", name, mover.HumanBytes(p.Done), mover.HumanBytes(p.Total))
-	if p.Total > 0 {
-		s += fmt.Sprintf("  %d%%", min(p.Done*100/p.Total, 100))
-	}
+// "tiertest/data  412.0 MiB / 1.5 GiB  27%  window 12  eta 0:29", or
+// with the run's position (pos, nil without)
+// "[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:10"
+// (the percentage and eta of the run; ~ marks an estimate). elapsed is
+// the dataset's time so far. A line wider than width (0: unknown) drops
+// the window count, then shortens the dataset name from the left, then
+// drops the dataset's own bytes.
+func progressLine(name string, p mover.Progress, elapsed time.Duration, pos *runPos, width int) string {
+	head, ds, tot, pct, win, rest := "", "  "+pair(p.Done, p.Total, false), "", "", "", ""
 	if p.Windows > 0 {
-		s += fmt.Sprintf("  window %d", p.Windows)
+		win = fmt.Sprintf("  window %d", p.Windows)
 	}
-	if p.Done > 0 && p.Done < p.Total && elapsed > 0 {
-		rest := time.Duration(float64(elapsed) * float64(p.Total-p.Done) / float64(p.Done))
-		s += "  eta " + clock(rest)
+	if pos == nil {
+		if p.Total > 0 {
+			pct = fmt.Sprintf("  %d%%", min(p.Done*100/p.Total, 100))
+		}
+		rest = eta(p.Done, p.Total, elapsed, false)
+	} else {
+		head = fmt.Sprintf("[%d/%d] ", pos.I, pos.N)
+		tot = " · total " + pair(pos.Done, pos.Total, pos.Approx)
+		if pos.Total > 0 {
+			pct = fmt.Sprintf("  %d%%", min(pos.Done*100/pos.Total, 100))
+		}
+		rest = eta(pos.Done, pos.Total, pos.Elapsed, pos.Approx)
 	}
-	return s
+	full := name
+	line := func() string { return head + name + ds + tot + pct + win + rest }
+	limit := width - 1 // a line as wide as the terminal may wrap
+	over := func() int { return utf8.RuneCountInString(line()) - limit }
+	// Shorten the name from the left, down to minName runes.
+	shorten := func() {
+		name = full
+		r := []rune(name)
+		if keep := max(len(r)-over()-1, minName-1); keep < len(r)-1 {
+			name = "…" + string(r[len(r)-keep:])
+		}
+	}
+	if width <= 0 || over() <= 0 {
+		return line()
+	}
+	// Narrower and narrower: without the window count, with a shorter
+	// name, without the dataset's own bytes (the run's total stays).
+	for _, step := range []func(){func() { win = "" }, shorten, func() {
+		if pos != nil {
+			ds = ""
+			shorten()
+		}
+	}} {
+		step()
+		if over() <= 0 {
+			break
+		}
+	}
+	return ui.Cut(line(), limit)
 }
 
 // clock formats d as "0:29" or "1:02:03".

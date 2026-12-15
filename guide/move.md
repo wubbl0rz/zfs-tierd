@@ -45,6 +45,8 @@ pauses of `batch.max_open_ratio`). Then it asks `Start? [y/N]`.
 
 The question holds no lock, so a forgotten prompt does not block the
 night. After `y` move takes the lock and plans again.
+While it moves, a progress line on a terminal shows the dataset
+(`[2/5]`), its bytes and those of the whole move, both directions alike.
 
 ## To the HDDs
 

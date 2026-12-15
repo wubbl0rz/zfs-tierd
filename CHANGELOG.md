@@ -10,6 +10,12 @@
   until full and the emergency runs of 7 days per pool. Off by default;
   no port. The directory must be root's like the state directory; a
   failed write is a warning, `check` reports it.
+- `run-once` and the daemon read the files and blocks of every pool
+  before the first move; each dataset is still planned right before it
+  moves. The progress line of `run-once` and `move` shows the dataset's
+  place (`[2/5]`), its bytes and the run's total with percent and time
+  left (`~`: an estimate); `move --target ssd` now shows its progress
+  too. `systemctl status` shows the same place and total.
 - `run-once --emergency` no longer crashes when an unfinished night has
   to be corrected first.
 - `zfs-tierd run-once --dry-run` replaces `dry-run` (now an unknown

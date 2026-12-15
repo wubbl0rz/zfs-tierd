@@ -55,3 +55,25 @@ func TestSafe(t *testing.T) {
 		}
 	}
 }
+
+// Without a terminal there is no progress line at all; on one it is cut
+// to the terminal's width (a wrapped line cannot be cleared).
+func TestProgressWidth(t *testing.T) {
+	var out bytes.Buffer
+	o := New(&out, &out, false, false, false)
+	o.SetWidth(func() int { return 10 })
+	o.Progress("[1/2] tank/data  1.0 / 2.0 GiB")
+	o.Progress("")
+	if out.Len() != 0 {
+		t.Fatalf("no terminal: %q", out.String())
+	}
+	o = New(&out, &out, true, false, false)
+	o.SetWidth(func() int { return 10 })
+	o.Progress("[1/2] tank/data · total")
+	if want := "[1/2] tan"; out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+	if got := Cut("a·b·c", 3); got != "a·b" {
+		t.Errorf("Cut by runes: %q", got)
+	}
+}

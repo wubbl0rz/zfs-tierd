@@ -30,6 +30,10 @@ const ToSSDFullMsg = "SSD above its data limit: nothing moved to the SSD"
 // the correction run.
 const correctRate = 16 << 20
 
+// progressEvery is the least time between two progress reports of a
+// move to the SSD (one per file otherwise).
+const progressEvery = 200 * time.Millisecond
+
 // chunkRanges splits ranges into pieces of at most chunk bytes, aligned
 // to chunk boundaries (like splitUnits).
 func chunkRanges(rs []zfs.Range, chunk uint64) []zfs.Range {
@@ -445,6 +449,16 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		return zdbOK && ctx.Err() == nil, nil
 	}
 	sort.SliceStable(todo, func(i, j int) bool { return todo[i].Why == "" && todo[j].Why != "" })
+	// A move to the SSD reports its progress like the batches of a move
+	// to the HDDs, at most every progressEvery.
+	var shown time.Time
+	progress := func() {
+		if !opt.ToSSD || opt.Progress == nil || e.Now().Sub(shown) < progressEvery {
+			return
+		}
+		shown = e.Now()
+		opt.Progress(Progress{Done: res.Corrected.Bytes, Total: Bytes(p.Selection.Correct)})
+	}
 	want := map[key]bool{}
 	for _, c := range todo {
 		want[c.key()] = true
@@ -564,6 +578,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		}
 		res.Corrected.add(c.Bytes)
 		res.corrected[c.key()] = true
+		progress()
 		e.recordCorrect(res, c, ActCorrected, "")
 		e.Log.Debug("brought back to SSD", "path", p.Abs(c), "bytes", HumanBytes(c.Bytes), "ranges", len(c.Ranges))
 	}
