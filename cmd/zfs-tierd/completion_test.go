@@ -73,7 +73,7 @@ var completionCases = []struct {
 	line string
 	want string
 }{
-	{"zfs-tierd ", "config check daemon run-once move recover completion help"},
+	{"zfs-tierd ", "config check status daemon run-once move recover completion help"},
 	{"zfs-tierd c", "config check completion"},
 	{"zfs-tierd config ", "add remove edit set"},
 	{"zfs-tierd config set ", "tank/a tank/b " + setKeyWords()},

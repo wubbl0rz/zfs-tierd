@@ -1,0 +1,482 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/emergency"
+	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/night"
+	"zfs-tierd/internal/runlog"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+)
+
+// statusInfo is what status shows. It is read without zdb and without
+// walking a directory: zpool status -j, zfs get and the state files.
+type statusInfo struct {
+	now   time.Time
+	pools []poolStatus
+	// emergencyDays is the span of the emergency run counts.
+	emergencyDays int
+	// last is the last run in the history (nil: none).
+	last *runlog.Run
+	// days > 0: runs are those of the last days days.
+	days int
+	runs []runlog.Run
+	// The daemon and the schedule.
+	daemon                  daemonState
+	runPID                  int
+	runActive               bool
+	schedule                string
+	inWindow                bool
+	windowEnd, nextWindow   time.Time
+	datasets, disabled      int
+	windows, markers, night []string
+	badNights               []string
+	// errs are the state files that could not be read (exit 1).
+	errs []error
+}
+
+// poolStatus is the SSD of one pool.
+type poolStatus struct {
+	pool      string
+	sp        mover.Special
+	err       error
+	trend     emergency.Trend
+	hasTrend  bool
+	emergency []emergency.Run // within emergencyDays, oldest first
+}
+
+// daemonState is what systemd and the daemon lock tell.
+type daemonState struct {
+	// unit: systemd knows zfs-tierd.service; active is its ActiveState,
+	// text its StatusText.
+	unit         bool
+	active, text string
+	// pid of the process holding the daemon lock (running).
+	pid     int
+	running bool
+}
+
+// statusSources are the readers of status; tests replace them.
+type statusSources struct {
+	special  func(ctx context.Context, pool string) (mover.Special, error)
+	windows  func(ctx context.Context) ([]zfs.OpenWindow, error)
+	markers  func(ctx context.Context, pool string) ([]zfs.Marked, error)
+	systemd  func(ctx context.Context) (map[string]string, error)
+	holder   func(path string) (int, bool)
+	lockPath string
+}
+
+// systemdTimeout bounds systemctl show.
+const systemdTimeout = 5 * time.Second
+
+// systemctlShow reads the state of zfs-tierd.service; an error without
+// systemd.
+func systemctlShow(ctx context.Context) (map[string]string, error) {
+	path, err := exec.LookPath("systemctl")
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, systemdTimeout)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, path, "show", "zfs-tierd.service",
+		"--property=LoadState,ActiveState,StatusText").Output()
+	if err != nil {
+		return nil, err
+	}
+	return parseShow(b), nil
+}
+
+// parseShow parses the KEY=VALUE lines of systemctl show.
+func parseShow(b []byte) map[string]string {
+	m := map[string]string{}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		if k, v, ok := strings.Cut(sc.Text(), "="); ok {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+// cmdStatus shows the SSD fill and its forecast per pool, the last run,
+// the daemon and the schedule; with days > 0 also the runs of the last
+// days days. Exit 1 if a state file cannot be read.
+func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string, days int) int {
+	src := statusSources{
+		special:  func(ctx context.Context, pool string) (mover.Special, error) { return readSpecial(ctx, c, pool) },
+		windows:  c.OpenWindows,
+		markers:  c.Markers,
+		systemd:  systemctlShow,
+		holder:   func(p string) (int, bool) { return runActive(log, p) },
+		lockPath: lockPath,
+	}
+	return statusWith(ctx, log, out, cfg, src, days, time.Now())
+}
+
+// statusWith is status with the readers src at now.
+func statusWith(ctx context.Context, log *slog.Logger, out *ui.Out, cfg *config.Config, src statusSources, days int, now time.Time) int {
+	si := gatherStatus(ctx, log, cfg, src, days, now)
+	if out != nil {
+		printStatus(out, si)
+	} else {
+		logStatus(log, si)
+	}
+	for _, err := range si.errs {
+		log.Error("cannot read the state", "err", err)
+	}
+	if len(si.errs) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// statusPools returns the pools of the datasets of cfg, in config order.
+func statusPools(cfg *config.Config) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, d := range cfg.Datasets {
+		if !seen[d.Pool()] {
+			seen[d.Pool()] = true
+			out = append(out, d.Pool())
+		}
+	}
+	return out
+}
+
+// gatherStatus reads everything status shows.
+func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src statusSources, days int, now time.Time) *statusInfo {
+	si := &statusInfo{now: now, days: days, emergencyDays: int(emergency.FrequentWindow.Hours() / 24)}
+	if days > 0 {
+		si.emergencyDays = days
+	}
+	st, err := emergency.Load(emergency.Path(cfg.StateDir))
+	if err != nil {
+		si.errs = append(si.errs, err)
+	}
+	for _, pool := range statusPools(cfg) {
+		ps := poolStatus{pool: pool}
+		ps.sp, ps.err = src.special(ctx, pool)
+		ps.trend, ps.hasTrend = st.Trend(pool)
+		ps.emergency = st.Recent(pool, now, time.Duration(si.emergencyDays)*24*time.Hour)
+		si.pools = append(si.pools, ps)
+	}
+
+	runs, err := runlog.Load(cfg.StateDir)
+	if err != nil {
+		si.errs = append(si.errs, err)
+	}
+	if len(runs) > 0 {
+		si.last = &runs[len(runs)-1]
+	}
+	if days > 0 {
+		si.runs = runlog.Since(runs, now.Add(-time.Duration(days)*24*time.Hour))
+	}
+
+	if m, err := src.systemd(ctx); err == nil && m["LoadState"] == "loaded" {
+		si.daemon.unit, si.daemon.active, si.daemon.text = true, m["ActiveState"], m["StatusText"]
+	} else if err != nil {
+		log.Debug("cannot ask systemd about zfs-tierd.service", "err", err)
+	}
+	si.daemon.pid, si.daemon.running = src.holder(filepath.Join(filepath.Dir(src.lockPath), daemonLockName))
+	si.runPID, si.runActive = src.holder(src.lockPath)
+
+	si.schedule = cfg.Schedule.String()
+	if _, end, inside := cfg.Schedule.Window(now); inside {
+		si.inWindow, si.windowEnd = true, end
+	}
+	si.nextWindow = cfg.Schedule.NextStart(now)
+	for _, d := range cfg.Datasets {
+		si.datasets++
+		if !d.IsEnabled() {
+			si.disabled++
+		}
+	}
+
+	ws, err := src.windows(ctx)
+	if err != nil {
+		log.Warn("cannot list open windows", "err", err)
+	}
+	for _, w := range ws {
+		si.windows = append(si.windows, w.Dataset)
+	}
+	for _, pool := range statusPools(cfg) {
+		ms, err := src.markers(ctx, pool)
+		if err != nil {
+			log.Warn("cannot list correction markers", "pool", pool, "err", err)
+			continue
+		}
+		for _, m := range ms {
+			si.markers = append(si.markers, m.Dataset)
+		}
+	}
+	nights, bad, err := night.Store{Dir: cfg.StateDir}.All()
+	if err != nil {
+		si.errs = append(si.errs, err)
+	}
+	for _, n := range nights {
+		si.night = append(si.night, n.Pool)
+	}
+	for p, err := range bad {
+		si.badNights = append(si.badNights, p)
+		si.errs = append(si.errs, err)
+	}
+	return si
+}
+
+// stamp is a time on the status screen.
+func stamp(t time.Time) string { return t.Format("2006-01-02 15:04") }
+
+// shortDuration is "42s", "1m30s", "1h12m".
+func shortDuration(d time.Duration) string {
+	if d < time.Hour {
+		return d.Round(time.Second).String()
+	}
+	return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
+}
+
+// fillText is "12% of 1.8 GiB" (the data limit), "no SSD" without a
+// special vdev.
+func (ps poolStatus) fillText() string {
+	switch {
+	case ps.err != nil:
+		return "unknown"
+	case ps.sp.Size == 0 || ps.sp.DataLimit() == 0:
+		return "no SSD"
+	}
+	return fmt.Sprintf("%.0f%% of %s", emergency.FillPct(ps.sp), mover.HumanBytes(ps.sp.DataLimit()))
+}
+
+// writesText, roomText and fullText are the forecast cells; "-"
+// without enough samples.
+func (ps poolStatus) writesText() string {
+	if !ps.hasTrend || ps.trend.PerDay <= 0 {
+		return "-"
+	}
+	return mover.HumanBytes(uint64(ps.trend.PerDay))
+}
+
+func (ps poolStatus) roomText() string {
+	if !ps.hasTrend || ps.trend.PerDay <= 0 {
+		return "-"
+	}
+	return daysText(ps.trend.RoomDays)
+}
+
+func (ps poolStatus) fullText() string {
+	switch {
+	case !ps.hasTrend:
+		return "-"
+	case ps.trend.Room <= 0:
+		return "full"
+	case ps.trend.NightPerDay <= 0:
+		if ps.trend.Nights >= 3 {
+			return "not growing"
+		}
+		return "-"
+	}
+	return "~" + daysText(ps.trend.FullDays)
+}
+
+// daysText is "0.4 days", "12 days".
+func daysText(d float64) string {
+	if d < 10 {
+		return strconv.FormatFloat(d, 'f', 1, 64) + " days"
+	}
+	return fmt.Sprintf("%.0f days", d)
+}
+
+// emergencyText is "none" or "2, last 2026-12-14 15:20 done".
+func (ps poolStatus) emergencyText() string {
+	if len(ps.emergency) == 0 {
+		return "none"
+	}
+	l := ps.emergency[len(ps.emergency)-1]
+	return fmt.Sprintf("%d, last %s %s", len(ps.emergency), stamp(l.Started), l.Outcome)
+}
+
+// runText is the summary of a run on one line.
+func runText(r runlog.Run) string {
+	kind := r.Kind
+	if r.Pool != "" {
+		kind += " " + r.Pool
+	}
+	return fmt.Sprintf("%s, %s, %s: %s, moved %s (%s), %d skipped, %s",
+		kind, stamp(r.Started), shortDuration(r.Duration()), r.Result,
+		ui.Plural(r.Files, "file"), mover.HumanBytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
+}
+
+// daemonText describes the daemon: "active: idle, next run 02:00",
+// "not running".
+func (si *statusInfo) daemonText() string {
+	d := si.daemon
+	switch {
+	case d.unit && d.active == "active" && d.text != "":
+		return "active: " + d.text
+	case d.unit && d.running:
+		return fmt.Sprintf("%s, running outside systemd (pid %d)", d.active, d.pid)
+	case d.unit:
+		return d.active
+	case d.running:
+		return fmt.Sprintf("running (pid %d)", d.pid)
+	}
+	return "not running"
+}
+
+// scheduleText is "02:00-06:00, next window 2026-12-16 02:00" or
+// "02:00-06:00, in the window until 06:00".
+func (si *statusInfo) scheduleText() string {
+	if si.inWindow {
+		return fmt.Sprintf("%s, in the window until %s", si.schedule, si.windowEnd.Format("15:04"))
+	}
+	return fmt.Sprintf("%s, next window %s", si.schedule, stamp(si.nextWindow))
+}
+
+// datasetsText is "3" or "3 (1 disabled)".
+func (si *statusInfo) datasetsText() string {
+	if si.disabled == 0 {
+		return strconv.Itoa(si.datasets)
+	}
+	return fmt.Sprintf("%d (%d disabled)", si.datasets, si.disabled)
+}
+
+// noRunsMsg is the last run line of a fresh installation.
+const noRunsMsg = "no run recorded yet"
+
+// printStatus renders the status screen.
+func printStatus(out *ui.Out, si *statusInfo) {
+	if len(si.pools) > 0 {
+		rows := make([][]string, len(si.pools))
+		for i, ps := range si.pools {
+			rows[i] = []string{ps.pool, ps.fillText(), ps.writesText(), ps.roomText(), ps.fullText(), ps.emergencyText()}
+		}
+		out.NewTable(ui.Col{Name: "POOL"}, ui.Col{Name: "SSD FILL"}, ui.Col{Name: "WRITES/DAY", Right: true},
+			ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "FULL IN", Right: true},
+			ui.Col{Name: fmt.Sprintf("EMERGENCY RUNS (%dD)", si.emergencyDays)}).Rows(rows)
+		out.Println("")
+	}
+	last := noRunsMsg
+	if si.last != nil {
+		last = runText(*si.last)
+	}
+	run := si.daemonText()
+	if si.runActive {
+		run += fmt.Sprintf("; run in progress (pid %d)", si.runPID)
+	}
+	kv := [][2]string{{"last run", last}, {"daemon", run}, {"schedule", si.scheduleText()}, {"datasets", si.datasetsText()}}
+	for _, w := range si.windows {
+		v := w + ": zfs-tierd recover"
+		if si.runActive {
+			v = w + " (run in progress)"
+		}
+		kv = append(kv, [2]string{"open window", v})
+	}
+	for _, m := range si.markers {
+		kv = append(kv, [2]string{"correction marker", m})
+	}
+	for _, p := range si.night {
+		kv = append(kv, [2]string{"unfinished night", p + ": corrected at the next run"})
+	}
+	w := 0
+	for _, l := range kv {
+		w = max(w, len(l[0])+1)
+	}
+	for _, l := range kv {
+		out.Printf("%-*s  %s\n", w, l[0]+":", ui.Safe(l[1]))
+	}
+	if si.days == 0 {
+		return
+	}
+	out.Println("")
+	if len(si.runs) == 0 {
+		out.Println(fmt.Sprintf("no runs in the last %s", ui.Plural(si.days, "day")))
+		return
+	}
+	rows := make([][]string, len(si.runs))
+	for i, r := range si.runs {
+		kind := r.Kind
+		if r.Pool != "" {
+			kind += " " + r.Pool
+		}
+		rows[i] = []string{stamp(r.Started), kind, count(r.Files), size(r.Bytes), count(r.Skipped), count(r.Errors), r.Result}
+	}
+	out.NewTable(ui.Col{Name: "STARTED"}, ui.Col{Name: "KIND"}, ui.Col{Name: "FILES", Right: true},
+		ui.Col{Name: "MOVED", Right: true}, ui.Col{Name: "SKIPPED", Right: true}, ui.Col{Name: "ERRORS", Right: true},
+		ui.Col{Name: "RESULT"}).Rows(rows)
+}
+
+// logStatus logs the status as records (journald, --log-format).
+func logStatus(log *slog.Logger, si *statusInfo) {
+	for _, ps := range si.pools {
+		attrs := []any{"pool", ps.pool, "fill", ps.fillText()}
+		if ps.err != nil {
+			attrs = append(attrs, "err", ps.err)
+		}
+		if ps.hasTrend && ps.trend.PerDay > 0 {
+			attrs = append(attrs, "writes_per_day", ps.writesText(), "room_days", fmt.Sprintf("%.1f", ps.trend.RoomDays))
+		}
+		if ps.hasTrend && ps.trend.NightPerDay > 0 {
+			attrs = append(attrs, "full_in_days", fmt.Sprintf("%.0f", ps.trend.FullDays))
+		}
+		attrs = append(attrs, "emergency_runs", len(ps.emergency), "emergency_days", si.emergencyDays)
+		if n := len(ps.emergency); n > 0 {
+			attrs = append(attrs, "last_emergency", ps.emergency[n-1].Started.Format(logx.Minute),
+				"last_emergency_outcome", ps.emergency[n-1].Outcome)
+		}
+		log.Info("SSD fill", attrs...)
+	}
+	if si.last == nil {
+		log.Info(noRunsMsg)
+	} else {
+		log.Info("last run", runAttrs(*si.last)...)
+	}
+	attrs := []any{"daemon", si.daemonText(), "schedule", si.schedule, "datasets", si.datasets, "disabled", si.disabled}
+	if si.inWindow {
+		attrs = append(attrs, "window_end", si.windowEnd.Format(logx.Minute))
+	} else {
+		attrs = append(attrs, "next_window", si.nextWindow.Format(logx.Minute))
+	}
+	if si.runActive {
+		attrs = append(attrs, "run_pid", si.runPID)
+	}
+	log.Info("daemon", attrs...)
+	for _, w := range si.windows {
+		if si.runActive {
+			log.Info("open window: run in progress", "dataset", w)
+		} else {
+			log.Warn("open window", "dataset", w, "fix", "zfs-tierd recover")
+		}
+	}
+	for _, m := range si.markers {
+		log.Warn("correction marker", "dataset", m)
+	}
+	for _, p := range si.night {
+		log.Warn("unfinished night: corrected at the next run", "pool", p)
+	}
+	for _, r := range si.runs {
+		log.Info("run", runAttrs(r)...)
+	}
+}
+
+// runAttrs are the log attributes of a run.
+func runAttrs(r runlog.Run) []any {
+	attrs := []any{"kind", r.Kind}
+	if r.Pool != "" {
+		attrs = append(attrs, "pool", r.Pool)
+	}
+	return append(attrs, "started", r.Started.Format(logx.Second), "duration", r.Duration().Round(time.Second),
+		"result", r.Result, "moved_files", r.Files, "moved", mover.HumanBytes(r.Bytes),
+		"skipped", r.Skipped, "errors", r.Errors)
+}

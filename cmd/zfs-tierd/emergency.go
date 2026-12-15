@@ -16,6 +16,7 @@ import (
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -130,9 +131,11 @@ func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	defer func() { h.after(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
 		log.Error("recover failed; not moving anything", "closed", n, "err", err)
+		recordFailed(ctx, log, cfg, pools)
 		return 1
 	}
 	if !selfTest(log) {
+		recordFailed(ctx, log, cfg, pools)
 		return 1
 	}
 	g := newGuard(log, c, cfg, true)
@@ -183,11 +186,14 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	if status == nil {
 		status = func(string) {}
 	}
+	hist := newRunRec(runlog.KindEmergency, pool, cfg.StateDir, start)
 	r, ok := newRunner(ctx, log, out, c, ecfg, g, start, deadline, func(s string) { status("emergency run: " + s) }, nil, false)
 	if !ok {
 		finishEmergency(log, path, rec, sp, 0, emergency.OutcomeFailed)
+		hist.save(ctx, log, 1)
 		return 1
 	}
+	r.rec, hist.r = hist, r
 	r.env.Emergency = &mover.Emergency{Budget: budget}
 	tr := emergency.NewTracker(e, sp, func(ctx context.Context) (mover.Special, error) { return readSpecial(ctx, r.c, pool) })
 	r.enough = func(ctx context.Context, p mover.Progress) string { return tr.Check(ctx, p.Done) }
@@ -241,12 +247,24 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 		logNoProgress(ctx, r.c, log, ecfg, pool, tr)
 	}
 	finishEmergency(log, path, rec, after, tr.Moved, outcome)
+	if outcome == emergency.OutcomeStopped {
+		hist.markStopped()
+	}
+	hist.save(ctx, log, code)
 	if out != nil {
 		out.Println(fmt.Sprintf("emergency run on %s: %s, moved %s, SSD now %.0f%% of its data limit",
 			pool, outcome, mover.HumanBytes(tr.Moved), emergency.FillPct(after)))
 	}
 	logFrequent(log, cfg, pool)
 	return code
+}
+
+// recordFailed records a failed emergency run per pool in the run
+// history (the runs did not start).
+func recordFailed(ctx context.Context, log *slog.Logger, cfg *config.Config, pools []string) {
+	for _, pool := range pools {
+		newRunRec(runlog.KindEmergency, pool, cfg.StateDir, time.Now()).save(ctx, log, 1)
+	}
 }
 
 // finishEmergency logs the end of an emergency run and stores it.

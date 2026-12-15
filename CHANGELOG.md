@@ -13,6 +13,14 @@
   or fails the run: a failure, a timeout (`hooks.timeout`, default 60 s;
   its process group is killed) or an unsafe script is a warning. `check`
   warns about a hook that would be skipped.
+- New command `zfs-tierd status [--days N]`: one screen with the SSD fill
+  per pool against its data limit and when it fills up (from the fill
+  trend `check` reports), the emergency runs, the last run (kind,
+  result, moved, skipped, errors, duration), the daemon, the next window,
+  open windows and correction markers; `--days N` lists the runs of the
+  last N days. `run-once` and the daemon (emergency runs included) keep
+  the last 200 runs of up to 90 days in `runs.jsonl` in the state
+  directory.
 - `zfs-tierd config` replaces `setup` and its checklist. `config` shows
   the config with its defaults, a table of the datasets, the pool
   findings and the datasets that can be added (with reason and fix for

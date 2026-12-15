@@ -139,7 +139,7 @@ func TestUsageErrors(t *testing.T) {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
 		if tc.msg != "" {
-			want = tc.msg + "\nCommands: config check daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
+			want = tc.msg + "\nCommands: config check status daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
 			name, sub, _ := strings.Cut(tc.help, " ")
 			if c := findCommand(name); c != nil {
 				if sub != "" {

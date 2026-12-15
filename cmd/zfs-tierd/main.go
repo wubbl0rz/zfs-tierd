@@ -57,6 +57,7 @@ type opts struct {
 	target, dataset string
 	yes, dryRun     bool
 	guide           bool // help --guide
+	days            int  // status --days
 }
 
 func run(args []string) int {
@@ -206,6 +207,12 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			return 1
 		}
 		return cmdCheck(ctx, log, out, newZFS(log), cfg, o.full, o.lock)
+	case "status":
+		cfg, ok := loadConfig(log, o.config, o.stateDir)
+		if !ok {
+			return 1
+		}
+		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days)
 	case "run-once":
 		if o.dryRun {
 			// --now is accepted and has no effect: a dry run ignores the window.
@@ -595,6 +602,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.BoolVar(&o.dryRun, flagDryRun.name, false, "")
 	fs.BoolVar(&o.emergency, flagEmergency.name, false, "")
 	fs.BoolVar(&o.guide, flagGuide.name, false, "")
+	fs.IntVar(&o.days, flagDays.name, 0, "")
 	var minAge string
 	fs.StringVar(&minAge, flagMinAge.name, "", "")
 	var help bool
@@ -648,6 +656,8 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, fmt.Sprintf("%s takes no arguments (got %q)", c.fullName(), strings.Join(o.args, " "))), true
 	case len(o.args) < c.minArgs:
 		return o, usageError(stderr, c, fmt.Sprintf("%s needs %s", c.fullName(), c.args)), true
+	case flagSet(fs, flagDays.name) && o.days < 1:
+		return o, usageError(stderr, c, "--days must be at least 1"), true
 	case o.recoverInterval < time.Second:
 		return o, usageError(stderr, c, "--recover-interval must be at least 1s"), true
 	case c.name == "completion" && len(o.args) != 1:

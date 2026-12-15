@@ -36,6 +36,7 @@ imports the pool (not in a container).
 
 - [`config`](config.md): show the config, add or remove datasets, edit it, set options
 - [`check`](check.md): check pools and datasets, print the fixes
+- [`status`](status.md): show the SSD fill, the last run and the daemon
 - [`daemon`](daemon.md): run the mover every night (systemd service)
 - [`run-once`](run-once.md): move files to the HDDs now (manual run)
 - [`move`](move.md): move files to the HDDs or the SSD now
@@ -90,7 +91,8 @@ systemctl enable --now zfs-tierd
   default (`zfs-tierd --help` shows it); `--config PATH`.
 - The state directory (`--state-dir DIR`), next to the binary by
   default: `pool-health.json`, `night-POOL.jsonl`, `open-files.json`,
-  `keep.json`, `emergency.json`. `--config` alone does not move it.
+  `keep.json`, `emergency.json`, `runs.jsonl`. `--config` alone does
+  not move it.
 - `/run/zfs-tierd.lock` (mover) and `/run/zfs-tierd-daemon.lock`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
 
@@ -118,7 +120,7 @@ writable by others; otherwise every command refuses them
 ## See also
 
 [zfs-tierd config](config.md), [zfs-tierd check](check.md),
-[zfs-tierd daemon](daemon.md), [zfs-tierd run-once](run-once.md),
-[zfs-tierd move](move.md), [zfs-tierd recover](recover.md),
-[zfs-tierd completion](completion.md), [zfs-tierd help](help.md),
-zfs(8), zpool(8), zfsprops(7).
+[zfs-tierd status](status.md), [zfs-tierd daemon](daemon.md),
+[zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
+[zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
+[zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).

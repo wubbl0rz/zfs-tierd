@@ -246,3 +246,36 @@ func attr(n Note, key string) string {
 	}
 	return ""
 }
+
+// Trend gives status the numbers behind the trend notes.
+func TestTrend(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	const gib = 1 << 30
+	const day = 24 * time.Hour
+	s := &State{}
+	if _, ok := s.Trend("tank"); ok {
+		t.Error("trend without samples")
+	}
+	lim := uint64(75 * gib)
+	for i, a := range []float64{40, 45, 50} {
+		night := now.Add(time.Duration(i-3) * day)
+		s.AddSample("tank", Sample{Time: night.Add(-time.Minute), When: SampleBefore, Alloc: uint64((a + 30) * gib), Limit: lim})
+		s.AddSample("tank", Sample{Time: night, When: SampleAfter, Alloc: uint64(a * gib), Limit: lim})
+	}
+	tr, ok := s.Trend("tank")
+	if !ok || tr.Room != 25*gib || tr.Nights != 3 {
+		t.Fatalf("trend %+v %v", tr, ok)
+	}
+	// 2 nights of 35 GiB growth in 2 days minus 2 minutes; 25 GiB room.
+	if tr.PerDay < 35*gib || tr.PerDay > 35.1*gib || tr.RoomDays < 0.71 || tr.RoomDays > 0.72 {
+		t.Errorf("daily growth %.0f, room %.2f days", tr.PerDay, tr.RoomDays)
+	}
+	if tr.NightPerDay != 5*gib || tr.FullDays != 5 {
+		t.Errorf("night growth %.0f, full in %.1f days", tr.NightPerDay, tr.FullDays)
+	}
+	// The notes show the same numbers.
+	ns := s.Notes("tank", nil, now)
+	if attr(ns[1], "full_in_days") != fmt.Sprintf("%.0f", tr.FullDays) {
+		t.Errorf("notes and trend differ: %v", ns)
+	}
+}

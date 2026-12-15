@@ -72,7 +72,7 @@ func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
 				"fill_before", pct(r.FillBefore), "fill_after", pct(r.FillAfter)},
 			Fix: fix})
 	}
-	out = append(out, s.trend(pool, now)...)
+	out = append(out, s.trend(pool)...)
 	return out
 }
 
@@ -85,11 +85,27 @@ const MinTrendSpan = 6 * time.Hour
 // fewer days is a warning, else a note.
 const TrendWarnDays = 30
 
-// trend computes the fill trend of pool from its samples: the daily
-// growth between the end of a nightly run and the start of the next one
-// (the writes of a day that stay on the SSD), against the room left
-// after the last run; and the growth of the fill left after the runs.
-func (s *State) trend(pool string, now time.Time) []Note {
+// Trend is the fill trend of a pool from the samples around the nightly
+// runs.
+type Trend struct {
+	// PerDay is the daily growth between the end of a nightly run and
+	// the start of the next one (the writes of a day that stay on the
+	// SSD) in bytes, 0 if unknown; RoomDays is how many days of such
+	// writes fit into Room, the room left after the last run.
+	PerDay   float64
+	Room     int64
+	RoomDays float64
+	// NightPerDay is the daily growth of the fill left after the runs
+	// (at least 3 runs over 2 days), 0 if unknown or not growing;
+	// FullDays is when it reaches the data limit.
+	NightPerDay float64
+	FullDays    float64
+	Nights      int
+}
+
+// Trend computes the fill trend of pool; false without a sample after a
+// nightly run.
+func (s *State) Trend(pool string) (Trend, bool) {
 	ss := s.Samples[pool]
 	var lastAfter *Sample
 	var grow int64
@@ -110,40 +126,56 @@ func (s *State) trend(pool string, now time.Time) []Note {
 		}
 	}
 	if len(afters) == 0 {
-		return nil
+		return Trend{}, false
 	}
 	last := afters[len(afters)-1]
+	t := Trend{Room: int64(last.Limit) - int64(last.Alloc), Nights: len(afters)}
+	if span >= MinTrendSpan && grow > 0 && t.Room > 0 {
+		t.PerDay = float64(grow) / span.Hours() * 24
+		t.RoomDays = float64(t.Room) / t.PerDay
+	}
+	if len(afters) >= 3 {
+		first := afters[0]
+		days := last.Time.Sub(first.Time).Hours() / 24
+		if days >= 2 && last.Alloc > first.Alloc && t.Room > 0 {
+			t.NightPerDay = float64(last.Alloc-first.Alloc) / days
+			t.FullDays = float64(t.Room) / t.NightPerDay
+		}
+	}
+	return t, true
+}
+
+// trend turns the fill trend of pool into notes: the daily growth
+// against the room left after the last run, and the growth of the fill
+// left after the runs.
+func (s *State) trend(pool string) []Note {
+	t, ok := s.Trend(pool)
+	if !ok {
+		return nil
+	}
 	var out []Note
-	room := int64(last.Limit) - int64(last.Alloc)
-	if span >= MinTrendSpan && grow > 0 && room > 0 {
-		perDay := float64(grow) / span.Hours() * 24
-		hours := float64(room) / perDay * 24
-		attrs := []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(perDay)),
-			"room_after_night", mover.HumanBytes(uint64(room))}
+	if t.PerDay > 0 {
+		hours := t.RoomDays * 24
+		attrs := []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(t.PerDay)),
+			"room_after_night", mover.HumanBytes(uint64(t.Room))}
 		if hours < 24 {
 			out = append(out, Note{Level: slog.LevelWarn, Msg: FillDayMsg,
 				Attrs: append(attrs, "full_after", fmt.Sprintf("%.0fh", hours)),
 				Fix:   []string{SSDFix(pool)}})
 		} else {
 			out = append(out, Note{Level: slog.LevelInfo, Msg: FillDaysMsg,
-				Attrs: append(attrs, "days_of_writes", fmt.Sprintf("%.1f", hours/24))})
+				Attrs: append(attrs, "days_of_writes", fmt.Sprintf("%.1f", t.RoomDays))})
 		}
 	}
-	if len(afters) >= 3 {
-		first := afters[0]
-		days := last.Time.Sub(first.Time).Hours() / 24
-		if days >= 2 && last.Alloc > first.Alloc && room > 0 {
-			perDay := float64(last.Alloc-first.Alloc) / days
-			full := float64(room) / perDay
-			n := Note{Level: slog.LevelInfo, Msg: FillTrendMsg,
-				Attrs: []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(perDay)),
-					"full_in_days", fmt.Sprintf("%.0f", full), "nights", len(afters)}}
-			if full < TrendWarnDays {
-				n.Level = slog.LevelWarn
-				n.Fix = []string{SSDFix(pool)}
-			}
-			out = append(out, n)
+	if t.NightPerDay > 0 {
+		n := Note{Level: slog.LevelInfo, Msg: FillTrendMsg,
+			Attrs: []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(t.NightPerDay)),
+				"full_in_days", fmt.Sprintf("%.0f", t.FullDays), "nights", t.Nights}}
+		if t.FullDays < TrendWarnDays {
+			n.Level = slog.LevelWarn
+			n.Fix = []string{SSDFix(pool)}
 		}
+		out = append(out, n)
 	}
 	return out
 }

@@ -15,6 +15,7 @@ import (
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
@@ -212,7 +213,10 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		deadline = start.Add(length)
 	}
-	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil))
+	rec := newRunRec(runlog.KindManual, "", cfg.StateDir, start)
+	code := max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil, rec))
+	rec.save(ctx, log, code)
+	return code
 }
 
 // startRun is what run-once and move do after they hold the lock:
@@ -340,12 +344,16 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 // (runExit). status, if set, receives a short progress text ("moving
 // tiertest/data 412.0 MiB / 1.5 GiB") for the daemon's STATUS line. g
 // is the guard of the correction of unfinished nights before (nil: a new
-// one).
+// one). rec, if set, collects the run's summary for the history.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
-	start, deadline time.Time, status func(string)) int {
+	start, deadline time.Time, status func(string), rec *runRec) int {
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, deadline, status, nil, false)
 	if !ok {
 		return 1
+	}
+	r.rec = rec
+	if rec != nil {
+		rec.r = r
 	}
 	// What check reports about the special vdevs, once per run (most
 	// users never run check after setup), and the fill before and after
@@ -362,6 +370,7 @@ func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		if !stopped && (ctx.Err() != nil || !time.Now().Before(deadline)) {
 			log.Info("stopping before dataset", "dataset", d.Name, "reason", stopReason(ctx))
 			stopped = true
+			rec.markStopped()
 		}
 		if stopped {
 			r.rep.add(dsRow{Name: d.Name, Status: "stopped"})
@@ -408,6 +417,8 @@ type runner struct {
 	enough func(ctx context.Context, p mover.Progress) string
 	// lastMoved is what the last dataset moved (bytes).
 	lastMoved uint64
+	// rec collects the summary for the run history (nil: none).
+	rec *runRec
 }
 
 // planned is a dataset planned by runner.plan.
@@ -631,6 +642,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	if errors.Is(err, mover.ErrCloseWindow) {
 		showProgress(out, "")
 		log.Error(abortMsg(err), "dataset", d.Name, "err", err)
+		r.rec.add(row)
 		r.rep.add(row)
 		r.rep.finish(time.Since(r.start))
 		return true
@@ -651,6 +663,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		// a rewrite child that died on its own, fail the run.
 		r.failed++
 	}
+	r.rec.add(row)
 	r.rep.add(row)
 	return false
 }

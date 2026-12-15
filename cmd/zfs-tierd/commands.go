@@ -56,6 +56,7 @@ var (
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
 	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands"}
+	flagDays      = flagSpec{name: "days", arg: "N", desc: "also list the runs of the last N days", values: "1 7 30"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
 	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
 		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}
@@ -219,6 +220,17 @@ errors.`,
 			"zfs-tierd check --full   # also find files the mover can never move",
 		},
 		flags: []flagSpec{flagFull, flagLock},
+	},
+	{
+		name:  "status",
+		short: "show the SSD fill, the last run and the daemon",
+		long: `Show per pool the SSD fill and when it fills up, the last run, the
+emergency runs, the daemon and the next window. Change nothing.`,
+		examples: []string{
+			"zfs-tierd status",
+			"zfs-tierd status --days 7   # also list the runs of a week",
+		},
+		flags: []flagSpec{flagDays, flagLock},
 	},
 	{
 		name:  "daemon",

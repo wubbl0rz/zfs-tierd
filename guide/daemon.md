@@ -25,7 +25,8 @@ it by hand. At start it closes tiering windows left open by a crash
 Its runs run the hooks of the config (see [config](config.md)).
 
 `systemctl status zfs-tierd` shows what it does now (`idle, next run
-02:00`). `journalctl -u zfs-tierd` shows runs, reloads, emergency runs
+02:00`); [`zfs-tierd status`](status.md) sums up the SSD fill and the
+last runs. `journalctl -u zfs-tierd` shows runs, reloads, emergency runs
 and every warning `check` would report. A new time zone counts from the
 next wake-up or reload.
 

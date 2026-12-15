@@ -97,7 +97,8 @@ contents, times and attributes stay. During a window
 `night-POOL.jsonl` in the state directory records the moved files until
 the correction is done, so a crash is corrected at the next start. Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
-skipped.
+skipped. `runs.jsonl` keeps a summary of every run for
+[status](status.md).
 
 ## Exit status
 
