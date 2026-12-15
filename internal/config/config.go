@@ -21,6 +21,7 @@ type Config struct {
 	RewriteFlags Rewrite   `yaml:"rewrite_flags"`
 	Emergency    Emergency `yaml:"emergency"`
 	Hooks        Hooks     `yaml:"hooks"`
+	Metrics      Metrics   `yaml:"metrics"`
 	Datasets     []Dataset `yaml:"datasets"`
 
 	// Path is the file the config was loaded from ("" if parsed from
@@ -71,6 +72,13 @@ type Hooks struct {
 	Before  string    `yaml:"before"`
 	After   string    `yaml:"after"`
 	Timeout *Duration `yaml:"timeout"` // default DefaultHookTimeout
+}
+
+// Metrics configures the metrics file for node_exporter's textfile
+// collector.
+type Metrics struct {
+	// TextfileDir is the collector's directory; "" = no metrics.
+	TextfileDir string `yaml:"textfile_dir"`
 }
 
 // Limits of hooks.timeout.
@@ -298,6 +306,9 @@ func (c *Config) Validate() error {
 		if h.path != "" && !filepath.IsAbs(h.path) {
 			errs = append(errs, fmt.Errorf("%s: %q is not an absolute path", h.key, h.path))
 		}
+	}
+	if d := c.Metrics.TextfileDir; d != "" && !filepath.IsAbs(d) {
+		errs = append(errs, fmt.Errorf("metrics.textfile_dir: %q is not an absolute path", d))
 	}
 	if t := *c.Hooks.Timeout; t < Duration(time.Second) || t > MaxHookTimeout {
 		errs = append(errs, fmt.Errorf("hooks.timeout: %s not between 1s and %s", t, MaxHookTimeout))

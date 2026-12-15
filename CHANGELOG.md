@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Metrics for Prometheus: with `metrics.textfile_dir` set to the
+  directory of node_exporter's textfile collector, zfs-tierd writes
+  `zfs_tierd.prom` after every run and every fill check of the daemon:
+  the last run of each kind (end, duration, result, moved, skipped,
+  warnings, errors), the SSD fill and data limit, the forecast of days
+  until full and the emergency runs of 7 days per pool. Off by default;
+  no port. The directory must be root's like the state directory; a
+  failed write is a warning, `check` reports it.
 - `run-once --emergency` no longer crashes when an unfinished night has
   to be corrected first.
 - `zfs-tierd run-once --dry-run` replaces `dry-run` (now an unknown

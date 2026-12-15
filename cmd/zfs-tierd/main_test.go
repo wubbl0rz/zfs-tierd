@@ -110,7 +110,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"config", "set", "tank/a", "min_age", "7d"}, `zfs-tierd: unknown key "min_age"; did you mean emergency.min_age, rules.min_age?`, "config set"},
 		{[]string{"config", "set", "frob", "1"}, `zfs-tierd: unknown key "frob"; global keys: schedule, batch.max_bytes, batch.max_seconds, ` +
 			"batch.max_open_ratio, emergency.enabled, emergency.start_at, emergency.stop_at, emergency.min_age, emergency.cooldown, " +
-			"rewrite_flags.physical, rewrite_flags.skip_cloned, hooks.before, hooks.after, hooks.timeout; dataset keys: enabled, ssd_value, rules.min_age, rules.min_size, " +
+			"rewrite_flags.physical, rewrite_flags.skip_cloned, hooks.before, hooks.after, hooks.timeout, metrics.textfile_dir; dataset keys: enabled, ssd_value, rules.min_age, rules.min_size, " +
 			"rules.max_size, rules.pinned, rules.snapshot_shared", "config set"},
 		{[]string{"config", "set", "schedule", "a", "b"}, "zfs-tierd: schedule takes one value", "config set"},
 		{[]string{"config", "set", "tank/a", "enabled"}, "zfs-tierd: enabled takes one value", "config set"},

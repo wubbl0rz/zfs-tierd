@@ -220,6 +220,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			if !ok {
 				return 1
 			}
+			logMetricsDir(log, cfg)
 			if o.emergency {
 				return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
 			}
@@ -542,6 +543,7 @@ func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	env.Running = func() (int, bool) { return runActive(log, lockPath) }
 	r := check.Run(ctx, c, cfg, env)
 	r.Findings = append(r.Findings, hookFindings(cfg)...)
+	r.Findings = append(r.Findings, metricsFindings(cfg)...)
 	if out != nil {
 		printCheck(out, r)
 		if r.Errors() > 0 {

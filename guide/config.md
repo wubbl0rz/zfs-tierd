@@ -116,7 +116,7 @@ the file:
   `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
   `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
   `rewrite_flags.physical`, `rewrite_flags.skip_cloned`; `hooks.before`,
-  `hooks.after`, `hooks.timeout`;
+  `hooks.after`, `hooks.timeout`; `metrics.textfile_dir`;
 - dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
   `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
 
@@ -265,6 +265,61 @@ msg="$ZFS_TIERD_KIND run $ZFS_TIERD_STATUS: $ZFS_TIERD_ERRORS errors"
 exec systemd-run --quiet --collect \
   curl -fsS -m 30 -d "$msg" https://ntfy.sh/TOPIC
 ```
+
+## Metrics
+
+`metrics.textfile_dir` names the directory of node_exporter's textfile
+collector (its `--collector.textfile.directory`). zfs-tierd then writes
+`zfs_tierd.prom` there; Prometheus gets it through node_exporter, no
+port of its own. `""` (the default) writes nothing.
+
+When it is written:
+
+- at the end of every mover run, after `runs.jsonl` (the runs that get
+  the hooks, see above);
+- after every fill check of the daemon outside the window (every
+  5 minutes, only with `emergency.enabled: true`).
+
+The file is replaced at once (a temporary file and a rename), mode
+0644. The directory must exist and, like the state directory, be owned
+by root and not writable by others, nor any directory above it;
+`--allow-unsafe-paths` allows it with a warning. A file that cannot be
+written is a warning, never a failure of the run; `check` reports it.
+
+Debian's default, `/var/lib/prometheus/node-exporter`, fails this:
+`/var/lib/prometheus` belongs to the user `prometheus`. Give
+node_exporter a root-owned directory instead, e.g.
+`ARGS="--collector.textfile.directory=/var/lib/node-exporter"` in
+`/etc/default/prometheus-node-exporter`.
+
+All metrics are gauges. Run metrics have the label `kind` (`night`,
+`emergency`, `manual`) and describe the last run of that kind:
+
+- `zfs_tierd_last_run_timestamp_seconds`: its end, Unix time;
+- `zfs_tierd_last_run_duration_seconds`;
+- `zfs_tierd_last_run_result`: one series per `result` (`ok`,
+  `partial`, `failed`, `stopped`, as [status](status.md) shows them),
+  1 for the run's result, 0 for the others;
+- `zfs_tierd_last_run_moved_files`, `zfs_tierd_last_run_moved_bytes`:
+  moved to the HDDs;
+- `zfs_tierd_last_run_corrected_files`: brought back to the SSD;
+- `zfs_tierd_last_run_skipped_files`;
+- `zfs_tierd_last_run_warnings`, `zfs_tierd_last_run_errors`: WARN and
+  ERROR lines of the run.
+
+Pool metrics have the label `pool`:
+
+- `zfs_tierd_ssd_used_bytes`, `zfs_tierd_ssd_data_limit_bytes`: the
+  SSD fill and its data limit when the file was written; missing if
+  the fill could not be read;
+- `zfs_tierd_ssd_full_days`: days until the fill after the nightly runs
+  reaches the data limit (`FULL IN` of `status`); only when known, 0
+  when full;
+- `zfs_tierd_emergency_runs_7d`: emergency runs in the last 7 days.
+
+`zfs_tierd_build_info{version}` is always 1. node_exporter's own
+`node_textfile_mtime_seconds` tells when the file was written last.
+Example alert: `zfs_tierd_last_run_result{kind="night",result="ok"} == 0`.
 
 ## Examples
 
