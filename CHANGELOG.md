@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A refused config or state directory (owned by a normal user) also names
+  `--allow-unsafe-paths` for test setups, next to the `chown` fix.
 - `zfs-tierd help` is a command of its own (same as `--help`), with
   `help --guide`: the guide pages of all commands in one piece, in a pager
   (`PAGER`, else `less -FRX`, else `more`) on a terminal, as plain text

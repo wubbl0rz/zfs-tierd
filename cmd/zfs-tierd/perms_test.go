@@ -44,7 +44,8 @@ func TestUnsafePaths(t *testing.T) {
 	os.Chmod(p, 0o666)
 	if _, ok := loadConfig(log, p, state); ok ||
 		!strings.Contains(logs.String(), `msg="cannot load config" err="config file `+p+` can be changed by other users than root: `+p+` is writable by others"`) ||
-		!strings.Contains(logs.String(), `fix="chown root:root `+p+` && chmod go-w `+p+`"`) {
+		!strings.Contains(logs.String(), `fix="chown root:root `+p+` && chmod go-w `+p+`"`) ||
+		!strings.Contains(logs.String(), `hint="`+UnsafeFlagHint+`"`) {
 		t.Errorf("world-writable config:\n%s", logs.String())
 	}
 	os.Chmod(p, 0o644)

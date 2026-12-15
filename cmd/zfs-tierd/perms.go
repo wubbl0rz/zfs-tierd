@@ -51,12 +51,16 @@ func allowUnsafe(err error) error {
 	return nil
 }
 
-// errAttrs are the log attributes of err: "err", and "fix" if err is
-// an unsafe path.
+// UnsafeFlagHint names the way out for a test setup in a user's
+// directory, which the fix (chown to root) would break.
+const UnsafeFlagHint = "for a test setup only: run the command again with --allow-unsafe-paths"
+
+// errAttrs are the log attributes of err: "err", and "fix" and "hint"
+// if err is an unsafe path.
 func errAttrs(err error) []any {
 	attrs := []any{"err", err}
 	if u, ok := errors.AsType[*fsx.UnsafeError](err); ok {
-		attrs = append(attrs, "fix", u.Fix())
+		attrs = append(attrs, "fix", u.Fix(), "hint", UnsafeFlagHint)
 	}
 	return attrs
 }
