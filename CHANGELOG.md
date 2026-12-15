@@ -14,6 +14,8 @@
   prints the `zfs inherit` that undoes the SSD setting. The Debian
   package installs the commented template with `datasets: []` as its
   default config.
+- Shorter config template: a few header lines and a one-line comment per
+  option; the details are in the guide's new Options section of `config`.
 - `move` overview: short notes ("2 files younger than min_age: moved anyway",
   "5.0 MiB, takes under a minute"); details are in the guide. YOUNG no
   longer counts files with nothing to move, and the total row includes

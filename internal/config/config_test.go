@@ -226,7 +226,7 @@ func TestTemplateTrees(t *testing.T) {
 		t.Errorf("ssd values %v %v", c.Datasets[0].SSDValue, c.Datasets[1].SSDValue)
 	}
 	want := "  # tree when added: 5 filesystems (tank/data, tank/data/a, tank/data/b, tank/data/c, ...); " +
-		"new inheriting children are included automatically\n  - name: tank/data\n"
+		"new inheriting children join\n  - name: tank/data\n"
 	if !strings.Contains(text, want) || strings.Count(text, "# tree when added") != 1 {
 		t.Errorf("tree comment missing:\n%s", text)
 	}
@@ -247,8 +247,8 @@ func TestValidPattern(t *testing.T) {
 }
 
 // The template written by config add parses, its values are the defaults,
-// and every option is explained in a comment (task: readable without
-// the docs). Removing and adding its dataset entry gives the same text.
+// and every option has a comment. Removing and adding its dataset entry
+// gives the same text.
 func TestTemplateRoundTrip(t *testing.T) {
 	text := Template([]string{"tank/data"})
 	c, err := Parse([]byte(text))
@@ -276,10 +276,10 @@ func TestTemplateRoundTrip(t *testing.T) {
 			comments.WriteString(t + "\n")
 		}
 	}
-	for _, opt := range []string{"When the mover runs", "At most this much data per batch", "A window stays open", "Share of the run time", "-P (physical rewrite)",
-		"encrypted", "-C (ZFS kernel module 2.4.5+)", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
-		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "On by default", "Start when the fill",
-		"Stop as soon as", "Never move files younger", "At most one emergency run"} {
+	for _, opt := range []string{"When the mover runs", "Data per batch", "Longest time a window", "Share of the run time", "-P:",
+		"encrypted", "-C:", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
+		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "false = no runs", "Start when the SSD",
+		"Stop when", "Never move files younger", "At most one emergency run", "systemctl reload zfs-tierd"} {
 		if !strings.Contains(comments.String(), opt) {
 			t.Errorf("no comment explains %q", opt)
 		}

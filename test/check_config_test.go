@@ -677,7 +677,7 @@ func TestConfigCommands(t *testing.T) {
 	}
 	text, _ := os.ReadFile(cfg)
 	if !strings.Contains(string(text), "  # tree when added: 2 filesystems ("+ready[0]+", "+ready[0]+"/kid); "+
-		"new inheriting children are included automatically\n  - name: "+ready[0]+"\n    enabled: true\n    ssd_value: 1M\n") {
+		"new inheriting children join\n  - name: "+ready[0]+"\n    enabled: true\n    ssd_value: 1M\n") {
 		t.Errorf("config without tree comment or ssd_value:\n%s", text)
 	}
 

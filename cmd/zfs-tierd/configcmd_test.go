@@ -436,11 +436,11 @@ func TestConfigAdd(t *testing.T) {
 	rc, stdout, _ = runConfig(t, poolFake(t), path2, "add", "tiertest/media")
 	b, _ := os.ReadFile(path2)
 	if got := configNames(t, path2); rc != 0 || !slices.Equal(got, []string{"tiertest/media"}) ||
-		!strings.HasPrefix(stdout, "wrote "+path2+" (1 dataset)\n") || !strings.HasPrefix(string(b), "# zfs-tierd configuration\n") {
+		!strings.HasPrefix(stdout, "wrote "+path2+" (1 dataset)\n") || !strings.HasPrefix(string(b), "# zfs-tierd configuration. ") {
 		t.Errorf("rc %d %v\n%s", rc, got, stdout)
 	}
 	if !strings.Contains(string(b), "  # tree when added: 1 filesystem (tiertest/media); "+
-		"new inheriting children are included automatically\n  - name: tiertest/media\n") {
+		"new inheriting children join\n  - name: tiertest/media\n") {
 		t.Errorf("tree comment missing:\n%s", b)
 	}
 }

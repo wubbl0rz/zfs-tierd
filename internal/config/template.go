@@ -43,7 +43,7 @@ func TreeComment(members []string) string {
 	if len(members) == 1 {
 		fs = "filesystem"
 	}
-	return fmt.Sprintf("# tree when added: %d %s (%s%s); new inheriting children are included automatically",
+	return fmt.Sprintf("# tree when added: %d %s (%s%s); new inheriting children join",
 		len(members), fs, strings.Join(names, ", "), more)
 }
 
@@ -64,124 +64,61 @@ func TemplateTrees(datasets []TemplateDataset) string {
 	return b.String()
 }
 
-// templateHead explains every option, so the file reads without the
-// docs. Comments are blocks above the options; the dataset options are
+// templateHead names every option in one line or two; the details are
+// in guide/config.md. Comments are blocks above the options; the dataset options are
 // explained in one block above "datasets:" (config add and remove append
 // and remove entries, and a comment at the indentation of an entry goes
 // with it).
-const templateHead = `# zfs-tierd configuration
-#
-# zfs-tierd lets new writes land on the SSD (the pool's special vdev) and
-# moves them to the HDDs at night with "zfs rewrite". "zfs-tierd config"
-# shows it, "zfs-tierd config add|remove DATASET" changes the datasets.
-# Check it with "zfs-tierd check", preview a night with "zfs-tierd
-# dry-run". Sizes: 512MiB, 16M, 1G; durations: 30m, 24h, 7d.
-# A running daemon reads changes after: systemctl reload zfs-tierd
+const templateHead = `# zfs-tierd configuration. Details: man zfs-tierd-config
+# Sizes: 512MiB, 16M, 1G. Durations: 30m, 24h, 7d.
+# "zfs-tierd config" shows it; "zfs-tierd config add|remove DATASET"
+# changes the datasets. Apply a change: systemctl reload zfs-tierd
 
-# When the mover runs: daily, local time. The daemon starts the mover at
-# the beginning of the window, the mover stops at its end (a running
-# batch is finished first). Pick a time without backups and scrubs, and
-# before the snapshot jobs (see snapshot_shared below).
+# When the mover runs, daily, local time. Pick a time without backups
+# and scrubs, before the snapshot jobs.
 schedule: "02:00-06:00"
 
-# The mover works in small batches. While a batch runs, its dataset's
-# special_small_blocks is 0 (a "window"), so whatever other programs write
-# in that moment goes to the HDDs as well; the correction run after the
-# batches brings such writes back to the SSD. Short batches with pauses
-# keep this rare.
+# The mover moves files in batches, each in a short tiering window.
 batch:
-  # At most this much data per batch.
+  # Data per batch.
   max_bytes: 512MiB
-  # A window stays open at most this many seconds (the batch size adapts
-  # to the measured speed); a rewrite still running 10 s later is stopped.
+  # Longest time a window stays open, in seconds.
   max_seconds: 5
-  # Share of the run time windows may be open: 0.5 = after each batch a
-  # pause as long as the batch; 1 = no pauses (faster, but more writes of
-  # other programs land on the HDDs).
+  # Share of the run time windows may be open; 1 = no pauses.
   max_open_ratio: 0.5
 
-# Emergency run: when the SSD fills up during the day, the daemon moves
-# the oldest files of the pool at once instead of waiting for the night.
-# The fill is checked every few minutes outside the schedule window, as a
-# share of the special vdev's data limit (its size less the part ZFS
-# keeps for metadata, 25 % by default). The run is a normal mover run
-# (windows, open-file checks, pinned files, correction run) that moves
-# the oldest files first and stops as soon as the fill is below stop_at.
+# Emergency run: when the SSD fills up during the day, move the oldest
+# files at once instead of waiting for the night.
 emergency:
-  # On by default: a full SSD makes ZFS write new data to the HDDs
-  # anyway, all of it and until the night's run has made room again.
-  # false = no runs during the day, e.g. to let the HDDs sleep.
+  # false = no runs during the day (e.g. to let the HDDs sleep).
   enabled: true
-  # Start when the fill reaches this share of the data limit.
+  # Start when the SSD is this full.
   start_at: 90%
-  # Stop as soon as the fill is below this share.
+  # Stop when it is below this.
   stop_at: 75%
-  # Never move files younger than this, even in an emergency (replaces
-  # each dataset's min_age for the emergency run).
+  # Never move files younger than this.
   min_age: 1h
-  # At most one emergency run per pool within this time. Frequent
-  # emergency runs mean the SSD is too small for the daily writes, or
-  # the night too short or min_age too long: "zfs-tierd check" says so.
+  # At most one emergency run per pool within this time.
   cooldown: 2h
 
-# Flags for "zfs rewrite": auto = use when available, on = required (an
-# error if it cannot be used), off = never.
+# Flags of "zfs rewrite": auto = if available, on = required, off = never.
 rewrite_flags:
-  # -P (physical rewrite): moved blocks keep their logical birth time, so
-  # moving does not enlarge the next incremental "zfs send". Needs the
-  # pool feature physical_rewrite ("zfs-tierd check" shows how to enable
-  # it). Never used on encrypted datasets: with current ZFS it breaks raw
-  # incremental sends ("zfs send -w", OpenZFS #19366). They are moved
-  # without -P, so their moved data is in the next incremental send once
-  # more. "on" refuses encrypted datasets instead.
+  # -P: moving does not enlarge incremental sends; not on encrypted data.
   physical: auto
-  # -C (ZFS kernel module 2.4.5+): leave blocks shared by block cloning
-  # (cp --reflink, the default of cp on Debian 13) where they are, instead
-  # of copying them apart (each copy would take its own space on the HDDs).
+  # -C: leave blocks shared by block cloning (cp --reflink) where they are.
   skip_cloned: auto
 
-# Datasets to tier. Each one is a tree: the dataset plus every child
-# filesystem that inherits its special_small_blocks (children created
-# later are included automatically). Options of each entry:
-#
-#   enabled: false = leave the dataset alone (a window left open by a
-#     crash is still closed).
-#   ssd_value: the special_small_blocks the dataset should have; "check"
-#     warns if it differs. 16M = every block of any recordsize lands on
-#     the SSD first.
+# Datasets to tier, each with its child filesystems that inherit
+# special_small_blocks. Options of each entry:
+#   enabled: false = skip the dataset.
+#   ssd_value: the special_small_blocks it should have ("check" warns).
 #   rules:
-#     min_age: keep files on the SSD until they are this old, counted
-#       from their last change (ctime). Default 24h: a file written at
-#       22:00 is only 4 h old at a 02:00 run and moves the night after,
-#       so the SSD must hold about two days of writes. 0 = move
-#       everything every night; 7d keeps a week of writes for fast reads.
-#     min_size, max_size: move only files of at least / at most this
-#       size; 0 = no limit.
-#     pinned: files that always stay on the SSD; their blocks that ever
-#       reach the HDDs are brought back. Patterns as in .gitignore,
-#       relative to the dataset's mountpoint: "*.tmp" = a name in any
-#       directory; "cache/" = every directory named cache, with all below
-#       it; "projects/current" = that file or directory, with all below
-#       it; "*", "?", "[a-z]", "**" as usual. No leading "/" or "./", no
-#       "!". Case-insensitive on datasets with casesensitivity=insensitive
-#       or mixed. Child filesystems mounted below the dataset are matched
-#       by their path below it. Every run logs how many files each
-#       pattern matches, and warns if a pattern with a "/" matches none.
-#     snapshot_shared: what happens to blocks a snapshot still holds.
-#       move: they are moved like all others. The snapshot keeps the old
-#         copy on the SSD until the last snapshot holding it is
-#         destroyed; until then that data takes space twice (SSD and
-#         HDDs), afterwards the SSD space is free. Right for rolling
-#         snapshots (hourly/daily, kept for days or weeks).
-#       skip: blocks written before the newest snapshot stay on the SSD.
-#         With rolling or daily snapshots that means almost nothing is
-#         ever moved and the SSD fills up. Only for datasets with rare,
-#         long-lived or permanent snapshots (where move would keep the
-#         data twice for good).
-#       Blocks shared with the origin of a clone are never moved.
-#
-# No datasets ("datasets: []") turns tiering off: the daemon then only
-# closes windows left open by a crash.
+#     min_age: keep files on the SSD until they are this old (ctime).
+#     min_size, max_size: smallest / largest file to move; 0 = no limit.
+#     pinned: files that always stay on the SSD; .gitignore patterns.
+#     snapshot_shared: blocks a snapshot holds. move: moved anyway (for
+#       rolling snapshots); skip: stay on the SSD (rare snapshots only).
+# "datasets: []" turns tiering off.
 `
 
 // DatasetEntry is the template text of one dataset entry (with its tree
