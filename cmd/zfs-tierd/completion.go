@@ -105,6 +105,13 @@ _zfs_tierd() {
 	esac
 }
 complete -F _zfs_tierd zfs-tierd
+# A TAB before this script was loaded can leave bash-completion's
+# file-only fallback on a path such as ./zfs-tierd; it would win over
+# the name.
+while read -r _zfs_tierd_w; do
+	[[ $_zfs_tierd_w == */zfs-tierd ]] && complete -F _zfs_tierd "$_zfs_tierd_w"
+done < <(complete -p 2>/dev/null | awk '{print $NF}')
+unset _zfs_tierd_w
 `, values.String(), strings.Join(valued, "|"), cmdFlags.String(), longNames(globalFlags), names(), datasetsCmd, strings.Join(shells, " "))
 	return err
 }

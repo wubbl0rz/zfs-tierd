@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- bash completion loaded with `source <(zfs-tierd completion bash)` also
+  works for a path like `./zfs-tierd` after an earlier TAB had left
+  bash-completion's file-name fallback on it; the guide shows the
+  per-user bash directory.
 - A refused config or state directory (owned by a normal user) also names
   `--allow-unsafe-paths` for test setups, next to the `chown` fix.
 - `zfs-tierd help` is a command of its own (same as `--help`), with

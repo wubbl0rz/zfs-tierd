@@ -131,6 +131,28 @@ echo "${COMPREPLY[*]}"`, script, strings.Join(quoted, " "), len(words)-1)
 	}
 }
 
+// Loading the bash script replaces a fallback that bash-completion left
+// on a path to zfs-tierd (a TAB before the script was loaded), and
+// leaves other commands alone.
+func TestBashCompletionReplacesFallback(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not installed")
+	}
+	prog := fmt.Sprintf(`complete -F _comp_complete_minimal ./zfs-tierd
+complete -o default build/zfs-tierd
+complete -F _other other-zfs-tierd-tool
+source %q
+complete -p ./zfs-tierd build/zfs-tierd other-zfs-tierd-tool zfs-tierd`, completionFile(t, "bash"))
+	out, err := exec.Command("bash", "--norc", "--noprofile", "-c", prog).CombinedOutput()
+	want := "complete -F _zfs_tierd ./zfs-tierd\n" +
+		"complete -F _zfs_tierd build/zfs-tierd\n" +
+		"complete -F _other other-zfs-tierd-tool\n" +
+		"complete -F _zfs_tierd zfs-tierd\n"
+	if err != nil || string(out) != want {
+		t.Errorf("got (err %v):\n%s\nwant:\n%s", err, out, want)
+	}
+}
+
 // TestFishCompletion asks fish for the candidates (complete -C).
 func TestFishCompletion(t *testing.T) {
 	if _, err := exec.LookPath("fish"); err != nil {

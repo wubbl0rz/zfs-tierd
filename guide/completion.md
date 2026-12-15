@@ -28,15 +28,26 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 ## Examples
 
-Install the script for all users (bash) or for yourself (zsh, fish):
+Install the script for all users (first line) or for yourself (bash,
+zsh, fish; create the directory first if it is missing):
 
 ```
 zfs-tierd completion bash > /etc/bash_completion.d/zfs-tierd
+zfs-tierd completion bash > ~/.local/share/bash-completion/completions/zfs-tierd
 zfs-tierd completion zsh > "${fpath[1]}/_zfs-tierd"
 zfs-tierd completion fish > ~/.config/fish/completions/zfs-tierd.fish
 ```
 
-Open a new shell afterwards.
+Open a new shell afterwards. For the current bash only, for example with
+a binary that is not installed:
+
+```
+source <(./zfs-tierd completion bash)
+```
+
+The bash script completes the name `zfs-tierd` and any path to it, such
+as `./zfs-tierd`, also after a TAB that bash-completion answered with
+file names before the script was loaded.
 
 ## Exit status
 
