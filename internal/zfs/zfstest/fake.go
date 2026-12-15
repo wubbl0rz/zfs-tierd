@@ -319,9 +319,14 @@ func byName(args []string, pool func(guid string) (string, bool)) []string {
 	if i == len(args) {
 		return args
 	}
-	name, ok := pool(args[i])
+	// "<GUID>/<dataset>" names a dataset (zdb -ddddd).
+	guid, rest, ds := strings.Cut(args[i], "/")
+	name, ok := pool(guid)
 	if !ok {
 		return args
+	}
+	if ds {
+		name += "/" + rest
 	}
 	return append(append(opts, name), args[i+1:]...)
 }

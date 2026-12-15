@@ -40,6 +40,7 @@ imports the pool (not in a container).
 - [`daemon`](daemon.md): run the mover every night (systemd service)
 - [`run-once`](run-once.md): move files to the HDDs now (manual run)
 - [`move`](move.md): move files to the HDDs or the SSD now
+- [`explain`](explain.md): say why files are on the SSD or the HDDs
 - [`recover`](recover.md): close windows left open by a crash
 - [`completion`](completion.md): print a shell completion script
 - [`help`](help.md): show this help or the guide pages of all commands

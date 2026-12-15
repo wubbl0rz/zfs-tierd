@@ -21,6 +21,14 @@
   last N days. `run-once` and the daemon (emergency runs included) keep
   the last 200 runs of up to 90 days in `runs.jsonl` in the state
   directory.
+- New `zfs-tierd explain PATH...`: says where a file's data is (SSD,
+  HDDs, split), what the next run does with it, the rule that keeps it
+  on the SSD (pinned pattern, `min_age` with the night it moves, size
+  rules, keep entry, open, immutable, data in metadata, shared with a
+  snapshot or clone origin) and where new writes go. A directory is
+  summed up by reason (`-v`: every file). It uses the mover's own
+  selection, takes no lock and changes nothing; a single file is read
+  with `zdb` on its own object only.
 - `zfs-tierd config` replaces `setup` and its checklist. `config` shows
   the config with its defaults, a table of the datasets, the pool
   findings and the datasets that can be added (with reason and fix for

@@ -87,6 +87,12 @@ type Env struct {
 	// Target makes the run a move (zfs-tierd move): only the
 	// files of its targets are selected, to the HDDs or to the SSD.
 	Target *Target
+	// explain marks the files of an explain run (Explain): its items
+	// only name files, the plan is a night's; nil otherwise.
+	explain *Target
+	// walk scans a member (nil: scan.WalkChanged); explain of one file
+	// scans only that file.
+	walk func(m *Member, since time.Time) (*scan.Tree, error)
 	// keep is the keep list (StateDir, read once per Env).
 	keep     []KeepEntry
 	keepRead bool
@@ -238,6 +244,10 @@ type Member struct {
 	target []int32
 	toSSD  bool
 	kept   []int32
+	// explain (explain runs): per tree position the item covering the
+	// file, -1 if none; explained keeps the placement of those files.
+	explain   []int32
+	explained []zfs.FileMap
 }
 
 // Placements is the inventory of a member's files, sorted by object: a
@@ -298,6 +308,9 @@ func (m *Member) placed(f zfs.FileMap, pinned []string) {
 	i, ok := m.Tree.Index(f.Obj)
 	if !ok {
 		return
+	}
+	if m.explain != nil && m.explain[i] >= 0 {
+		m.explained = append(m.explained, f)
 	}
 	if onHDD && m.toSSD && m.target != nil && m.target[i] >= 0 {
 		onHDD = false // move --target ssd needs its HDD blocks
@@ -857,7 +870,11 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 	members := p.Members[:0]
 	var scanErr error
 	for _, m := range p.Members {
-		m.Tree, err = scan.WalkChanged(m.Mountpoint, since)
+		if e.walk != nil {
+			m.Tree, err = e.walk(m, since)
+		} else {
+			m.Tree, err = scan.WalkChanged(m.Mountpoint, since)
+		}
 		if err != nil {
 			// Only this member is left out: one unreadable filesystem
 			// (a container's) does not stop the rest of the tree.
@@ -895,6 +912,14 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 // markMembers finds the files of p's members covered by a target of a
 // move run (Env.Target) or, in a night run, by an entry of the keep list.
 func (e *Env) markMembers(p *Plan) {
+	if e.explain != nil {
+		for _, m := range p.Members {
+			ms, whole := e.explain.marks(p.Dataset.Name, m.Name)
+			if len(ms) > 0 || whole >= 0 {
+				m.explain = cover(m.Tree, ms, whole)
+			}
+		}
+	}
 	if e.Target != nil {
 		for _, m := range p.Members {
 			ms, whole := e.Target.marks(p.Dataset.Name, m.Name)

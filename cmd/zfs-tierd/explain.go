@@ -1,0 +1,703 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+)
+
+// explainWhen is how explain writes a time of the schedule.
+const explainWhen = "Mon 2 Jan 15:04"
+
+// cmdExplain says for each path why its data is where it is: a file
+// with its verdict, a directory as a summary (-v: every file). It plans
+// like a night with the mover's own code, takes no lock and changes
+// nothing (zpool sync aside). Exit 0 when every path was explained, 1 if
+// a plan failed, 2 for a wrong path.
+func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, verbose bool, paths []string) int {
+	cfg, ok := loadConfig(log, configPath, stateDir)
+	if !ok {
+		return 1
+	}
+	vs, err := c.Versions(ctx)
+	if err != nil {
+		// Without the version every version gate stays closed.
+		log.Warn("cannot determine ZFS version", "err", err)
+	}
+	x := &explainer{log: log, out: out, c: c, cfg: cfg, kmod: vs.Kmod, now: time.Now(), verbose: verbose,
+		busy: runWindows(ctx, log, c, lockPath), g: newGuard(log, c, cfg, false)}
+	x.res = &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets, Mountpoints: true,
+		Warn: func(msg string, attrs ...any) { log.Info(msg, dropAttr(attrs, "fix")...) }}
+	code := 0
+	for i, p := range paths {
+		if ctx.Err() != nil {
+			return 1 // run turns it into the code of the signal
+		}
+		if out != nil && i > 0 {
+			out.Println("")
+		}
+		code = max(code, x.explain(ctx, p))
+	}
+	return code
+}
+
+// explainer holds what every path of one explain call shares.
+type explainer struct {
+	log  *slog.Logger
+	out  *ui.Out
+	c    *zfs.Client
+	cfg  *config.Config
+	kmod zfs.Version
+	now  time.Time
+	busy map[string]string // datasets with the window of a running run
+	g    *guard
+	res  *mover.Resolver
+	// verbose: list every file of a directory.
+	verbose bool
+}
+
+// explain explains one path and returns its exit code.
+func (x *explainer) explain(ctx context.Context, arg string) int {
+	it, err := x.res.Path(ctx, arg)
+	var te *mover.TargetError
+	switch {
+	case errors.As(err, &te) && te.Outside:
+		why, hint := te.Msg, te.Hint
+		if d := x.disabledOf(ctx, arg); d != "" {
+			why, hint = "dataset "+d+" is disabled in the config", ""
+		}
+		x.outside(arg, why, hint)
+		return 0
+	case errors.As(err, &te):
+		attrs := []any{"path", arg, "reason", te.Msg}
+		if te.Hint != "" {
+			attrs = append(attrs, "hint", te.Hint)
+		}
+		x.log.Error("cannot explain this path", attrs...)
+		return 2
+	case err != nil:
+		x.log.Error("cannot read the dataset trees", "err", err)
+		return 1
+	}
+	var d config.Dataset
+	for _, cd := range x.cfg.Datasets {
+		if cd.Name == it.Dataset {
+			d = cd
+		}
+	}
+	if j, ok := x.busy[d.Name]; ok {
+		x.outside(arg, "a run is moving files of "+d.Name+" now (journal "+j+")", "explain again after the run")
+		return 0
+	}
+	if skip, bad := x.g.enter(ctx, d.Pool()); skip != "" {
+		x.outside(arg, "pool "+d.Pool()+": "+skip+", nothing moves", "zfs-tierd check")
+		if bad {
+			return 1
+		}
+		return 0
+	}
+	env := mover.NewEnv(x.g.c, x.log)
+	env.Safety = mover.Safety{Kmod: x.kmod, Physical: x.cfg.RewriteFlags.Physical}
+	env.StateDir = x.cfg.StateDir // read only
+	fl, err := resolveFlags(ctx, x.c, x.cfg.RewriteFlags, rewrite.CapabilitiesFor(x.kmod), d.Pool())
+	if err != nil {
+		x.log.Error("cannot use pool", "pool", d.Pool(), "err", err)
+		return 1
+	}
+	env.SkipCloned = fl.SkipCloned
+	nw := x.newWrites(ctx, it.Member)
+
+	if !it.IsDir && !it.Whole {
+		e, _, err := env.ExplainFile(ctx, d, x.cfg.Names(), it)
+		if err == nil {
+			x.showFile(arg, d, e, nw)
+			return 0
+		}
+		if !errors.Is(err, mover.ErrLinks) {
+			return x.planFailed(ctx, arg, d, err)
+		}
+		// Hard links: the scan of the filesystem finds the other paths.
+	}
+	showProgress(x.out, d.Name+"  planning (scan and zdb of the pool)")
+	sum := &dirSum{verbose: x.verbose}
+	var one *mover.Explained
+	_, err = env.Explain(ctx, d, x.cfg.Names(), &mover.Target{Items: []mover.TargetItem{it}}, func(e mover.Explained) {
+		if !it.IsDir && !it.Whole {
+			one = &e
+			return
+		}
+		sum.add(x.verdict(d, e))
+	})
+	showProgress(x.out, "")
+	if err != nil {
+		return x.planFailed(ctx, arg, d, err)
+	}
+	if !it.IsDir && !it.Whole {
+		if one == nil {
+			x.log.Error("file not found in the plan", "path", arg, "dataset", d.Name)
+			return 1
+		}
+		x.showFile(arg, d, *one, nw)
+		return 0
+	}
+	x.showDir(arg, it, d, sum, nw)
+	return 0
+}
+
+// planFailed reports a plan that failed (a skipped dataset is an
+// answer).
+func (x *explainer) planFailed(ctx context.Context, arg string, d config.Dataset, err error) int {
+	showProgress(x.out, "")
+	if mover.IsSkip(err) {
+		x.outside(arg, "dataset "+d.Name+" skipped: "+strings.TrimPrefix(err.Error(), "skipped: "), "zfs-tierd check")
+		return 0
+	}
+	if stoppedBy(ctx, err) {
+		return 1
+	}
+	logPlanError(x.log, "dataset cannot be planned", d.Name, err)
+	return 1
+}
+
+// disabledOf returns the disabled configured dataset whose mountpoint
+// holds arg, "" if none.
+func (x *explainer) disabledOf(ctx context.Context, arg string) string {
+	abs, err := filepath.Abs(arg)
+	if err != nil {
+		return ""
+	}
+	for _, d := range x.cfg.Datasets {
+		if d.IsEnabled() {
+			continue
+		}
+		props, err := x.c.DatasetProps(ctx, d.Name, "mountpoint")
+		if err != nil {
+			continue
+		}
+		mp := filepath.Clean(props["mountpoint"].Value)
+		if filepath.IsAbs(mp) && (abs == mp || strings.HasPrefix(abs, strings.TrimSuffix(mp, "/")+"/")) {
+			return d.Name
+		}
+	}
+	return ""
+}
+
+// outside shows a path the mover never looks at, and why.
+func (x *explainer) outside(arg, why, hint string) {
+	if x.out == nil {
+		attrs := []any{"path", arg, "reason", why}
+		if hint != "" {
+			attrs = append(attrs, "hint", hint)
+		}
+		x.log.Info("never moved", attrs...)
+		return
+	}
+	x.out.Println(x.out.Bold(ui.Safe(arg)))
+	lines := [][2]string{{"never moved", why}}
+	if hint != "" {
+		lines = append(lines, [2]string{"see", hint})
+	}
+	printPairs(x.out, lines)
+}
+
+// newWrites says where new writes to the files of member go: blocks up
+// to special_small_blocks land on the SSD.
+type newWrites struct {
+	ssb, recordsize uint64
+	known           bool
+}
+
+func (x *explainer) newWrites(ctx context.Context, member string) newWrites {
+	props, err := x.c.DatasetProps(ctx, member, zfs.PropSpecialSmallBlocks, "recordsize")
+	if err != nil {
+		x.log.Debug("cannot read special_small_blocks", "member", member, "err", err)
+		return newWrites{}
+	}
+	ssb, err1 := strconv.ParseUint(props[zfs.PropSpecialSmallBlocks].Value, 10, 64)
+	rs, err2 := strconv.ParseUint(props["recordsize"].Value, 10, 64)
+	if err1 != nil || err2 != nil {
+		return newWrites{}
+	}
+	return newWrites{ssb: ssb, recordsize: rs, known: true}
+}
+
+// text says where writes of blocks of size block go (0: the
+// recordsize).
+func (n newWrites) text(block uint64) string {
+	if !n.known {
+		return ""
+	}
+	what := "block size"
+	if block == 0 {
+		block, what = n.recordsize, "recordsize"
+	}
+	if n.ssb > 0 && block <= n.ssb {
+		return fmt.Sprintf("SSD (%s %s <= special_small_blocks %s)", what, mover.HumanBytes(block), mover.HumanBytes(n.ssb))
+	}
+	return fmt.Sprintf("HDDs (%s %s > special_small_blocks %s)", what, mover.HumanBytes(block), mover.HumanBytes(n.ssb))
+}
+
+// verdictOf is the verdict of one file in words.
+type verdictOf struct {
+	e mover.Explained
+	// stay is why it stays on the SSD ("" if it moves or has nothing
+	// there); group the same text for all files kept for that reason.
+	stay string
+	// at is when it moves (zero: not by itself, or the next run).
+	at time.Time
+	// next: the next run moves it (at is that run's start).
+	next bool
+}
+
+// verdict puts the mover's verdict on e into words.
+func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
+	v := verdictOf{e: e}
+	sched := x.cfg.Schedule
+	minAge := time.Duration(d.Rules.MinAge)
+	switch e.Action {
+	case mover.ActMove:
+		v.at, v.next = sched.NextStart(x.now), true
+		return v
+	case "":
+		return v
+	}
+	v.stay = reasonText(e, d.Rules)
+	switch e.Reason {
+	case mover.SkipYoung:
+		v.at = movesAt(sched, e.File.Ctime.Add(minAge), x.now)
+	case mover.SkipKept:
+		if e.Kept != nil {
+			due := e.Kept.Until
+			if young := e.File.Ctime.Add(minAge); young.After(due) {
+				due = young
+			}
+			v.at = movesAt(sched, due, x.now)
+		}
+	case mover.SkipChanged, mover.SkipOpen, mover.SkipSpace:
+		// Tried again at the next run.
+		v.at = sched.NextStart(x.now)
+	}
+	return v
+}
+
+// movesAt returns the start of the first run at which a file old enough
+// from due on is no longer young: the first window start at or after
+// due, the next one if due has passed. Wall clock of the schedule,
+// computed per day (config.Schedule): DST-safe.
+func movesAt(s config.Schedule, due, now time.Time) time.Time {
+	if !due.After(now) {
+		return s.NextStart(now)
+	}
+	return s.NextStart(due.Add(-time.Nanosecond))
+}
+
+// reasonText says why the mover leaves the SSD data of e where it is.
+func reasonText(e mover.Explained, r config.Rules) string {
+	switch e.Reason {
+	case mover.SkipPinned:
+		return fmt.Sprintf("pinned by %q", e.Pinned)
+	case mover.SkipYoung:
+		return "younger than min_age (" + r.MinAge.String() + ")"
+	case mover.SkipSmall:
+		return "smaller than min_size (" + r.MinSize.String() + ")"
+	case mover.SkipLarge:
+		return "larger than max_size (" + r.MaxSize.String() + ")"
+	case mover.SkipOpen:
+		return "open for writing"
+	case mover.SkipChanged:
+		return "changed during the scan"
+	case mover.SkipImmutable:
+		return "immutable (chattr +i)"
+	case mover.SkipAppendOnly:
+		return "append-only (chattr +a)"
+	case mover.SkipQuota:
+		return "owner or group at its quota"
+	case mover.SkipInMetadata:
+		return "data stored in metadata (no data block)"
+	case mover.SkipSharedSnapshot:
+		return "shared with snapshot " + e.SharedWith
+	case mover.SkipSharedClone:
+		return "shared with clone origin " + e.SharedWith
+	case mover.SkipBlockCloned:
+		return "block-cloned (zfs rewrite -C keeps it)"
+	case mover.SkipKept:
+		if e.Kept != nil {
+			return fmt.Sprintf("kept by move --target ssd %s", e.Kept.Path)
+		}
+		return "kept by move --target ssd"
+	case mover.SkipSpace:
+		return "no space on the HDDs or under the quota"
+	case mover.SkipIndirect:
+		return "blocks on a removed vdev"
+	case mover.SkipLinkUnread:
+		return "a hard link lies below an unreadable directory"
+	case mover.SkipUnparseable:
+		return "zdb output not understood"
+	}
+	return string(e.Reason)
+}
+
+// where says where the bytes of e are now.
+func where(e mover.Explained) string {
+	total := e.SSD + e.HDD + e.Unknown
+	pct := func(n uint64) string { return strconv.FormatUint((n*100+total/2)/total, 10) + "%" }
+	switch {
+	case total == 0 && e.Reason == mover.SkipInMetadata:
+		return "SSD (data in metadata)"
+	case total == 0:
+		return "no data blocks (empty file)"
+	case e.HDD == 0 && e.Unknown == 0:
+		return "SSD, " + mover.HumanBytes(e.SSD)
+	case e.SSD == 0 && e.Unknown == 0:
+		return "HDDs, " + mover.HumanBytes(e.HDD)
+	}
+	var parts []string
+	if e.SSD > 0 {
+		parts = append(parts, fmt.Sprintf("%s on the SSD (%s)", mover.HumanBytes(e.SSD), pct(e.SSD)))
+	}
+	if e.HDD > 0 {
+		parts = append(parts, fmt.Sprintf("%s on the HDDs (%s)", mover.HumanBytes(e.HDD), pct(e.HDD)))
+	}
+	if e.Unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%s on a removed vdev (%s)", mover.HumanBytes(e.Unknown), pct(e.Unknown)))
+	}
+	return "split: " + strings.Join(parts, ", ")
+}
+
+// nextText is the "next run" line of a file.
+func nextText(v verdictOf) string {
+	e := v.e
+	switch {
+	case e.Action == mover.ActMove && e.Partial:
+		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", mover.HumanBytes(e.Move), v.at.Format(explainWhen))
+	case e.Action == mover.ActMove:
+		return fmt.Sprintf("moves %s to the HDDs, %s", mover.HumanBytes(e.Move), v.at.Format(explainWhen))
+	case v.stay != "":
+		return "stays on the SSD: " + v.stay
+	case e.Back > 0:
+		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", mover.HumanBytes(e.Back), e.Pinned)
+	case e.SSD == 0 && e.HDD > 0:
+		return "nothing to move: already on the HDDs"
+	}
+	return "nothing to move"
+}
+
+// dsText names the dataset and, if it is another one, the tree member.
+func dsText(d config.Dataset, e mover.Explained) string {
+	if e.Member.Name == d.Name {
+		return d.Name
+	}
+	return d.Name + ", tree member " + e.Member.Name
+}
+
+// showFile shows the verdict of one file.
+func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw newWrites) {
+	v := x.verdict(d, e)
+	writes := nw.text(uint64(e.File.Blksize))
+	if x.out == nil {
+		attrs := []any{"path", arg, "dataset", d.Name, "member", e.Member.Name,
+			"on_ssd", mover.HumanBytes(e.SSD), "on_hdd", mover.HumanBytes(e.HDD), "action", cmp.Or(string(e.Action), "none")}
+		if e.Action == mover.ActMove {
+			attrs = append(attrs, "bytes", mover.HumanBytes(e.Move))
+		}
+		if e.Reason != "" {
+			attrs = append(attrs, "reason", string(e.Reason))
+		}
+		attrs = append(attrs, fileAttrs(v)...)
+		if writes != "" {
+			attrs = append(attrs, "new_writes", writes)
+		}
+		x.log.Info("explain", attrs...)
+		return
+	}
+	lines := [][2]string{{"where", where(e)}, {"next run", nextText(v)}}
+	if !v.at.IsZero() && !v.next {
+		lines = append(lines, [2]string{"moves", fmt.Sprintf("night of %s (changed %s)",
+			v.at.Format(explainWhen), e.File.Ctime.Local().Format(explainWhen))})
+	} else if !v.at.IsZero() && e.Action != mover.ActMove {
+		lines = append(lines, [2]string{"moves", "tried again " + v.at.Format(explainWhen)})
+	}
+	lines = append(lines, extraLines(e)...)
+	lines = append(lines, [2]string{"dataset", dsText(d, e)})
+	if writes != "" {
+		lines = append(lines, [2]string{"new writes", writes})
+	}
+	x.out.Println(x.out.Bold(ui.Safe(arg)))
+	printPairs(x.out, lines)
+}
+
+// fileAttrs are the log attributes of a verdict beyond the action.
+func fileAttrs(v verdictOf) []any {
+	e := v.e
+	var attrs []any
+	if v.stay != "" {
+		attrs = append(attrs, "stays", v.stay)
+	}
+	if !v.at.IsZero() {
+		attrs = append(attrs, "moves_at", v.at.Format(logx.Minute))
+	}
+	if e.Pinned != "" {
+		attrs = append(attrs, "pinned", e.Pinned)
+	}
+	if e.Kept != nil {
+		attrs = append(attrs, "kept_until", e.Kept.Until.Local().Format(logx.Minute))
+	}
+	if e.Shared > 0 {
+		attrs = append(attrs, "shared", mover.HumanBytes(e.Shared), "shared_with", e.SharedWith)
+	}
+	if e.Back > 0 {
+		attrs = append(attrs, "back_to_ssd", mover.HumanBytes(e.Back))
+	}
+	return attrs
+}
+
+// extraLines are the notes of a file beyond its verdict: pinned data
+// brought back, shared bytes left behind, a keep entry.
+func extraLines(e mover.Explained) [][2]string {
+	var ls [][2]string
+	if e.Back > 0 && e.Action != "" {
+		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD (pinned by %q)", mover.HumanBytes(e.Back), e.Pinned)})
+	}
+	if e.Shared > 0 && e.Action == mover.ActMove {
+		what := "snapshot"
+		if e.SharedWhy == mover.SkipSharedClone {
+			what = "clone origin"
+		}
+		if e.SharedWhy == mover.SkipBlockCloned {
+			ls = append(ls, [2]string{"stays", mover.HumanBytes(e.Shared) + " block-cloned"})
+		} else {
+			ls = append(ls, [2]string{"stays", fmt.Sprintf("%s shared with %s %s", mover.HumanBytes(e.Shared), what, e.SharedWith)})
+		}
+	}
+	if e.Kept != nil {
+		ls = append(ls, [2]string{"keep list", fmt.Sprintf("%s until %s", e.Kept.Path, e.Kept.Until.Local().Format(explainWhen))})
+	}
+	return ls
+}
+
+// printPairs prints "label  value" lines, the labels aligned.
+func printPairs(out *ui.Out, lines [][2]string) {
+	w := 0
+	for _, l := range lines {
+		w = max(w, len(l[0]))
+	}
+	for _, l := range lines {
+		out.Println(fmt.Sprintf("  %-*s  %s", w, l[0], ui.Safe(l[1])))
+	}
+}
+
+// dirSum sums the verdicts of the files of a directory.
+type dirSum struct {
+	files             int
+	size              uint64
+	ssd, hdd, unknown uint64
+	move              mover.Tally
+	back              mover.Tally
+	stays             map[string]*stayGroup
+	verbose           bool
+	list              []verdictOf
+	members           map[string]bool
+}
+
+// stayGroup is one reason files stay on the SSD.
+type stayGroup struct {
+	reason mover.Reason
+	files  int
+	bytes  uint64
+	at     time.Time // the earliest move of its files (zero: none)
+}
+
+func (s *dirSum) add(v verdictOf) {
+	e := v.e
+	s.files++
+	s.size += uint64(max(e.File.Size, 0))
+	s.ssd += e.SSD
+	s.hdd += e.HDD
+	s.unknown += e.Unknown
+	if s.members == nil {
+		s.members = map[string]bool{}
+	}
+	s.members[e.Member.Name] = true
+	if e.Action == mover.ActMove {
+		s.move.Files++
+		s.move.Bytes += e.Move
+	}
+	if e.Back > 0 {
+		s.back.Files++
+		s.back.Bytes += e.Back
+	}
+	if v.stay != "" {
+		if s.stays == nil {
+			s.stays = map[string]*stayGroup{}
+		}
+		g := s.stays[v.stay]
+		if g == nil {
+			g = &stayGroup{reason: e.Reason}
+			s.stays[v.stay] = g
+		}
+		g.files++
+		g.bytes += e.SSD
+		if !v.at.IsZero() && (g.at.IsZero() || v.at.Before(g.at)) {
+			g.at = v.at
+		}
+	}
+	if s.verbose {
+		s.list = append(s.list, v)
+	}
+}
+
+// stayOrder returns the reasons, most files first.
+func (s *dirSum) stayOrder() []string {
+	keys := make([]string, 0, len(s.stays))
+	for k := range s.stays {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(cmp.Compare(s.stays[b].files, s.stays[a].files), cmp.Compare(a, b))
+	})
+	return keys
+}
+
+// showDir shows the summary of a directory (or a whole member), with
+// --verbose every file.
+func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s *dirSum, nw newWrites) {
+	next := x.cfg.Schedule.NextStart(x.now)
+	writes := nw.text(0)
+	if x.out == nil {
+		attrs := []any{"path", arg, "dataset", d.Name, "member", it.Member, "files", s.files, "bytes", mover.HumanBytes(s.size),
+			"on_ssd", mover.HumanBytes(s.ssd), "on_hdd", mover.HumanBytes(s.hdd),
+			slog.Group("move", "files", s.move.Files, "bytes", mover.HumanBytes(s.move.Bytes)), "next_run", next.Format(logx.Minute)}
+		if s.back.Files > 0 {
+			attrs = append(attrs, slog.Group("back_to_ssd", "files", s.back.Files, "bytes", mover.HumanBytes(s.back.Bytes)))
+		}
+		if writes != "" {
+			attrs = append(attrs, "new_writes", writes)
+		}
+		x.log.Info("explain", attrs...)
+		for _, k := range s.stayOrder() {
+			g := s.stays[k]
+			attrs := []any{"path", arg, "reason", string(g.reason), "stays", k, "files", g.files, "on_ssd", mover.HumanBytes(g.bytes)}
+			if !g.at.IsZero() {
+				attrs = append(attrs, "first_moves_at", g.at.Format(logx.Minute))
+			}
+			x.log.Info("explain stays", attrs...)
+		}
+		for _, v := range s.list {
+			x.log.Info("explain file", append([]any{"path", filepath.Join(v.e.Member.Mountpoint, v.e.File.Paths[0]),
+				"on_ssd", mover.HumanBytes(v.e.SSD), "on_hdd", mover.HumanBytes(v.e.HDD),
+				"action", cmp.Or(string(v.e.Action), "none")}, fileAttrs(v)...)...)
+		}
+		return
+	}
+	name := arg
+	if it.Whole {
+		name += " (dataset " + it.Member + ")"
+	} else if !strings.HasSuffix(name, "/") {
+		name += "/"
+	}
+	lines := [][2]string{{"files", fmt.Sprintf("%d, %s", s.files, mover.HumanBytes(s.size))}}
+	pos := []string{mover.HumanBytes(s.ssd) + " on the SSD", mover.HumanBytes(s.hdd) + " on the HDDs"}
+	if s.unknown > 0 {
+		pos = append(pos, mover.HumanBytes(s.unknown)+" on a removed vdev")
+	}
+	lines = append(lines, [2]string{"where", strings.Join(pos, ", ")})
+	if s.move.Files > 0 {
+		lines = append(lines, [2]string{"next run", fmt.Sprintf("moves %s, %s, %s", ui.Plural(s.move.Files, "file"),
+			mover.HumanBytes(s.move.Bytes), next.Format(explainWhen))})
+	} else {
+		lines = append(lines, [2]string{"next run", "nothing to move"})
+	}
+	if s.back.Files > 0 {
+		lines = append(lines, [2]string{"correction", fmt.Sprintf("brings %s of %s back to the SSD (pinned)",
+			mover.HumanBytes(s.back.Bytes), ui.Plural(s.back.Files, "file"))})
+	}
+	for i, k := range s.stayOrder() {
+		g := s.stays[k]
+		t := fmt.Sprintf("%s, %s: %s", ui.Plural(g.files, "file"), mover.HumanBytes(g.bytes), k)
+		if !g.at.IsZero() {
+			t += "; first moves " + g.at.Format(explainWhen)
+		}
+		label := ""
+		if i == 0 {
+			label = "stays"
+		}
+		lines = append(lines, [2]string{label, t})
+	}
+	ds := d.Name
+	if it.Member != d.Name {
+		ds += ", tree member " + it.Member
+	}
+	if len(s.members) > 1 {
+		ds += fmt.Sprintf(" (%d filesystems)", len(s.members))
+	}
+	lines = append(lines, [2]string{"dataset", ds})
+	if writes != "" {
+		lines = append(lines, [2]string{"new writes", writes})
+	}
+	x.out.Println(x.out.Bold(ui.Safe(name)))
+	printPairs(x.out, lines)
+	if len(s.list) == 0 {
+		return
+	}
+	x.out.Println("")
+	slices.SortFunc(s.list, func(a, b verdictOf) int { return cmp.Compare(a.e.Shown, b.e.Shown) })
+	tb := x.out.NewTable(ui.Col{Name: "FILE"}, ui.Col{Name: "ON SSD", Right: true}, ui.Col{Name: "ON HDD", Right: true},
+		ui.Col{Name: "VERDICT"})
+	var rows [][]string
+	for _, v := range s.list {
+		rows = append(rows, []string{ui.Safe(v.e.Shown), zeroBytes(v.e.SSD), zeroBytes(v.e.HDD), shortVerdict(v)})
+	}
+	tb.Rows(rows)
+}
+
+// shortVerdict is the verdict of a file for the table of -v.
+func shortVerdict(v verdictOf) string {
+	e := v.e
+	switch {
+	case e.Action == mover.ActMove:
+		return "moves next run"
+	case v.stay != "" && !v.at.IsZero():
+		return "stays: " + v.stay + "; moves " + v.at.Format(explainWhen)
+	case v.stay != "":
+		return "stays: " + v.stay
+	case e.Back > 0:
+		return fmt.Sprintf("back to the SSD: pinned by %q", e.Pinned)
+	case e.HDD > 0:
+		return "on the HDDs"
+	}
+	return "-"
+}
+
+func zeroBytes(n uint64) string {
+	if n == 0 {
+		return "0"
+	}
+	return mover.HumanBytes(n)
+}
+
+// dropAttr removes the attribute name from attrs (key, value pairs).
+func dropAttr(attrs []any, name string) []any {
+	var out []any
+	for i := 0; i+1 < len(attrs); i += 2 {
+		if attrs[i] == name {
+			continue
+		}
+		out = append(out, attrs[i], attrs[i+1])
+	}
+	return out
+}

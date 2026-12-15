@@ -230,6 +230,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			return cmdRunOnceEmergency(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.minAge)
 		}
 		return cmdRunOnce(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.now, o.minAge)
+	case "explain":
+		return cmdExplain(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.verbose, o.args)
 	case "move":
 		return cmdMove(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock,
 			moveArgs{to: mover.Tier(o.target), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})

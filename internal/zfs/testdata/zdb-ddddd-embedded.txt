@@ -1,0 +1,26 @@
+Dataset tiertest-explain/data [ZPL], ID 152, cr_txg 8, 6.23M, 19 objects, rootbp DVA[0]=<1:4110000:1000> DVA[1]=<1:6070000:1000> [L0 DMU objset] fletcher4 uncompressed unencrypted LE contiguous unique double size=1000L/1000P birth=190L/190P fill=19 cksum=000000132e778c57:000036d51a8dd2cd:00530d2c28866fe4:582ca3d439bc000f
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       128    1   128K    512      0     512    512  100.00  ZFS plain file
+                                               176   bonus  System attributes
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED 
+	dnode maxblkid: 0
+	path	/tiny.txt
+	uid     0
+	gid     0
+	atime	Tue Dec 15 19:03:00 2026
+	mtime	Tue Dec 15 19:03:00 2026
+	ctime	Tue Dec 15 19:03:00 2026
+	crtime	Tue Dec 15 19:03:00 2026
+	gen	10
+	mode	100644
+	size	3
+	parent	34
+	links	1
+	pflags	840800000004
+	projid	0
+Indirect blocks:
+               0 L0 EMBEDDED et=0 200L/13P B=10
+
+		segment [0000000000000000, 0000000000000200) size   512
+

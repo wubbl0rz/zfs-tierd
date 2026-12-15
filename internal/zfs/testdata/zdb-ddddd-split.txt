@@ -1,0 +1,30 @@
+Dataset tiertest-explain/data [ZPL], ID 152, cr_txg 8, 6.23M, 19 objects, rootbp DVA[0]=<1:4110000:1000> DVA[1]=<1:6070000:1000> [L0 DMU objset] fletcher4 uncompressed unencrypted LE contiguous unique double size=1000L/1000P birth=190L/190P fill=19 cksum=000000132e778c57:000036d51a8dd2cd:00530d2c28866fe4:582ca3d439bc000f
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       769    2   128K   128K   520K     512   512K  100.00  ZFS plain file
+                                               176   bonus  System attributes
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED 
+	dnode maxblkid: 3
+	path	/split.bin
+	uid     0
+	gid     0
+	atime	Tue Dec 15 19:13:35 2026
+	mtime	Tue Dec 15 19:13:35 2026
+	ctime	Tue Dec 15 19:13:35 2026
+	crtime	Tue Dec 15 19:13:35 2026
+	gen	144
+	mode	100644
+	size	524288
+	parent	34
+	links	1
+	pflags	840800000004
+	projid	0
+Indirect blocks:
+               0 L1  1:853e000:1000 20000L/1000P F=4 B=148/148 cksum=0000009330c7b2c9:00020e79659b3baf:03b1058269d55105:6f0de87426501377
+               0  L0 0:4000000:20000 20000L/20000P F=1 B=148/148 cksum=00004021b28ec833:10069242534bcdb7:f893b91be51ac822:ddd2d98b3a462cc9
+           20000  L0 0:4020000:20000 20000L/20000P F=1 B=148/148 cksum=0000404164bbb025:100c491a07bb8de9:300764ba65e23d48:a59bc26673bb9f8c
+           40000  L0 1:154000:20000 20000L/20000P F=1 B=144/144 cksum=00003fcd536961ed:0fee70e0c72668c3:171ac2fc53506b84:2707f00826a78068
+           60000  L0 1:134000:20000 20000L/20000P F=1 B=144/144 cksum=00003fc195ac4c7f:0ff18c89a7a5ffe1:6330c53901b0c025:c9de639c6b1367bc
+
+		segment [0000000000000000, 0000000000080000) size  512K
+

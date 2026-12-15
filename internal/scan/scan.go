@@ -334,20 +334,25 @@ func (w *walker) entry(dfd int, dir int32, name string) (int, int32) {
 	if ctime.Before(w.since) {
 		return -1, 0
 	}
-	f := File{
+	f := fileOf(&st)
+	w.t.AddFile(dir, name, &f, st.Nlink)
+	return -1, 0
+}
+
+// fileOf is the File of a regular file's statx.
+func fileOf(st *unix.Statx_t) File {
+	return File{
 		Ino:        st.Ino,
 		Size:       int64(st.Size),
 		Mtime:      time.Unix(st.Mtime.Sec, int64(st.Mtime.Nsec)),
-		Ctime:      ctime,
+		Ctime:      time.Unix(st.Ctime.Sec, int64(st.Ctime.Nsec)),
 		Uid:        st.Uid,
 		Gid:        st.Gid,
 		Immutable:  st.Attributes&unix.STATX_ATTR_IMMUTABLE != 0,
 		AppendOnly: st.Attributes&unix.STATX_ATTR_APPEND != 0,
 		Blksize:    st.Blksize,
+		Btime:      btimeOf(st),
 	}
-	f.Btime = btimeOf(&st)
-	w.t.AddFile(dir, name, &f, st.Nlink)
-	return -1, 0
 }
 
 // btimeOf returns the creation time of st, zero if statx did not report

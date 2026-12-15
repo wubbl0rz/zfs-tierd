@@ -274,6 +274,18 @@ now. Show an overview first and ask; without a terminal, pass --yes.`,
 		flags: []flagSpec{flagTarget, flagDataset, flagYes, flagDryRun, flagVerbose, flagLock},
 	},
 	{
+		name: "explain", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
+		short: "say why files are on the SSD or the HDDs",
+		long: `Say where the data of a file is, whether the next run moves it, and if
+not, the rule that keeps it and when it will move. For a directory, sum
+up its files by reason. Take no lock and change nothing.`,
+		examples: []string{
+			"zfs-tierd explain /tank/data/db/main.sqlite",
+			"zfs-tierd explain -v /tank/data/photos   # every file with its reason",
+		},
+		flags: []flagSpec{flagVerbose, flagLock},
+	},
+	{
 		name:  "recover",
 		short: "close windows left open by a crash",
 		long: `Close tiering windows left open by a crash: restore special_small_blocks
@@ -352,7 +364,8 @@ func usageText() string {
 	for _, c := range commands {
 		fmt.Fprintf(&b, "  %-*s  %s\n", w, c.name, c.short)
 	}
-	b.WriteString("\nFlags (before or after the command):\n")
+	// No blank line: the help must stay within 20 lines.
+	b.WriteString("Flags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
 	b.WriteString(`
 Start with "zfs-tierd config". More: zfs-tierd COMMAND --help, help --guide

@@ -108,6 +108,9 @@ type TargetError struct {
 	Arg  string
 	Msg  string
 	Hint string // "" if none
+	// Outside: the path lies outside every usable tree (not in one, a
+	// disabled dataset, a skipped member): explain's answer, not an error.
+	Outside bool
 }
 
 func (e *TargetError) Error() string {
@@ -135,6 +138,9 @@ type Resolver struct {
 	// Warn receives notes about a target (a directory holding the
 	// mountpoint of another member, whose files it does not include).
 	Warn func(msg string, attrs ...any)
+	// Mountpoints: Path resolves a member's mountpoint as Dataset does
+	// (explain); move asks for --dataset instead.
+	Mountpoints bool
 
 	members []treeMember
 }
@@ -248,10 +254,16 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		}
 	}
 	if best == nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Hint: r.configured()}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Hint: r.configured(), Outside: true}
 	}
 	if best.skip != nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s: %s, skipped", best.name, best.skip.Reason), Hint: best.skip.Fix}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s: %s, skipped", best.name, best.skip.Reason), Hint: best.skip.Fix,
+			Outside: true}
+	}
+	if abs == best.mountpoint && r.Mountpoints {
+		it, err := r.Dataset(ctx, best.name)
+		it.Arg = arg
+		return it, err
 	}
 	if abs == best.mountpoint {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: "is the mountpoint of " + best.name,
