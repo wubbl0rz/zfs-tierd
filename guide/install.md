@@ -59,7 +59,7 @@ only closes windows left open by a crash. To turn tiering on:
 zfs-tierd config
 zfs-tierd config add tank/data
 zfs-tierd check
-zfs-tierd dry-run
+zfs-tierd run-once --dry-run
 systemctl reload zfs-tierd
 ```
 
@@ -106,7 +106,7 @@ cp /opt/zfs-tierd/zfs-tierd.service /etc/systemd/system/
 /opt/zfs-tierd/zfs-tierd config
 /opt/zfs-tierd/zfs-tierd config add tank/data
 /opt/zfs-tierd/zfs-tierd check
-/opt/zfs-tierd/zfs-tierd dry-run
+/opt/zfs-tierd/zfs-tierd run-once --dry-run
 systemctl daemon-reload
 systemctl enable --now zfs-tierd
 ```

@@ -64,7 +64,7 @@ type MarkerState struct {
 	Reguid bool
 }
 
-// Messages about pending markers (check, dry-run and the runs).
+// Messages about pending markers (check, dry runs and the runs).
 const (
 	MarkerPendingMsg    = "member away during a night: corrected when back"
 	MarkerForeignMsg    = "correction marker of another pool: the next run removes it"
@@ -194,7 +194,7 @@ func ClassifyMarkers(ctx context.Context, c *zfs.Client, datasets []config.Datas
 	return out, nil
 }
 
-// Reports returns the log lines about s for check and dry-run (and the
+// Reports returns the log lines about s for check and a dry run (and the
 // runs, for markers they do not correct now).
 func (s MarkerState) Reports() []PatternMsg {
 	var out []PatternMsg

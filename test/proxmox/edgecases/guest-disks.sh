@@ -52,14 +52,14 @@ setup)
 	where
 	;;
 open)
-	note "start VM 221 and CT 121; dry-run and run-once while they run"
+	note "start VM 221 and CT 121; dry run and run-once while they run"
 	rm -f $SER
 	qm start 221 && serial_wait 300
 	pct start 121; sleep 5
 	losetup -l
 	ls -l /proc/$(cat /var/run/qemu-server/221.pid)/fd | grep dirstore
 	config "00:00-23:59" 0
-	TAIL=40 run_t 300 dry-run -v
+	TAIL=40 run_t 300 run-once --dry-run -v
 	# a writer inside the CT during the run
 	pct exec 121 -- sh -c 'dd if=/dev/urandom of=/big bs=1M count=300 2>/dev/null; sync; sha256sum /big >/big.sha' &
 	W=$!
@@ -80,7 +80,7 @@ nights)
 		jq -c '.datasets[] | to_entries[] | {p: .value.path, n: .value.nights, l: .value.last}' /opt/zfs-tierd/open-files.json 2>/dev/null ||
 			cat /opt/zfs-tierd/open-files.json
 	done
-	TAIL=25 run_t 300 dry-run
+	TAIL=25 run_t 300 run-once --dry-run
 	TAIL=40 run_t 300 check
 	note "daemon log"
 	daemon_run 'WARN|ERROR|run finished'

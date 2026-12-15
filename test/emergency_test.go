@@ -178,14 +178,14 @@ func TestEmergencyNoProgress(t *testing.T) {
 	run(t, "zfs", "snapshot", ds+"@hold")
 	cfg := emgConfig(t, ds, "  min_age: 0")
 
-	// dry-run --emergency previews the run and changes nothing.
+	// run-once --dry-run --emergency previews the run and changes nothing.
 	before := specialFill(t, pool)
-	r := cli(t, nil, "--config", cfg, "dry-run", "--emergency")
+	r := cli(t, nil, "--config", cfg, "run-once", "--dry-run", "--emergency")
 	if r.code != 0 || r.find("emergency run preview") == nil {
-		t.Fatalf("dry-run --emergency exit %d:\n%s", r.code, r.raw)
+		t.Fatalf("--dry-run --emergency exit %d:\n%s", r.code, r.raw)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cfg), "emergency.json")); err == nil {
-		t.Error("dry-run wrote the emergency state")
+		t.Error("dry run wrote the emergency state")
 	}
 
 	r = cli(t, nil, "--config", cfg, "run-once", "--emergency")

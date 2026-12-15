@@ -50,7 +50,7 @@ func suspendScans(t *testing.T, own string) {
 	t.Cleanup(func() { os.WriteFile(scanSuspend, []byte(strings.TrimSpace(string(old))), 0o644) })
 }
 
-// statusOf returns the STATUS cell(s) of dataset ds in a dry-run or
+// statusOf returns the STATUS cell(s) of dataset ds in a dry run or
 // run-once table.
 func statusOf(t *testing.T, out, ds string) string {
 	t.Helper()
@@ -94,9 +94,9 @@ func TestHealthGate(t *testing.T) {
 	suspendScans(t, pool)
 	run(t, "zpool", "scrub", pool)
 	t.Cleanup(func() { exec.Command("zpool", "scrub", "-s", pool).Run() })
-	h := human(t, "--config", cfg, "dry-run")
+	h := human(t, "--config", cfg, "run-once", "--dry-run")
 	if h.code != 0 || statusOf(t, h.stdout, ds) != "skipped: scrub running" {
-		t.Errorf("dry-run during scrub: %s", h)
+		t.Errorf("dry run during scrub: %s", h)
 	}
 	h = human(t, "--config", cfg, "--now", "run-once")
 	if h.code != 0 || statusOf(t, h.stdout, ds) != "skipped: scrub running" || !strings.Contains(h.stderr, "pool skipped tonight") {
@@ -111,9 +111,9 @@ func TestHealthGate(t *testing.T) {
 	expectPlaces(t, placementPool(t, pool, ds, mp), onSSDAll)
 	// A paused scrub does no I/O: the pool is fine.
 	run(t, "zpool", "scrub", "-p", pool)
-	h = human(t, "--config", cfg, "dry-run")
+	h = human(t, "--config", cfg, "run-once", "--dry-run")
 	if h.code != 0 || statusOf(t, h.stdout, ds) != "ready" {
-		t.Errorf("dry-run with a paused scrub: %s", h)
+		t.Errorf("dry run with a paused scrub: %s", h)
 	}
 	run(t, "zpool", "scrub", "-s", pool)
 

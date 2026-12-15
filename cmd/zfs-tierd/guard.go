@@ -14,7 +14,7 @@ import (
 	"zfs-tierd/internal/zfs"
 )
 
-// guard keeps the pools of one run (or dry-run) healthy: it
+// guard keeps the pools of one run (or dry run) healthy: it
 // decides before the first dataset of a pool whether the pool may be
 // touched tonight, re-checks it between batches, and stops a pool after
 // a slow zfs/zpool/zdb command. Datasets run one after the other, so a
@@ -25,7 +25,7 @@ type guard struct {
 	c         *zfs.Client
 	statePath string
 	state     *health.State
-	save      bool // run: store the baseline; dry-run: read only
+	save      bool // run: store the baseline; dry run: read only
 
 	mu    sync.Mutex
 	cur   string

@@ -14,14 +14,14 @@
 #
 # Steps (in this order on a fresh VM; output goes to stdout):
 #   nfs-in-tree  NFS mounts inside tank/data (v4.2 and v3, deep), writers on
-#                them, server cut off with iptables: dry-run, check, run-once,
+#                them, server cut off with iptables: dry run, check, run-once,
 #                the daemon (HUP, stop) must not hang
 #   nfs-inode-clash  100 writers on a hung NFS mount whose inode numbers equal tier
 #                files' (export from a fresh dataset): the tier files still move
 #   nfs-over-member-child   hard NFS mount over a member's mountpoint, server cut off
 #   nfs-over-member-parent  the same over a parent directory of a member
 #   future-ctime files with a ctime 2 days ahead (clock moved, written, moved
-#                back): moved, not young, WARN in dry-run/check/run-once/daemon
+#                back): moved, not young, WARN in dry run/check/run-once/daemon
 #   guest-disks-setup guest-disks-open guest-disks-nights
 #   guest-disks-stopmove guest-disks-verify
 #                cirros VM (qcow2 + raw) and an Alpine CT (raw, loop) on a
@@ -30,7 +30,7 @@
 #                forward), moved after the stop, checksums equal, both boot
 #   ksmbd-writers  ksmbd share in tank/data, cifs mount in the guest: files an
 #                SMB client holds open for writing, reading, both, a local
-#                writer; dry-run, check, run-once while held and after
+#                writer; dry run, check, run-once while held and after
 #   linked-clones  CT templates in and outside tank/data with linked clones, a
 #                full clone, a VM (zvol) template with a linked clone: only what
 #                the clones wrote moves, HDD/special allocation before and after

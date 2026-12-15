@@ -20,7 +20,7 @@ esac
 mount -t nfs -o hard,vers=4.2 10.10.10.1:$SRV $MNT || exit 1
 config "00:00-23:59" 0
 note "server reachable, NFS over $MNT"
-TAIL=6 run_t 120 dry-run
+TAIL=6 run_t 120 run-once --dry-run
 iptables -I INPUT -d 10.10.10.1 -p tcp --dport 2049 -j DROP
 iptables -I OUTPUT -s 10.10.10.1 -p tcp --sport 2049 -j DROP
 sleep 5
@@ -28,7 +28,7 @@ timeout -s KILL 15 stat -f $MNT >/dev/null 2>&1; echo "stat -f $MNT: exit $? (13
 # let the attribute cache run out (acregmax/acdirmax 60 s)
 sleep 65
 note "server cut off"
-TAIL=6 run_t 90 dry-run
+TAIL=6 run_t 90 run-once --dry-run
 TAIL=8 run_t 90 check
 TAIL=6 run_t 90 run-once --now
 TAIL=6 run_t 90 recover

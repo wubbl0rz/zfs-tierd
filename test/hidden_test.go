@@ -53,9 +53,9 @@ func TestReceivedWindow(t *testing.T) {
 	if v, src := prop(t, cp, "special_small_blocks"); v != "0" || src != "received" {
 		t.Errorf("recover touched the copy: %s %s", v, src)
 	}
-	r = cli(t, nil, "--config", cfg, "dry-run")
+	r = cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if findRecv(r) == nil {
-		t.Errorf("dry-run: not reported\n%s", r.raw)
+		t.Errorf("dry run: not reported\n%s", r.raw)
 	}
 	// The fix.
 	run(t, "zfs", "set", "special_small_blocks=1048576", cp)

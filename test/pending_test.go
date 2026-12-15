@@ -364,7 +364,7 @@ func TestPendingReguid(t *testing.T) {
 }
 
 // A member with a pending marker correction is not moved until that
-// correction finished: dry-run shows it held back (INFO), run-once
+// correction finished: dry run shows it held back (INFO), run-once
 // corrects it first and then moves its old file.
 func TestPendingHeldFromMoves(t *testing.T) {
 	t.Parallel()
@@ -378,7 +378,7 @@ func TestPendingHeldFromMoves(t *testing.T) {
 	run(t, "zfs", "mount", na)
 	writeRandom(t, "/"+na+"/big.bin", MiB)
 	poolSync(t)
-	r = cli(t, nil, "--config", cfg, "dry-run")
+	r = cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	held := false
 	for _, l := range r.logs {
 		if l.msg() == "tree member skipped" && l.str("member") == na {
@@ -386,7 +386,7 @@ func TestPendingHeldFromMoves(t *testing.T) {
 		}
 	}
 	if !held {
-		t.Errorf("not held back in dry-run:\n%s", r.raw)
+		t.Errorf("not held back in dry run:\n%s", r.raw)
 	}
 	r = runOnce(t, cfg)
 	r.must(t, mover.MarkerDoneMsg)

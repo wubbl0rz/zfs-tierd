@@ -20,7 +20,7 @@ func TestMinAgeFlag(t *testing.T) {
 		{[]string{"--min-age", "7d", "run-once"}, 7 * 24 * time.Hour},
 		{[]string{"run-once", "--min-age=1d12h"}, 36 * time.Hour},
 		{[]string{"run-once", "--min-age", "0"}, 0},
-		{[]string{"dry-run", "--min-age", "1m", "-v"}, time.Minute},
+		{[]string{"run-once", "--dry-run", "--min-age", "1m", "-v"}, time.Minute},
 	} {
 		o, code, done, _, errs := parse(tc.args...)
 		if done || code != 0 || o.minAge == nil || time.Duration(*o.minAge) != tc.want {
@@ -42,18 +42,16 @@ func TestMinAgeFlag(t *testing.T) {
 		{[]string{"config", "add", "--min-age", "2h", "a/b"}, "flag --min-age is not valid for config add"},
 		{[]string{"run-once", "--min-age", "2x"}, `--min-age: invalid duration "2x" (e.g. 24h, 7d, 0)`},
 		{[]string{"run-once", "--min-age", "-1h"}, `--min-age: negative duration "-1h"`},
-		{[]string{"dry-run", "--min-age", ""}, "--min-age: empty duration"},
-		{[]string{"dry-run", "--min-age"}, "flag --min-age needs a value: --min-age DURATION"},
+		{[]string{"run-once", "--dry-run", "--min-age", ""}, "--min-age: empty duration"},
+		{[]string{"run-once", "--dry-run", "--min-age"}, "flag --min-age needs a value: --min-age DURATION"},
 	} {
 		_, code, done, _, errs := parse(tc.args...)
 		if !done || code != 2 || !strings.HasPrefix(errs, "zfs-tierd: ") || !strings.Contains(strings.SplitN(errs, "\n", 2)[0], tc.msg) {
 			t.Errorf("%v: code %d done %v stderr %q, want %q", tc.args, code, done, errs, tc.msg)
 		}
 	}
-	for _, name := range []string{"run-once", "dry-run"} {
-		if h := findCommand(name).helpText(); !strings.Contains(h, "--min-age DURATION") {
-			t.Errorf("%s help lacks --min-age:\n%s", name, h)
-		}
+	if h := findCommand("run-once").helpText(); !strings.Contains(h, "--min-age DURATION") {
+		t.Errorf("run-once help lacks --min-age:\n%s", h)
 	}
 }
 

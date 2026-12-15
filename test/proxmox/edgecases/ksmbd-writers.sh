@@ -51,8 +51,8 @@ cat /sys/class/ksmbd-control/stats 2>/dev/null
 
 config "00:00-23:59" 0
 show() { grep -E '^(ACTION|move|skip|error|warning)|smb/|moved' | grep -vE 'subvol-|zvols' | cut -c1-200; }
-note "dry-run -v (expected open: w-idle w-periodic rw local-w; move: r-only closed untouched)"
-timeout -s KILL 300 $Z dry-run -v 2>&1 | show
+note "run-once --dry-run -v (expected open: w-idle w-periodic rw local-w; move: r-only closed untouched)"
+timeout -s KILL 300 $Z run-once --dry-run -v 2>&1 | show
 note "check"
 timeout -s KILL 300 $Z --log-format text check 2>&1 | grep -E 'open|ERROR|WARN|smb' | cut -c1-300
 note "run-once --now -v"

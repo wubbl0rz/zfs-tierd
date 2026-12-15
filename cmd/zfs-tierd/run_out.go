@@ -13,7 +13,7 @@ import (
 	"zfs-tierd/internal/ui"
 )
 
-// dsRow is the summary of one dataset in dry-run and run-once.
+// dsRow is the summary of one dataset in run-once, with and without --dry-run.
 type dsRow struct {
 	Name    string
 	Status  string
@@ -34,7 +34,7 @@ type dsRow struct {
 	Outcomes       []mover.FileOutcome // verbose only
 }
 
-// report prints the dataset table of dry-run (run=false) and run-once.
+// report prints the dataset table of run-once: dry run (run=false) or real run.
 // Each row appears as soon as its dataset is done; with --verbose the
 // file tables come first and the summary table at the end.
 type report struct {

@@ -31,8 +31,8 @@ Log lines, errors, `check` findings, notes, prompts.
    A question without a terminal is an error naming the flag that
    answers it (`--yes`).
 6. A note `check` shows every time only when the user can act on it.
-7. Whatever `check` reports, `dry-run`, `run-once` and the daemon also
-   log (WARN/ERROR).
+7. Whatever `check` reports, `run-once` (also with `--dry-run`) and the
+   daemon also log (WARN/ERROR).
 
 ## --help
 

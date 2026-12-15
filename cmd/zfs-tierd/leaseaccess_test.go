@@ -12,7 +12,7 @@ import (
 )
 
 // A failed self-test of the open-file detection is an
-// ERROR with cause and fix, and dry-run (like every run) plans nothing.
+// ERROR with cause and fix, and dry run (like every run) plans nothing.
 func TestProcVisible(t *testing.T) {
 	old := leaseAccess
 	defer func() { leaseAccess = old }()
@@ -39,7 +39,7 @@ func TestProcVisible(t *testing.T) {
 }
 
 // A blocked openat2 (a seccomp filter) is an ERROR with cause and fix,
-// and dry-run plans nothing.
+// and dry run plans nothing.
 func TestOpenat2Blocked(t *testing.T) {
 	old := openat2Access
 	defer func() { openat2Access = old }()
@@ -84,7 +84,7 @@ func TestSendBlind(t *testing.T) {
 }
 
 // Missing CAP_SYS_ADMIN or CAP_DAC_OVERRIDE is an ERROR naming them
-// with the fix, and dry-run plans nothing; a missing CAP_FOWNER only
+// with the fix, and dry run plans nothing; a missing CAP_FOWNER only
 // warns.
 func TestCapsMissing(t *testing.T) {
 	oldC, oldF, oldL, oldO, oldS := capsAccess, fownerAccess, leaseAccess, openat2Access, sendAccess

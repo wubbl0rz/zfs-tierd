@@ -98,7 +98,7 @@ type moved struct {
 
 // Store reads and writes the state files of one directory. The zero
 // value (Dir "") keeps nothing: Begin returns a night that lives only in
-// memory (dry-run, unit tests without a config file).
+// memory (dry runs, unit tests without a config file).
 type Store struct {
 	Dir string
 }

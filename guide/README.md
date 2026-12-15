@@ -36,7 +36,6 @@ imports the pool (not in a container).
 
 - [`config`](config.md): show the config, add or remove datasets, edit it
 - [`check`](check.md): check pools and datasets, print the fixes
-- [`dry-run`](dry-run.md): show what the mover would move
 - [`daemon`](daemon.md): run the mover every night (systemd service)
 - [`run-once`](run-once.md): move files to the HDDs now (manual run)
 - [`move`](move.md): move files to the HDDs or the SSD now
@@ -62,7 +61,7 @@ They go before or after the command.
 1. `zfs-tierd config` lists the datasets that can be tiered;
    `zfs-tierd config add DATASET` writes the config.
 2. `zfs-tierd check`: fix what it reports.
-3. `zfs-tierd dry-run`: see what a night would move.
+3. `zfs-tierd run-once --dry-run`: see what a night would move.
 4. `systemctl enable --now zfs-tierd`, or `systemctl reload zfs-tierd`
    if the package already started it.
 
@@ -70,7 +69,7 @@ They go before or after the command.
 zfs-tierd config
 zfs-tierd config add tank/data
 zfs-tierd check
-zfs-tierd dry-run
+zfs-tierd run-once --dry-run
 systemctl enable --now zfs-tierd
 ```
 
@@ -119,7 +118,7 @@ writable by others; otherwise every command refuses them
 ## See also
 
 [zfs-tierd config](config.md), [zfs-tierd check](check.md),
-[zfs-tierd dry-run](dry-run.md), [zfs-tierd daemon](daemon.md),
-[zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
-[zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
-[zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).
+[zfs-tierd daemon](daemon.md), [zfs-tierd run-once](run-once.md),
+[zfs-tierd move](move.md), [zfs-tierd recover](recover.md),
+[zfs-tierd completion](completion.md), [zfs-tierd help](help.md),
+zfs(8), zpool(8), zfsprops(7).

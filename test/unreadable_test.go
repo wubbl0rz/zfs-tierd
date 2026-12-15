@@ -12,7 +12,7 @@ import (
 
 // A directory the scan cannot read (EIO, injected by the testhook build)
 // is skipped with everything below it and reported in check --full,
-// dry-run and run-once; the rest of the dataset is moved. A file with a
+// dry run and run-once; the rest of the dataset is moved. A file with a
 // hard link in it stays where it is (the rules may name that path).
 func TestUnreadableDir(t *testing.T) {
 	t.Parallel()
@@ -39,11 +39,11 @@ func TestUnreadableDir(t *testing.T) {
 	}
 	chk := cliEnv(t, env, nil, "--config", cfg, "check", "--full")
 	expect("check --full", chk)
-	dr := cliEnv(t, env, nil, "--config", cfg, "dry-run")
-	expect("dry-run", dr)
+	dr := cliEnv(t, env, nil, "--config", cfg, "run-once", "--dry-run")
+	expect("dry run", dr)
 	if p := dr.must(t, "plan"); dr.code != 0 || p.num("move.files") != 1 || p.num("skipped.unreadable") != 1 ||
 		p.str("skipped.link_unreadable") != "1 (1.0 MiB)" {
-		t.Errorf("dry-run exit %d, plan %v", dr.code, p)
+		t.Errorf("dry run exit %d, plan %v", dr.code, p)
 	}
 	r := cliEnv(t, env, nil, "--config", cfg, "--now", "run-once")
 	if r.code != 0 {

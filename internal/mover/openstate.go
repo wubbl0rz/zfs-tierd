@@ -19,7 +19,7 @@ import (
 // night and fills the SSD. The plan of run-once and the daemon counts,
 // per dataset, the consecutive nights each file of at least
 // OpenLargeSize was skipped as open (OpenStateFile in the state
-// directory); from OpenNights on every plan (dry-run too, without
+// directory); from OpenNights on every plan (dry runs too, without
 // saving) and check warn, naming the files.
 
 // OpenStateFile is the state file in the state directory.

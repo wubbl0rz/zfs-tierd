@@ -73,7 +73,7 @@ var completionCases = []struct {
 	line string
 	want string
 }{
-	{"zfs-tierd ", "config check dry-run daemon run-once move recover completion help"},
+	{"zfs-tierd ", "config check daemon run-once move recover completion help"},
 	{"zfs-tierd c", "config check completion"},
 	{"zfs-tierd config ", "add remove edit"},
 	{"zfs-tierd config r", "remove"},
@@ -89,13 +89,13 @@ var completionCases = []struct {
 	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd r", "run-once recover"},
-	{"zfs-tierd run-once --", "--now --min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd --debug run-once --", "--now --min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd --debug run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd run-once --min-age ", "0 1h 2h 24h 7d"},
-	{"zfs-tierd dry-run --min-age ", "0 1h 2h 24h 7d"},
-	{"zfs-tierd --config /x/c.yaml dry-run --", "--min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd run-once --dry-run --min-age ", "0 1h 2h 24h 7d"},
+	{"zfs-tierd --config /x/c.yaml run-once --dry-run --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd check --", "--full --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd dry-run -", "--min-age --emergency --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd run-once -", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd recover --", "--all --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd daemon --", "--lock --recover-interval --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd daemon --recover-interval ", "1m 5m 15m"},

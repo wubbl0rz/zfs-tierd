@@ -419,7 +419,7 @@ func TestConfigAdd(t *testing.T) {
 		t.Errorf("mode %v", fi.Mode())
 	}
 	if want := "tiertest/media: already configured\nadded tiertest/data to " + path + " (3 datasets)\n" +
-		"next: zfs-tierd check, zfs-tierd dry-run, then systemctl reload zfs-tierd\n"; stdout != want {
+		"next: zfs-tierd check, zfs-tierd run-once --dry-run, then systemctl reload zfs-tierd\n"; stdout != want {
 		t.Errorf("got\n%s\nwant\n%s", stdout, want)
 	}
 	noZFSChange(t, f)
@@ -582,7 +582,7 @@ func TestConfigRemove(t *testing.T) {
 	}
 	if want := "removed tiertest/media, tiertest/gone from " + path + " (0 datasets)\n" +
 		"tiertest/media still writes to the SSD; undo: zfs inherit special_small_blocks tiertest/media\n" +
-		"next: zfs-tierd check, zfs-tierd dry-run, then systemctl reload zfs-tierd\n"; stdout != want {
+		"next: zfs-tierd check, zfs-tierd run-once --dry-run, then systemctl reload zfs-tierd\n"; stdout != want {
 		t.Errorf("got\n%s\nwant\n%s", stdout, want)
 	}
 	noZFSChange(t, f)

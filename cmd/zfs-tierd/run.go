@@ -36,7 +36,7 @@ func cmdDryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	return dryRunWith(ctx, log, out, c, cfg, nil, lockPath)
 }
 
-// dryRunWith is dry-run with em (dry-run --emergency, nil otherwise).
+// dryRunWith is run-once --dry-run with em (with --emergency, nil otherwise).
 func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, em *mover.Emergency, lockPath string) int {
 	if !selfTest(log) {
 		return 1
@@ -132,7 +132,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 }
 
 // runWindows returns, while a run holds the mover lock at lockPath, the
-// open windows (dataset → journal): they belong to that run, dry-run
+// open windows (dataset → journal): they belong to that run, a dry run
 // leaves their datasets out instead of failing them as left open by a
 // crash. nil if no run is active.
 func runWindows(ctx context.Context, log *slog.Logger, c *zfs.Client, lockPath string) map[string]string {
@@ -284,7 +284,7 @@ func tieringOff(log *slog.Logger, cfg *config.Config) bool {
 }
 
 // overrideMinAge sets rules.min_age of every dataset of cfg to minAge
-// (run-once and dry-run --min-age; nil: nothing changes). The config in
+// (run-once --min-age, with or without --dry-run; nil: nothing changes). The config in
 // memory is the only place the rules are read from, so the selection,
 // the correction run (young files written during the windows go back to
 // the SSD, keepReason), a correction of an unfinished night and the

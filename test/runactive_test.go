@@ -15,9 +15,9 @@ import (
 	"zfs-tierd/internal/zfs"
 )
 
-// check and dry-run while a run holds the mover lock (a monitoring cron
+// check and dry run while a run holds the mover lock (a monitoring cron
 // at night): the run's window and night state are in use, not left by a
-// crash. Both report INFO "a run is in progress" and exit 0; dry-run
+// crash. Both report INFO "a run is in progress" and exit 0; dry run
 // leaves the dataset with the window out.
 func TestCheckDuringRun(t *testing.T) {
 	t.Parallel()
@@ -31,7 +31,7 @@ func TestCheckDuringRun(t *testing.T) {
 	common := fmt.Sprintf("%s --log-format json --state-dir %s --config %s --lock %s", binOf(t), filepath.Dir(cfg), cfg, lock)
 	script := fmt.Sprintf(`#!/bin/sh
 %[2]s check 2>%[1]s/check.out; echo $? >%[1]s/check.rc
-%[2]s dry-run 2>%[1]s/dry.out; echo $? >%[1]s/dry.rc
+%[2]s run-once --dry-run 2>%[1]s/dry.out; echo $? >%[1]s/dry.rc
 `, dir, common)
 	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,6 @@
 package mover
 
-// Action says what happens (dry-run) or happened (run) to a file.
+// Action says what happens (dry run) or happened (run) to a file.
 type Action string
 
 const (

@@ -65,8 +65,8 @@ join <(sort /root/t/mac.before) <(sort /root/t/mac.after) | awk '{printf "%-14s 
 for f in $DIR/stream.bin $DIR/finder.bin $DIR/tag.bin $DIR/ea.bin; do echo "$(basename "$f"): $(getfattr -d -m - "$f" 2>/dev/null | grep -v '^#' | cut -d= -f1 | tr '\n' ' ')"; done
 
 config "00:00-23:59" 1h
-note "dry-run -v, min_age 1h"
-timeout -s KILL 300 $Z dry-run -v 2>&1 | grep -E '^ACTION|mac/' | cut -c1-200
+note "run-once --dry-run -v, min_age 1h"
+timeout -s KILL 300 $Z run-once --dry-run -v 2>&1 | grep -E '^ACTION|mac/' | cut -c1-200
 note "files already on the HDD, then a stream write (ctime bump): do they come back?"
 timeout -s KILL 600 $Z run-once --now --min-age 0 2>&1 | tail -n 1
 smbclient //127.0.0.1/mac "${U[@]}" -c 'put /root/t/stream.dat "untouched.bin:com.apple.lastuseddate#PS"' 2>&1 | tail -n 1

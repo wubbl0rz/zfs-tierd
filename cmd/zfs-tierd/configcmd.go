@@ -557,10 +557,10 @@ func writeConfig(log *slog.Logger, f *configFile, text []byte) int {
 }
 
 // nextSteps names what to run next. The config commands never reload
-// the daemon: the change should pass check and dry-run first, and
+// the daemon: the change should pass check and a dry run first, and
 // --config may name another file than the daemon's.
 func nextSteps(log *slog.Logger, out *ui.Out) {
-	const next = "next: zfs-tierd check, zfs-tierd dry-run, then " + reloadCmd
+	const next = "next: zfs-tierd check, zfs-tierd run-once --dry-run, then " + reloadCmd
 	if out != nil {
 		out.Println(next)
 	} else {

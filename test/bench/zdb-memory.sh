@@ -1,6 +1,6 @@
 #!/bin/bash
 # Measures the memory and time of the inventory (`zdb -bbbbb -L <pool>`) and
-# of `zfs-tierd dry-run` on throwaway pools: the numbers behind the
+# of `zfs-tierd run-once --dry-run` on throwaway pools: the numbers behind the
 # MemoryMax sizing in deploy/zfs-tierd.service. Rerunnable; every raw
 # number goes into $OUT.
 #
@@ -34,7 +34,7 @@
 #                      results.tsv gets one row per run
 #   REPS=3             repetitions per measurement (the summary is the median)
 #   GO=<go binary>     builds the helper (file generator, /proc watcher)
-#   TIERD=<binary>     zfs-tierd; with it, dry-run is measured too, at the
+#   TIERD=<binary>     zfs-tierd; with it, dry run is measured too, at the
 #                      counts in TIERD_AT, with TIERD_VARIANTS
 #   TIERD_AT="1000000" counts (files scenario) / "last" (other scenarios)
 #   TIERD_VARIANTS="default gogc50 memlimit70 memlimit70-gogcoff"
@@ -378,10 +378,10 @@ tierd_run() {
 	tag="$OUT/raw/$scen-$point-tierd-$variant-$rep"
 	mkdir -p "$OUT/raw" "$OUT/state-$POOL"
 	/usr/bin/time -v -o "$tag.time" env "$@" "$TIERD" --config "$OUT/$POOL.yaml" \
-		--state-dir "$OUT/state-$POOL" --log-format text dry-run >"$tag.log" 2>&1 &
+		--state-dir "$OUT/state-$POOL" --log-format text run-once --dry-run >"$tag.log" 2>&1 &
 	pid=$!
 	"$HELPER" watch "$pid" 20 >"$tag.watch"
-	wait "$pid" || die "dry-run failed, see $tag.log"
+	wait "$pid" || die "dry run failed, see $tag.log"
 	local own zdbh tree
 	own=$(awk '$1=="hwm_kib" && $2=="zfs-tierd"{print $3}' "$tag.watch")
 	zdbh=$(awk '$1=="hwm_kib" && $2=="zdb"{print $3}' "$tag.watch")

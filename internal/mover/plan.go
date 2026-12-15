@@ -78,7 +78,7 @@ type Env struct {
 	SkipCloned bool
 	// StateDir holds the state of large files open for writing over the
 	// nights; "" keeps nothing. SaveOpen stores it (run,
-	// daemon; dry-run only reads it).
+	// daemon; a dry run only reads it).
 	StateDir string
 	SaveOpen bool
 	// Emergency makes the run an emergency run: oldest files

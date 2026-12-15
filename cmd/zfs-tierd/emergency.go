@@ -56,7 +56,7 @@ func emergencyPools(cfg *config.Config) []string {
 // of pool, with min_age lowered to minAge where the dataset's own value is
 // longer (a shorter rules.min_age, e.g. 0, is kept: the user chose to
 // move that data sooner, an emergency must not hold it back longer);
-// force (run-once/dry-run --emergency --min-age) sets minAge for every
+// force (run-once [--dry-run] --emergency --min-age) sets minAge for every
 // dataset. A copy: the daemon's config stays as it is.
 func emergencyConfig(cfg *config.Config, pool string, minAge config.Duration, force bool) *config.Config {
 	ec := *cfg
@@ -429,7 +429,7 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 	return max(code, emergencyRuns(ctx, log, out, c, cfg, pools, fills, minAge, emergencyDeadline(cfg.Schedule, time.Now()), nil))
 }
 
-// cmdDryRunEmergency is dry-run --emergency: what run-once --emergency
+// cmdDryRunEmergency is run-once --dry-run --emergency: what run-once --emergency
 // would move (the plans with the emergency budget; the run itself stops
 // earlier once the fill is below stop_at).
 func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, minAge *config.Duration, lockPath string) int {

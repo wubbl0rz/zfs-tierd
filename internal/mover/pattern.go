@@ -168,7 +168,7 @@ const (
 	PinnedNoneMsg   = "pinned pattern matches no file"
 )
 
-// PinnedReport is what check --full and every plan (dry-run, run-once,
+// PinnedReport is what check --full and every plan (run-once with or without --dry-run,
 // daemon) report about the pinned patterns of dataset:
 // an INFO with the files each pattern matched, and a WARN for every
 // pattern that names a path (it contains a "/") and matched nothing – a
@@ -190,7 +190,7 @@ func PinnedReport(dataset, mountpoint string, patterns []string, counts []int) [
 		if counts[i] > 0 || !strings.Contains(p, "/") {
 			continue
 		}
-		fix := "zfs-tierd dry-run -v   # lists the files"
+		fix := "zfs-tierd run-once --dry-run -v   # lists the files"
 		// The literal part of the pattern: does it exist?
 		var lit []string
 		for _, c := range strings.Split(strings.TrimSuffix(p, "/"), "/") {

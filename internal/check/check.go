@@ -87,7 +87,7 @@ type Report struct {
 // read-only pool import or a read-only mount, not from the property.
 const TemporaryReadonlyMsg = "read-only import or mount, skipped"
 
-// Messages while a run holds the mover lock (check and dry-run).
+// Messages while a run holds the mover lock (check and a dry run).
 const (
 	RunningMsg       = "a zfs-tierd run is in progress: its windows are not from a crash"
 	RunningNightMsg  = "night state of the run in progress"

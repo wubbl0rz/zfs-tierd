@@ -33,6 +33,7 @@ windows and warns.
 - `--now`: start even outside the schedule window
 - `--min-age DURATION`: min_age of every dataset, this run only (e.g. 2h, 7d, 0)
 - `--emergency`: emergency run: oldest files of pools above stop_at
+- `--dry-run`: show the overview only, move nothing
 - `-v, --verbose`: list every file
 - `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
@@ -47,8 +48,26 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 - `--emergency`: one emergency run now, as the daemon does when the SSD
   fills up (see [config](config.md)). It ignores `start_at`, the
   cooldown and `--now`, stops at the next schedule window, and counts
-  for the daemon's cooldown.
+  for the daemon's cooldown. With `--dry-run`: what it would move on
+  pools above `emergency.stop_at`; the real run stops earlier, once the
+  fill is below `stop_at`.
+- `--dry-run`: see [Dry run](#dry-run).
 - `--lock PATH`: the same for every zfs-tierd on the host.
+
+## Dry run
+
+`run-once --dry-run` plans every enabled dataset and shows what a run
+would do now: per dataset the files and bytes to move to the HDDs, to
+correct back to the SSD, and skipped, with the reason. It takes as long
+as a night's planning (`zdb` inventory).
+
+- It changes nothing and takes no lock: it may run while the daemon
+  moves files; datasets of a running run are left out.
+- It ignores the schedule window; `--now` changes nothing.
+- It logs the same warnings as a night, `check`'s findings included.
+- Files of up to about 112 bytes may be stored inside the metadata on
+  the SSD; no rewrite moves them. They count as skipped (`in_metadata`),
+  with a line below the table.
 
 ## min_age and ctime
 
@@ -64,29 +83,33 @@ there.
 zfs-tierd run-once --now
 zfs-tierd run-once --now --min-age 2h   # make room on the SSD now
 zfs-tierd run-once --emergency
+zfs-tierd run-once --dry-run -v   # list what would move
+zfs-tierd run-once --dry-run --min-age 2h
+zfs-tierd run-once --dry-run --emergency
 ```
-
-Preview a run first with `zfs-tierd dry-run` (same flags).
 
 ## What it changes
 
-Only where file blocks are; contents, times and attributes stay. During
-a window `special_small_blocks` is 0 (the old value in
-`zfs-tierd:window`). `night-POOL.jsonl` in the state directory records
-the moved files until the correction is done, so a crash is corrected
-at the next start. Pools that are not healthy (degraded, scrub,
-resilver, new errors) are skipped.
+Nothing with `--dry-run`. Otherwise only where file blocks are;
+contents, times and attributes stay. During a window
+`special_small_blocks` is 0 (the old value in `zfs-tierd:window`).
+`night-POOL.jsonl` in the state directory records the moved files until
+the correction is done, so a crash is corrected at the next start. Pools
+that are not healthy (degraded, scrub, resilver, new errors) are
+skipped.
 
 ## Exit status
 
 - 0: a clean run, also with nothing to move, at the window's end, or
-  with pools skipped for their health.
-- 1: a dataset could not be processed or a `zfs rewrite` failed.
+  with pools skipped for their health; with `--dry-run`, a complete plan
+  (skipped datasets and pools are warnings).
+- 1: a dataset could not be processed or planned, a `zfs rewrite`
+  failed, or the config cannot be read.
 - 2: usage error or a start inside a container.
 - 130 or 143: stopped by SIGINT or SIGTERM after closing the window
   (1 if an error was logged before).
 
 ## See also
 
-[zfs-tierd dry-run](dry-run.md), [zfs-tierd daemon](daemon.md),
+[zfs-tierd check](check.md), [zfs-tierd daemon](daemon.md),
 [zfs-tierd move](move.md), [zfs-tierd](README.md).

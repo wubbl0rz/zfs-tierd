@@ -61,7 +61,7 @@ func TestGuardGate(t *testing.T) {
 
 // First run: the counters become the baseline (also with errors). Errors
 // that go up afterwards skip the pool until the counters drop again
-// (zpool clear); dry-run never writes the state.
+// (zpool clear); dry run never writes the state.
 func TestGuardBaseline(t *testing.T) {
 	ctx := context.Background()
 	f := zfstest.New(t)
@@ -92,7 +92,7 @@ func TestGuardBaseline(t *testing.T) {
 	// Dry-run reads the baseline but never writes.
 	g3 := newGuard(slog.New(slog.DiscardHandler), &zfs.Client{R: f2}, &config.Config{StateDir: filepath.Dir(state)}, false)
 	if skip, _ := g3.enter(ctx, "tiertest-scrub"); skip != health.NewErrorsReason {
-		t.Fatalf("dry-run got %q", skip)
+		t.Fatalf("dry run got %q", skip)
 	}
 	// zpool clear: counters back at 0, the pool runs again.
 	f4 := zfstest.New(t)

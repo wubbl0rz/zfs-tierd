@@ -26,7 +26,7 @@ change to the pool or the config. It reads no files; it checks:
 
 No datasets (tiering off) is a warning. Windows of a run that holds the
 mover lock count as a run in progress, not a crash. The nightly log of
-`dry-run`, `run-once` and the daemon reports the same findings.
+`run-once` (also with `--dry-run`) and the daemon reports the same findings.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -98,5 +98,5 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml check
 
 ## See also
 
-[zfs-tierd config](config.md), [zfs-tierd dry-run](dry-run.md),
+[zfs-tierd config](config.md), [zfs-tierd run-once](run-once.md),
 [zfs-tierd](README.md).

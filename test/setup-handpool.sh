@@ -6,7 +6,7 @@
 #   sudo test/setup-handpool.sh            create if missing, import if exported
 #   sudo test/setup-handpool.sh --recreate destroy handtest and create it again
 #
-# Datasets (a mix for setup/check/dry-run):
+# Datasets (a mix for setup/check/dry run):
 #   handtest/data              ready (special_small_blocks=1M, recordsize=1M)
 #   handtest/projects          ready, with child handtest/projects/current
 #   handtest/enc               ready, encrypted, key loaded

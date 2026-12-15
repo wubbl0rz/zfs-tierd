@@ -31,7 +31,7 @@ func TestMoveFlags(t *testing.T) {
 		"move --target hdd --dataset tank/d /a":        "give either --dataset or paths, not both",
 		"move --target hdd --yes --dry-run /a":         "--yes and --dry-run exclude each other",
 		"run-once --yes":                               "flag --yes is not valid for run-once",
-		"dry-run --dataset tank/d":                     "flag --dataset is not valid for dry-run",
+		"run-once --dry-run --dataset tank/d":          "flag --dataset is not valid for run-once",
 		"check --target hdd":                           "flag --target is not valid for check",
 		"move --target hdd --now /a":                   "flag --now is not valid for move",
 		"recover --dry-run":                            "flag --dry-run is not valid for recover",

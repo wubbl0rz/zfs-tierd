@@ -53,7 +53,7 @@ type vdevKey struct {
 // pool without a cachefile (cachefile=none, as Proxmox imports its
 // pools), one imported under a temporary name and one with a stale pool
 // of the same name next to its vdevs all give the same vdevs and
-// inventory; check, dry-run and run-once work on a cachefile=none pool.
+// inventory; check, dry run and run-once work on a cachefile=none pool.
 func TestZdbWithoutCachefile(t *testing.T) {
 	t.Parallel()
 	p := testPool(t, "zdbe", 12, "h1", "h2", "special", "mirror", "s1", "s2")
@@ -139,7 +139,7 @@ func TestZdbWithoutCachefile(t *testing.T) {
 	run(t, "zpool", "import", "-d", dir, "-o", "cachefile=none", guid)
 
 	cfg := writeConfig(t, "name: "+ds)
-	for _, args := range [][]string{{"check"}, {"dry-run"}, {"--now", "run-once"}} {
+	for _, args := range [][]string{{"check"}, {"run-once", "--dry-run"}, {"--now", "run-once"}} {
 		h := human(t, append([]string{"--config", cfg}, args...)...)
 		if all := h.stdout + h.stderr; h.code != 0 || strings.Contains(all, "no matching pools") || strings.Contains(all, "cannot read vdev layout") {
 			t.Errorf("%s: %s", args[len(args)-1], h)

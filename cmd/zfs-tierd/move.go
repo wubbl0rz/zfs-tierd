@@ -62,7 +62,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			return code
 		}
 		if out != nil && out.Verbose() {
-			// The files, like dry-run -v.
+			// The files, like run-once --dry-run -v.
 			rep := newReport(out, cfg, false)
 			for _, pd := range plans {
 				s := &pd.p.Selection

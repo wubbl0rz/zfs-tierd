@@ -32,7 +32,7 @@ func sha(t *testing.T, path string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-// Rules, hard links, embedded files, dry-run, second run.
+// Rules, hard links, embedded files, dry run, second run.
 func TestBasics(t *testing.T) {
 	t.Parallel()
 	ds, mp := dataset(t, "basics")
@@ -48,18 +48,18 @@ func TestBasics(t *testing.T) {
 	poolSync(t)
 	cfg := config(t, ds, "    rules:\n      pinned: [\"keep/**\", \"*.tmp\"]\n")
 
-	// dry-run changes nothing.
+	// dry run changes nothing.
 	before := placement(t, ds, mp)
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if dr.code != 0 {
-		t.Fatalf("dry-run: %s", dr.raw)
+		t.Fatalf("dry run: %s", dr.raw)
 	}
 	plan := dr.must(t, "plan")
 	if plan.num("move.files") != 2 { // a.bin (+link, one inode), sub/b.bin
-		t.Errorf("dry-run plan: %v", plan)
+		t.Errorf("dry run plan: %v", plan)
 	}
 	if after := placement(t, ds, mp); fmt.Sprint(after) != fmt.Sprint(before) {
-		t.Errorf("dry-run changed placement: %v -> %v", before, after)
+		t.Errorf("dry run changed placement: %v -> %v", before, after)
 	}
 
 	r := runOnce(t, cfg)

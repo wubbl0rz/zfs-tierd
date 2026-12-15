@@ -12,7 +12,7 @@ import (
 // tmpfs, or another dataset bind-mounted there (like a received replica
 // with the same mountpoint) – is never scanned or rewritten in the
 // member's place: the member is skipped with "mountpoint ... shows ...",
-// check reports it, dry-run and run-once log it, the rest of the tree is
+// check reports it, dry run and run-once log it, the rest of the tree is
 // moved.
 func TestMountedOverMember(t *testing.T) {
 	t.Parallel()
@@ -64,11 +64,11 @@ func TestMountedOverMember(t *testing.T) {
 	if !found {
 		t.Errorf("check: no warning:\n%s", c.raw)
 	}
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if dr.code != 0 {
-		t.Fatalf("dry-run exit %d:\n%s", dr.code, dr.raw)
+		t.Fatalf("dry run exit %d:\n%s", dr.code, dr.raw)
 	}
-	skipped("dry-run", dr, "tmpfs (tmpfs)")
+	skipped("dry run", dr, "tmpfs (tmpfs)")
 	umount()
 
 	// Another dataset bind-mounted over the member.

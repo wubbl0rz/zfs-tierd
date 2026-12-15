@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `zfs-tierd run-once --dry-run` replaces `dry-run` (now an unknown
+  command): same output and flags, takes no lock, changes nothing;
+  `--now` is accepted and has no effect.
 - `zfs-tierd config` replaces `setup` and its checklist. `config` shows
   the config with its defaults, a table of the datasets, the pool
   findings and the datasets that can be added (with reason and fix for
@@ -35,10 +38,10 @@
   "5.0 MiB, takes under a minute"); details are in the guide. YOUNG no
   longer counts files with nothing to move, and the total row includes
   files that did not fit.
-- dry-run, run-once and `move` report files whose data ZFS keeps in the
-  metadata (up to about 112 bytes, stored inside the block pointer) as
-  skipped (`in_metadata`), with a line that says why they stay on the
-  SSD, instead of leaving them out silently.
+- `run-once` (also `--dry-run`) and `move` report files whose data ZFS
+  keeps in the metadata (up to about 112 bytes, stored inside the block
+  pointer) as skipped (`in_metadata`), with a line that says why they
+  stay on the SSD, instead of leaving them out silently.
 - bash completion loaded with `source <(zfs-tierd completion bash)` also
   works for a path like `./zfs-tierd` after an earlier TAB had left
   bash-completion's file-name fallback on it; the guide shows the
@@ -64,7 +67,7 @@ Licensed under the GNU General Public License, version 3 or later.
 First release, not yet tagged. zfs-tierd uses the special vdev as an SSD
 write cache and moves data to the HDDs at night with `zfs rewrite`.
 
-- CLI and daemon: `config`, `check` (`--full`), `dry-run`, `run-once`,
+- CLI and daemon: `config`, `check` (`--full`), `run-once` (`--dry-run`),
   `move --target ssd|hdd`, `recover`; nightly windows with
   `special_small_blocks=0`, correction run for files written during a window.
 - Per-dataset rules (min_age, patterns, pinning), `--min-age` override.
@@ -145,11 +148,12 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   such, no longer as an immutable or append-only attribute.
 - A tiering window left open on a pool that is not in the config (e.g.
   imported under another name after a crash) is a warning in `recover`,
-  `run-once`, `dry-run` and the daemon, an error in `check`, and makes
+  `run-once` (also `--dry-run`) and the daemon, an error in `check`, and makes
   `recover` exit 1; the fix names `zfs-tierd recover --all`.
-- `check` and `dry-run` take `--lock` and recognise a run in progress: its
-  open windows and night state are reported as INFO instead of "window is
-  open (crash?)", and they exit 0; dry-run leaves the run's datasets out.
+- `check` and `run-once --dry-run` take `--lock` and recognise a run in
+  progress: its open windows and night state are reported as INFO instead
+  of "window is open (crash?)", and they exit 0; a dry run leaves the
+  run's datasets out.
 - `check` on a pool imported read-only suggests a read-write import (or
   remount) instead of `zfs set readonly=off`.
 - Proxmox guest configs: disks written as `volume=`/`file=` and configs
@@ -189,7 +193,7 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
 - An empty `datasets:` list is valid and means tiering is off: the daemon
   only closes windows left open by a crash (on all pools) and logs that it
   is off; `check` warns with the fix `zfs-tierd config add DATASET`;
-  `dry-run` and `run-once` say so and exit 0. `config add` and
+  `run-once` (also `--dry-run`) says so and exits 0. `config add` and
   `config remove` name `systemctl reload zfs-tierd` after every write.
 - A seccomp filter that blocks `openat2` (systemd's `RestrictSUIDSGID=`)
   stops every run with an error and the fix, and `check` reports it;

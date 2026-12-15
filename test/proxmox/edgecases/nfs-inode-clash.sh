@@ -37,12 +37,12 @@ for i in $(seq 1 300); do grep -q holding /root/t/nfs-inode-clash-writer.log && 
 grep -c collision /root/t/nfs-inode-clash-writer.log; tail -3 /root/t/nfs-inode-clash-writer.log
 config "00:00-23:59" 0
 note "server reachable: collided tier files must not count as open"
-TAIL=4 run_t 120 dry-run
+TAIL=4 run_t 120 run-once --dry-run
 iptables -I INPUT -d 10.10.10.1 -p tcp --dport 2049 -j DROP
 iptables -I OUTPUT -s 10.10.10.1 -p tcp --sport 2049 -j DROP
 timeout -s KILL 15 stat -f $MNT >/dev/null 2>&1; echo "stat -f $MNT: exit $? (137 = hung)"
 note "server cut off"
-TAIL=4 run_t 180 dry-run
+TAIL=4 run_t 180 run-once --dry-run
 TAIL=8 run_t 180 check --full
 TAIL=6 run_t 600 run-once --now
 grep collision /root/t/nfs-inode-clash-writer.log | head -5 | while read -r _ _ _ f; do echo "collided $f: $(vdevs tank/data $DIR/$f)"; done

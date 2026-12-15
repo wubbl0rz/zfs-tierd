@@ -92,5 +92,4 @@ guard, output) but ignores the schedule: a move may run for days.
 
 ## See also
 
-[zfs-tierd run-once](run-once.md), [zfs-tierd dry-run](dry-run.md),
-[zfs-tierd](README.md).
+[zfs-tierd run-once](run-once.md), [zfs-tierd](README.md).

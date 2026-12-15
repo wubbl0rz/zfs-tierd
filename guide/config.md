@@ -114,7 +114,7 @@ It needs a terminal. Without one, edit the file directly, then run
   Other comments and the file mode stay.
 - Each new entry gets a comment naming its tree when added; children
   created later join by themselves.
-- Neither command reloads the daemon: run `check` and `dry-run`, then
+- Neither command reloads the daemon: run `check` and `run-once --dry-run`, then
   `systemctl reload zfs-tierd`.
 
 ## Options
@@ -197,5 +197,5 @@ config with the edited copy and changes nothing in ZFS.
 
 ## See also
 
-[zfs-tierd check](check.md), [zfs-tierd dry-run](dry-run.md),
+[zfs-tierd check](check.md), [zfs-tierd run-once](run-once.md),
 [zfs-tierd](README.md).

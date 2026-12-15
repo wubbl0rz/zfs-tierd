@@ -98,7 +98,8 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"check", "--now"}, "zfs-tierd: flag --now is not valid for check", "check"},
 		{[]string{"--now", "check"}, "zfs-tierd: flag --now is not valid for check", "check"},
 		{[]string{"recover", "-v"}, "zfs-tierd: flag -v is not valid for recover", "recover"},
-		{[]string{"dry-run", "--all"}, "zfs-tierd: flag --all is not valid for dry-run", "dry-run"},
+		{[]string{"dry-run"}, `zfs-tierd: unknown command "dry-run"`, ""},
+		{[]string{"run-once", "--dry-run", "--all"}, "zfs-tierd: flag --all is not valid for run-once", "run-once"},
 		{[]string{"config", "--force"}, "zfs-tierd: unknown flag --force", "config"},
 		{[]string{"config", "add", "--force"}, "zfs-tierd: unknown flag --force", "config add"},
 		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
@@ -113,7 +114,8 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"daemon", "x"}, `zfs-tierd: daemon takes no arguments (got "x")`, "daemon"},
 		{[]string{"completion", "--debug", "--verbose", "bash"}, "zfs-tierd: flag --verbose is not valid for completion", "completion"},
 		{[]string{"check", "--bogus"}, "zfs-tierd: unknown flag --bogus", "check"},
-		{[]string{"dry-run", "--full"}, "zfs-tierd: flag --full is not valid for dry-run", "dry-run"},
+		{[]string{"--dry-run", "run-once", "--full"}, "zfs-tierd: flag --full is not valid for run-once", "run-once"},
+		{[]string{"check", "--dry-run"}, "zfs-tierd: flag --dry-run is not valid for check", "check"},
 		{[]string{"--full", "run-once"}, "zfs-tierd: flag --full is not valid for run-once", "run-once"},
 		{[]string{"recover", "--full"}, "zfs-tierd: flag --full is not valid for recover", "recover"},
 		{[]string{"--bogus"}, "zfs-tierd: unknown flag --bogus", ""},
@@ -128,7 +130,7 @@ func TestUsageErrors(t *testing.T) {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
 		if tc.msg != "" {
-			want = tc.msg + "\nCommands: config check dry-run daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
+			want = tc.msg + "\nCommands: config check daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
 			name, sub, _ := strings.Cut(tc.help, " ")
 			if c := findCommand(name); c != nil {
 				if sub != "" {
@@ -155,7 +157,8 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"config", "remove", "--", "--odd"}, "config remove", "--odd"},
 		{[]string{"--yes", "config", "add", "a/b"}, "config add", "a/b"},
 		{[]string{"config"}, "config", ""},
-		{[]string{"dry-run", "--verbose", "--log-format", "json"}, "dry-run", ""},
+		{[]string{"run-once", "--dry-run", "--verbose", "--log-format", "json"}, "run-once", ""},
+		{[]string{"run-once", "--dry-run", "--now", "--emergency", "--min-age", "0"}, "run-once", ""},
 		{[]string{"--lock", "/l", "recover"}, "recover", ""},
 		{[]string{"recover", "--all"}, "recover", ""},
 		{[]string{"daemon", "--lock", "/l", "--recover-interval", "2s"}, "daemon", ""},

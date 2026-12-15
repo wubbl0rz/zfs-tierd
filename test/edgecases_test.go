@@ -43,9 +43,9 @@ func TestSparseFile(t *testing.T) {
 	poolSync(t)
 	cfg := config(t, ds, "")
 
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if p := dr.must(t, "plan"); p.num("move.files") != 1 || p.str("move.bytes") != "2.0 MiB" || p.num("move.partial") != 1 {
-		t.Errorf("dry-run plan: %v", p)
+		t.Errorf("dry run plan: %v", p)
 	}
 	r := runOnce(t, cfg)
 	done := r.must(t, "mover done")
@@ -82,10 +82,10 @@ func TestInMetadata(t *testing.T) {
 	poolSync(t)
 	cfg := config(t, ds, "")
 
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	p := dr.must(t, "plan")
 	if p.num("skipped.in_metadata") != 2 || p.num("move.files") != 1 {
-		t.Errorf("dry-run plan: %v", p)
+		t.Errorf("dry run plan: %v", p)
 	}
 	r := runOnce(t, cfg)
 	if p := r.must(t, "plan"); p.num("skipped.in_metadata") != 2 {
@@ -99,7 +99,7 @@ func TestInMetadata(t *testing.T) {
 // Directory patterns (trailing "/", a directory named
 // without wildcards), case folding on casesensitivity=mixed, counts per
 // pattern and a warning for a path pattern matching nothing – in
-// check --full, dry-run and run-once alike; "./" is a config error.
+// check --full, dry run and run-once alike; "./" is a config error.
 func TestPinnedPatterns(t *testing.T) {
 	t.Parallel()
 	ds, mp := dataset(t, "pinned", "-o", "casesensitivity=mixed")
@@ -137,8 +137,8 @@ func TestPinnedPatterns(t *testing.T) {
 	}
 	chk := cli(t, nil, "--config", cfg, "check", "--full")
 	expect("check --full", chk)
-	dr := cli(t, nil, "--config", cfg, "dry-run")
-	expect("dry-run", dr)
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
+	expect("dry run", dr)
 	if p := dr.must(t, "plan"); p.num("move.files") != 1 || !strings.HasPrefix(p.str("skipped.pinned"), "3 ") {
 		t.Errorf("plan: %v", p)
 	}
@@ -207,10 +207,10 @@ func TestHungMountInTree(t *testing.T) {
 	timer := time.AfterFunc(time.Minute, func() { hung.Store(true); release() })
 	defer timer.Stop()
 	start := time.Now()
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	r := runOnce(t, cfg)
 	if hung.Load() {
-		t.Fatalf("dry-run/run-once hung on the FUSE mount (aborted after %v)", time.Since(start).Round(time.Second))
+		t.Fatalf("dry run/run-once hung on the FUSE mount (aborted after %v)", time.Since(start).Round(time.Second))
 	}
 	if p := dr.must(t, "plan"); p.num("move.files") != 1 {
 		t.Errorf("plan: %v", p)
@@ -223,7 +223,7 @@ func TestHungMountInTree(t *testing.T) {
 // A hung mount over a member's mountpoint (child c) and over the
 // mountpoint of member p, which hides its child p/inner too. The mount
 // identity check resolves the paths in the mount table and never
-// stat()s them (an lstat on a dead hard NFS mount hangs dry-run,
+// stat()s them (an lstat on a dead hard NFS mount hangs dry run,
 // run-once and check); the three members are skipped, the root moves.
 func TestHungMountOverMember(t *testing.T) {
 	slow(t)
@@ -242,11 +242,11 @@ func TestHungMountOverMember(t *testing.T) {
 	timer := time.AfterFunc(time.Minute, func() { hung.Store(true); rc(); rp() })
 	defer timer.Stop()
 	start := time.Now()
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	ck := cli(t, nil, "--config", cfg, "check")
 	r := runOnce(t, cfg)
 	if hung.Load() {
-		t.Fatalf("dry-run/check/run-once hung on the FUSE mounts (aborted after %v)", time.Since(start).Round(time.Second))
+		t.Fatalf("dry run/check/run-once hung on the FUSE mounts (aborted after %v)", time.Since(start).Round(time.Second))
 	}
 	want := map[string]string{
 		ds + "/c":       "mountpoint " + mp + "/c shows zfs-tierd-hang (fuse.hang)",

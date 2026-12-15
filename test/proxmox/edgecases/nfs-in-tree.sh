@@ -51,7 +51,7 @@ sleep 1
 
 config "00:00-23:59" 0
 note "baseline (server reachable)"
-TAIL=8 run_t 120 dry-run
+TAIL=8 run_t 120 run-once --dry-run
 
 note "cut the server off (iptables DROP 2049 + rpcbind/mountd ports on vmbr1 address)"
 iptables -I INPUT -d 10.10.10.1 -p tcp --dport 2049 -j DROP
@@ -62,8 +62,8 @@ timeout -s KILL 15 stat -f $MNT >/dev/null 2>&1; echo "stat -f $MNT: exit $? (13
 timeout -s KILL 15 ls $MNT2 >/dev/null 2>&1; echo "ls $MNT2: exit $? (137 = hung)"
 timeout -s KILL 15 df >/dev/null 2>&1; echo "df: exit $? (137 = hung)"
 
-TAIL=12 run_t 180 dry-run
-TAIL=12 run_t 180 dry-run -v
+TAIL=12 run_t 180 run-once --dry-run
+TAIL=12 run_t 180 run-once --dry-run -v
 TAIL=30 run_t 180 check
 TAIL=30 run_t 300 check --full
 TAIL=40 run_t 600 run-once --now -v

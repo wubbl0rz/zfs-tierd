@@ -2,7 +2,7 @@
 
 // Integration tests of the human output and the pool checks on throwaway
 // pools: check (layout and dataset findings), config (without a terminal
-// and through a real pty), recover, dry-run and run-once. Every test creates
+// and through a real pty), recover, dry run and run-once. Every test creates
 // its own pool tiertest-<name> from sparse image files in
 // /var/tmp/tiertest-<name>/ and destroys it afterwards.
 package test
@@ -1081,7 +1081,7 @@ func TestRecoverHuman(t *testing.T) {
 	}
 }
 
-// dry-run and run-once in human mode: dataset table, summary, -v file
+// dry run and run-once in human mode: dataset table, summary, -v file
 // table, exit codes.
 func TestRunHuman(t *testing.T) {
 	t.Parallel()
@@ -1098,31 +1098,31 @@ func TestRunHuman(t *testing.T) {
 	cfg := writeConfig(t, "name: "+ds+"\n    rules:\n      pinned: [\"*.tmp\"]",
 		"name: "+off+"\n    enabled: false", "name: "+unm)
 
-	h := human(t, "--config", cfg, "dry-run")
+	h := human(t, "--config", cfg, "run-once", "--dry-run")
 	if h.code != 0 || h.stderr != "" {
-		t.Errorf("dry-run: %s", h)
+		t.Errorf("dry run: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET "),
 		ds+" 2 5.0 MiB - 1 1 ready",
 		off+" - - - - - disabled",
 		unm+" - - - - - unmounted")
 	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\n") {
-		t.Errorf("dry-run summary:\n%s", h.stdout)
+		t.Errorf("dry run summary:\n%s", h.stdout)
 	}
 
-	h = human(t, "--config", cfg, "dry-run", "-v")
+	h = human(t, "--config", cfg, "run-once", "--dry-run", "-v")
 	if h.code != 0 {
-		t.Errorf("dry-run -v: %s", h)
+		t.Errorf("--dry-run -v: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "ACTION "),
 		"move a.bin 2.0 MiB 2.0 MiB -",
 		"move sub/b.bin 3.0 MiB 3.0 MiB -",
 		"skip x.tmp 1.0 MiB 1.0 MiB pinned")
 	if !strings.HasPrefix(h.stdout, ds+"\nACTION ") {
-		t.Errorf("dry-run -v: no dataset heading first:\n%s", h.stdout)
+		t.Errorf("--dry-run -v: no dataset heading first:\n%s", h.stdout)
 	}
 	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\n") {
-		t.Errorf("dry-run -v summary:\n%s", h.stdout)
+		t.Errorf("--dry-run -v summary:\n%s", h.stdout)
 	}
 
 	// The correction run takes files changed up to ctimeTolerance before
@@ -1162,15 +1162,15 @@ func TestRunHuman(t *testing.T) {
 
 	// A dataset that cannot be planned: status failed, exit 1.
 	bad := writeConfig(t, "name: "+pool+"/missing")
-	h = human(t, "--config", bad, "dry-run")
+	h = human(t, "--config", bad, "run-once", "--dry-run")
 	if h.code != 1 {
-		t.Errorf("dry-run of a missing dataset: %s", h)
+		t.Errorf("dry run of a missing dataset: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET "), pool+"/missing - - - - - failed")
 }
 
 // A config owned by another user, or a state
-// directory anybody can write to, is refused by check and dry-run with
+// directory anybody can write to, is refused by check and dry run with
 // the fix. No pool needed: nothing gets past loading the config.
 func TestUnsafeConfigRefused(t *testing.T) {
 	t.Parallel()
@@ -1182,8 +1182,8 @@ func TestUnsafeConfigRefused(t *testing.T) {
 	if err := os.Chown(cfg, 65534, 65534); err != nil { // nobody
 		t.Fatal(err)
 	}
-	for _, cmd := range []string{"check", "dry-run"} {
-		r := cli(t, nil, "--config", cfg, cmd)
+	for _, cmd := range [][]string{{"check"}, {"run-once", "--dry-run"}} {
+		r := cli(t, nil, append([]string{"--config", cfg}, cmd...)...)
 		l := r.find("cannot load config")
 		if r.code != 1 || l == nil || l.str("level") != "ERROR" ||
 			l.str("err") != "config file "+cfg+" is owned by uid 65534" ||
@@ -1201,7 +1201,7 @@ func TestUnsafeConfigRefused(t *testing.T) {
 	if err := os.Chmod(state, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	r := cli(t, nil, "--config", cfg, "--state-dir", state, "dry-run")
+	r := cli(t, nil, "--config", cfg, "--state-dir", state, "run-once", "--dry-run")
 	if l := r.find("cannot load config"); r.code != 1 || l == nil ||
 		l.str("err") != "state directory "+state+" is writable by others" {
 		t.Errorf("state directory: exit %d\n%s", r.code, r.raw)

@@ -52,7 +52,7 @@ func (l *Lock) Unlock() error {
 var procLocks = "/proc/locks"
 
 // Holder reports whether a process holds the lock at path and its PID,
-// without taking the lock: check and dry-run must not make a run that
+// without taking the lock: check and a dry run must not make a run that
 // starts at the same moment fail with ErrLocked. It reads /proc/locks
 // (FLOCK entries of the lock file's device and inode). A missing lock
 // file is not held.

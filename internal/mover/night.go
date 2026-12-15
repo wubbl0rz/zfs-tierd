@@ -276,12 +276,12 @@ func (e *Env) CorrectPending(ctx context.Context, d config.Dataset, configured [
 	return res, nil
 }
 
-// UnfinishedMsg is what check and dry-run report about an unfinished
+// UnfinishedMsg is what check and a dry run report about an unfinished
 // night (the same as the run logs when it corrects it).
 const UnfinishedMsg = "unfinished night: the next run corrects it first"
 
 // Unfinished is one unfinished night or unreadable night state, for
-// check and dry-run.
+// check and a dry run.
 type Unfinished struct {
 	Pool  string
 	Msg   string

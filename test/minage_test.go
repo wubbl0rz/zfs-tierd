@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// run-once/dry-run --min-age replace the config's min_age for one run:
+// run-once [--dry-run] --min-age replace the config's min_age for one run:
 // with min_age 24h a file a few seconds old stays on the SSD; --min-age
 // 1s moves it. Pinned files stay pinned.
 func TestMinAgeOverride(t *testing.T) {
@@ -30,20 +30,20 @@ func TestMinAgeOverride(t *testing.T) {
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onSSD, "pinned.db": onSSD})
 
-	// dry-run --min-age shows the move, changes nothing.
-	dr := cli(t, nil, "--config", cfg, "dry-run", "--min-age", "1s")
+	// run-once --dry-run --min-age shows the move, changes nothing.
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run", "--min-age", "1s")
 	if dr.code != 0 {
-		t.Fatalf("dry-run: %s", dr.raw)
+		t.Fatalf("dry run: %s", dr.raw)
 	}
 	if o := dr.must(t, "min_age overridden for this run"); o.str("dataset") != ds || o.str("min_age") != "1s" || o.str("config_min_age") != "24h" {
 		t.Errorf("override log: %v", o)
 	}
 	if p := dr.must(t, "plan"); p.num("move.files") != 1 || !strings.HasPrefix(p.str("skipped.pinned"), "1 ") {
-		t.Errorf("dry-run --min-age plan: %v", p)
+		t.Errorf("--dry-run --min-age plan: %v", p)
 	}
-	h := human(t, "--config", cfg, "dry-run", "--min-age", "1s")
+	h := human(t, "--config", cfg, "run-once", "--dry-run", "--min-age", "1s")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "min_age overridden: 1s (config: 24h)\n") {
-		t.Errorf("human dry-run: exit %d\n%s\nstderr:\n%s", h.code, h.stdout, h.stderr)
+		t.Errorf("human dry run: exit %d\n%s\nstderr:\n%s", h.code, h.stdout, h.stderr)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onSSD, "pinned.db": onSSD})
 

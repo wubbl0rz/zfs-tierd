@@ -206,18 +206,6 @@ errors.`,
 		flags: []flagSpec{flagFull, flagLock},
 	},
 	{
-		name:  "dry-run",
-		short: "show what the mover would move",
-		long: `Plan every enabled dataset like run-once and show what would move.
-Take no lock and change nothing.`,
-		examples: []string{
-			"zfs-tierd dry-run",
-			"zfs-tierd dry-run --min-age 2h -v",
-			"zfs-tierd dry-run --emergency",
-		},
-		flags: []flagSpec{flagMinAge, flagEmergency, flagVerbose, flagLock},
-	},
-	{
 		name:  "daemon",
 		short: "run the mover every night (systemd service)",
 		long: `Run the mover once per schedule window and an emergency run when the SSD
@@ -233,14 +221,14 @@ SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
 		name:  "run-once",
 		short: "move files to the HDDs now (manual run)",
 		long: `Move files from the SSD to the HDDs now, until the schedule window ends.
-Outside the window do nothing unless --now is given. Close windows left
-open by a crash first. The daemon does this every night by itself.`,
+Outside the window do nothing without --now. Close crashed windows first.
+With --dry-run, show what a run would move: take no lock, change nothing.`,
 		examples: []string{
 			"zfs-tierd run-once --now",
 			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
-			"zfs-tierd run-once --emergency",
+			"zfs-tierd run-once --dry-run -v   # list what would move",
 		},
-		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagVerbose, flagLock},
+		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose, flagLock},
 	},
 	{
 		name: "move", args: "PATH ...", nargs: -1, values: "file",

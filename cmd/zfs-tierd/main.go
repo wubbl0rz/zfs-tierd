@@ -48,12 +48,12 @@ type opts struct {
 	stateDir                string
 	debug, now, verbose     bool
 	allowUnsafePaths        bool
-	emergency               bool // run-once, dry-run --emergency
+	emergency               bool // run-once --emergency
 	all, full               bool
 	recoverInterval         time.Duration
-	// minAge is --min-age (run-once, dry-run); nil: the config's.
+	// minAge is --min-age (run-once); nil: the config's.
 	minAge *config.Duration
-	// move
+	// move; dryRun also run-once
 	target, dataset string
 	yes, dryRun     bool
 	guide           bool // help --guide
@@ -204,17 +204,19 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			return 1
 		}
 		return cmdCheck(ctx, log, out, newZFS(log), cfg, o.full, o.lock)
-	case "dry-run":
-		cfg, ok := loadConfig(log, o.config, o.stateDir)
-		if !ok {
-			return 1
-		}
-		if o.emergency {
-			return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
-		}
-		overrideMinAge(log, out, cfg, o.minAge)
-		return cmdDryRun(ctx, log, out, newZFS(log), cfg, o.lock)
 	case "run-once":
+		if o.dryRun {
+			// --now is accepted and has no effect: a dry run ignores the window.
+			cfg, ok := loadConfig(log, o.config, o.stateDir)
+			if !ok {
+				return 1
+			}
+			if o.emergency {
+				return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
+			}
+			overrideMinAge(log, out, cfg, o.minAge)
+			return cmdDryRun(ctx, log, out, newZFS(log), cfg, o.lock)
+		}
 		if o.emergency {
 			return cmdRunOnceEmergency(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.minAge)
 		}
@@ -385,7 +387,7 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 // pools of pools (nil: all pools): a send -p/-R taken
 // while a window was open carried it, the copy writes to the HDDs.
 // Recovery never closes them (they are not windows of this host).
-// recover, run-once, the daemon's runs and dry-run report them, like
+// recover, run-once, the daemon's runs and dry runs report them, like
 // check.
 func reportReceived(ctx context.Context, log *slog.Logger, c *zfs.Client, pools map[string]bool) {
 	ws, err := c.ReceivedWindows(ctx)
@@ -409,9 +411,9 @@ func reportReceived(ctx context.Context, log *slog.Logger, c *zfs.Client, pools 
 }
 
 // reportUnclosed warns about the windows outside the trees of sc (on its
-// pools and on other pools), which recovery leaves open (dry-run;
+// pools and on other pools), which recovery leaves open (dry run;
 // recover and the runs log them while recovering, check reports them). otherPools false leaves
-// the other pools out (dry-run --emergency plans only some configured
+// the other pools out (run-once --dry-run --emergency plans only some configured
 // pools).
 func reportUnclosed(ctx context.Context, log *slog.Logger, c *zfs.Client, sc *zfs.Scope, otherPools bool) {
 	ws, err := c.OpenWindows(ctx)

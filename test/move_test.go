@@ -56,7 +56,7 @@ func TestMoveToHDD(t *testing.T) {
 
 	dr := cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--dry-run", mp+"/dir", mp+"/c.bin")
 	if dr.code != 0 {
-		t.Fatalf("dry-run: %d\n%s", dr.code, dr.raw)
+		t.Fatalf("dry run: %d\n%s", dr.code, dr.raw)
 	}
 	ov := dr.must(t, "move overview")
 	if ov.str("target") != mp+"/dir" || ov.num("files") != 3 || ov.num("move.files") != 2 || ov.num("pinned") != 1 || ov.num("young") != 3 {
@@ -182,7 +182,7 @@ func TestMoveToSSDKept(t *testing.T) {
 		t.Errorf("move to the HDDs: %d %v\n%s", r.code, keepEntries(t, state), r.raw)
 	}
 	os.WriteFile(filepath.Join(state, "keep.json"), []byte("{broken"), 0o600)
-	r = cli(t, nil, append(st, "--config", nightCfg, "dry-run")...)
+	r = cli(t, nil, append(st, "--config", nightCfg, "run-once", "--dry-run")...)
 	if r.code != 0 || r.find("keep list unreadable: ignored") == nil {
 		t.Errorf("corrupt keep list: %d\n%s", r.code, r.raw)
 	}

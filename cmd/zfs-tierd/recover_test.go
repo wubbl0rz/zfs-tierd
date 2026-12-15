@@ -262,10 +262,10 @@ func TestOffConfig(t *testing.T) {
 		"run-once --emergency": func(c *zfs.Client) int {
 			return cmdRunOnceEmergency(context.Background(), log, nil, c, cfg, dir, filepath.Join(dir, "lock"), nil)
 		},
-		"dry-run": func(c *zfs.Client) int {
+		"run-once --dry-run": func(c *zfs.Client) int {
 			return cmdDryRun(context.Background(), log, nil, c, &config.Config{StateDir: dir}, "")
 		},
-		"dry-run --emergency": func(c *zfs.Client) int {
+		"run-once --dry-run --emergency": func(c *zfs.Client) int {
 			return cmdDryRunEmergency(context.Background(), log, nil, c, &config.Config{StateDir: dir}, nil, "")
 		},
 	} {

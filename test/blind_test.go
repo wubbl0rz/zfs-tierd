@@ -79,12 +79,12 @@ func TestMmapWriter(t *testing.T) {
 	}
 
 	cfg := config(t, ds, "")
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if dr.code != 0 {
-		t.Fatalf("dry-run exit %d:\n%s", dr.code, dr.raw)
+		t.Fatalf("dry run exit %d:\n%s", dr.code, dr.raw)
 	}
 	if p := dr.must(t, "plan"); !strings.HasPrefix(p.str("skipped.open_for_writing"), "1 ") || p.num("move.files") != 1 {
-		t.Errorf("dry-run plan: %v", p)
+		t.Errorf("dry run plan: %v", p)
 	}
 	runOnce(t, cfg)
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"mm.bin": onSSD, "other.bin": onHDD})
@@ -134,7 +134,7 @@ func TestBlindSelfTest(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, cmdArgs := range [][]string{
-			{"dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
+			{"run-once", "--dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
 		} {
 			args := append(append(slices.Clone(c.wrap), bin, "--log-format", "json", "--state-dir", state, "--config", cfg), cmdArgs...)
 			b, err := exec.Command(args[0], args[1:]...).CombinedOutput()
@@ -177,7 +177,7 @@ func TestOpenat2Blocked(t *testing.T) {
 	cfg := config(t, ds, "")
 	state := filepath.Dir(cfg)
 	for _, cmdArgs := range [][]string{
-		{"dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
+		{"run-once", "--dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
 	} {
 		args := append([]string{"systemd-run", "--quiet", "--wait", "--pipe", "--collect", "-p", "RestrictSUIDSGID=yes",
 			bin, "--log-format", "json", "--state-dir", state, "--config", cfg}, cmdArgs...)
@@ -224,7 +224,7 @@ func TestCapsSelfTest(t *testing.T) {
 		{"-sys_admin", "CAP_SYS_ADMIN is missing"},
 	} {
 		for _, cmdArgs := range [][]string{
-			{"dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
+			{"run-once", "--dry-run"}, {"--now", "run-once", "--lock", filepath.Join(t.TempDir(), "lock")}, {"check"},
 		} {
 			args := []string{"setpriv", "--bounding-set", c.drop, bin, "--log-format", "json", "--state-dir", state, "--config", cfg}
 			b, err := exec.Command(args[0], append(args[1:], cmdArgs...)...).CombinedOutput()

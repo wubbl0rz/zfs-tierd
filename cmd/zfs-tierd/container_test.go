@@ -19,7 +19,7 @@ func TestRefuseContainer(t *testing.T) {
 	}
 	host := func() (container.Result, bool) { return container.Result{}, false }
 
-	for _, cmd := range []string{"run-once", "dry-run", "daemon", "config", "config add", "recover", "check"} {
+	for _, cmd := range []string{"run-once", "daemon", "config", "config add", "recover", "check"} {
 		var logs bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&logs, nil))
 		code, refused := refuseContainer(log, nil, cmd, lxc)

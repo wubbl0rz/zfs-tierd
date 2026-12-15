@@ -23,7 +23,7 @@ const (
 // +a, a user over its userquota, a readonly=on member, a project over
 // its projectquota (found only by the rewrite: EDQUOT) and the running
 // zfs-tierd binary itself in the tree – do not fail the run (exit 0):
-// they are skipped with their reasons. check reports them, and dry-run
+// they are skipped with their reasons. check reports them, and dry run
 // and run-once log the same warnings.
 func TestUnrewritableFiles(t *testing.T) {
 	t.Parallel()
@@ -107,11 +107,11 @@ func TestUnrewritableFiles(t *testing.T) {
 		}
 	}
 
-	dr := cli(t, nil, "--config", cfg, "dry-run")
+	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
 	if dr.code != 0 {
-		t.Fatalf("dry-run exit %d:\n%s", dr.code, dr.raw)
+		t.Fatalf("dry run exit %d:\n%s", dr.code, dr.raw)
 	}
-	expectWarnings("dry-run", dr)
+	expectWarnings("dry run", dr)
 
 	r := cli(t, nil, "--config", cfg, "--now", "run-once")
 	if r.code != 0 {

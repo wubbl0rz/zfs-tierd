@@ -442,7 +442,7 @@ func awayNames(as []night.Away) []string {
 }
 
 // reportMarkers logs the pending markers of the configured pools
-// (dry-run; the runs log them in correctMarked).
+// (dry run; the runs log them in correctMarked).
 func reportMarkers(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config) {
 	recs, ok := loadAway(log, night.AwayStore{Dir: cfg.StateDir}, false)
 	if !ok {

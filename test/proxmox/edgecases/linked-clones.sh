@@ -42,8 +42,8 @@ config "00:00-23:59" 0
 a0=$(alloc); echo "before: $a0"
 note "check (names origins and clones)"
 timeout -s KILL 300 $Z --log-format text check 2>&1 | grep -E 'clone|origin|ERROR|WARN' | cut -c1-400
-note "dry-run"
-timeout -s KILL 300 $Z dry-run 2>&1 | tail -n 8
+note "run-once --dry-run"
+timeout -s KILL 300 $Z run-once --dry-run 2>&1 | tail -n 8
 note "run-once --now -v (per member: moved / skipped with reason)"
 timeout -s KILL 900 $Z run-once --now -v >/root/t/lc-run1.txt 2>&1
 bymember </root/t/lc-run1.txt

@@ -30,7 +30,7 @@ func child(t *testing.T, parent, name string, opts ...string) (string, string) {
 // config was written are all moved by one run with windows on the root
 // only. A child with a local special_small_blocks=0 is left alone (its
 // files stay on the SSD, its property is never flipped). A zvol in the
-// tree is reported by check, dry-run and run-once; a locked encrypted
+// tree is reported by check, dry run and run-once; a locked encrypted
 // child is skipped with its reason while the rest moves.
 func TestTree(t *testing.T) {
 	t.Parallel()
@@ -87,11 +87,11 @@ func TestTree(t *testing.T) {
 	writeRandom(t, laterMp+"/l.bin", 4*MiB)
 	poolSync(t)
 
-	h = human(t, "--config", cfg, "dry-run", "-v")
+	h = human(t, "--config", cfg, "run-once", "--dry-run", "-v")
 	if h.code != 0 {
-		t.Fatalf("dry-run: %s", h)
+		t.Fatalf("dry run: %s", h)
 	}
-	t.Logf("dry-run -v:\n%s%s", h.stdout, h.stderr)
+	t.Logf("--dry-run -v:\n%s%s", h.stdout, h.stderr)
 	expectRows(t, tableRows(t, h.stdout, "DATASET "), ds+" 4 16.0 MiB - 3 4 ready")
 	expectRows(t, tableRows(t, h.stdout, "ACTION "),
 		"move below/b.bin 4.0 MiB 4.0 MiB -", "move later/l.bin 4.0 MiB 4.0 MiB -", "move root.bin 4.0 MiB 4.0 MiB -",
@@ -100,13 +100,13 @@ func TestTree(t *testing.T) {
 		"skip "+elsewhere+":keep/pinned-away.bin 1.0 MiB 1.0 MiB pinned")
 	for _, want := range []string{"member " + enc + " skipped: locked (key not loaded)"} {
 		if !strings.Contains(h.stdout, want) {
-			t.Errorf("dry-run lacks %q:\n%s", want, h.stdout)
+			t.Errorf("dry run lacks %q:\n%s", want, h.stdout)
 		}
 	}
 	for _, want := range []string{"zvols stay on the SSD", "zfs set special_small_blocks=0 " + ds + "/vm-100-disk-0",
 		"tree member skipped", enc} {
 		if !strings.Contains(h.stderr, want) {
-			t.Errorf("dry-run stderr lacks %q:\n%s", want, h.stderr)
+			t.Errorf("dry run stderr lacks %q:\n%s", want, h.stderr)
 		}
 	}
 

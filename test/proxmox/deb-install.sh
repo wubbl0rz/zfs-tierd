@@ -61,7 +61,7 @@ journalctl -u zfs-tierd -b --no-pager | grep -q 'no datasets configured: tiering
 systemctl show -p StatusText zfs-tierd | grep -q 'off: no datasets configured' || fail "status text"
 zfs-tierd check >/tmp/check.out 2>&1 || fail "check exit $? on the off config: $(cat /tmp/check.out)"
 grep -q 'tiering is off' /tmp/check.out || fail "check does not warn that tiering is off"
-zfs-tierd dry-run 2>&1 | grep -q 'tiering is off' || fail "dry-run does not say that tiering is off"
+zfs-tierd run-once --dry-run 2>&1 | grep -q 'tiering is off' || fail "dry run does not say that tiering is off"
 man -w zfs-tierd-daemon >/dev/null || fail "no man page zfs-tierd-daemon"
 zcat "$(man -w zfs-tierd)" | grep -q '/etc/zfs-tierd/config.yaml' || fail "man page lacks the package path"
 [[ -f /usr/share/bash-completion/completions/zfs-tierd ]] || fail "no bash completion"

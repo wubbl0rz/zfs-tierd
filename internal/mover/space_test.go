@@ -246,12 +246,12 @@ func TestTrackOpenNights(t *testing.T) {
 	if err != nil || len(long["tank/d"]) != 1 || long["tank/d"][0].Nights != 3 {
 		t.Fatalf("check view %+v %v", long, err)
 	}
-	// dry-run reads but does not save; nothing open drops the dataset.
+	// dry run reads but does not save; nothing open drops the dataset.
 	e.SaveOpen = false
 	open()
 	e.trackOpen(p)
 	if long, _ := OpenLongFiles(dir); len(long["tank/d"]) != 1 {
-		t.Fatal("dry-run changed the state")
+		t.Fatal("dry run changed the state")
 	}
 	e.SaveOpen = true
 	e.trackOpen(p)

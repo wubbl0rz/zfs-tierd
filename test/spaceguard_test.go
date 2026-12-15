@@ -90,9 +90,9 @@ func TestCheckpointAndRemoval(t *testing.T) {
 	}
 	t.Cleanup(func() { os.WriteFile(suspend, []byte("0"), 0o644) })
 	run(t, "zpool", "remove", pool, dir+"/s1")
-	h = human(t, "--config", cfg, "dry-run")
+	h = human(t, "--config", cfg, "run-once", "--dry-run")
 	if h.code != 0 || statusOf(t, h.stdout, ds) != "skipped: device removal running" {
-		t.Errorf("dry-run during removal: %s", h)
+		t.Errorf("dry run during removal: %s", h)
 	}
 	r = cli(t, nil, "--config", cfg, "check")
 	expectRecord(t, r, "device removal running: pool skipped until done", "WARN", pool, "zpool status "+pool)
