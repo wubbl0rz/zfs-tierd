@@ -34,7 +34,7 @@ imports the pool (not in a container).
 <!-- BEGIN GENERATED commands: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Commands
 
-- [`config`](config.md): show the config, add or remove datasets, edit it
+- [`config`](config.md): show the config, add or remove datasets, edit it, set options
 - [`check`](check.md): check pools and datasets, print the fixes
 - [`daemon`](daemon.md): run the mover every night (systemd service)
 - [`run-once`](run-once.md): move files to the HDDs now (manual run)

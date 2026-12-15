@@ -75,7 +75,9 @@ var completionCases = []struct {
 }{
 	{"zfs-tierd ", "config check daemon run-once move recover completion help"},
 	{"zfs-tierd c", "config check completion"},
-	{"zfs-tierd config ", "add remove edit"},
+	{"zfs-tierd config ", "add remove edit set"},
+	{"zfs-tierd config set ", "tank/a tank/b " + setKeyWords()},
+	{"zfs-tierd config set batch.max_s", "batch.max_seconds"},
 	{"zfs-tierd config r", "remove"},
 	{"zfs-tierd config --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd config add --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},

@@ -104,7 +104,16 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"config", "add", "--force"}, "zfs-tierd: unknown flag --force", "config add"},
 		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
 		{[]string{"config", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
-		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove, edit)`, "config"},
+		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove, edit, set)`, "config"},
+		{[]string{"config", "set", "schedule"}, "zfs-tierd: config set needs [DATASET] KEY VALUE ...", "config set"},
+		{[]string{"config", "set", "batch.max_secs", "5"}, `zfs-tierd: unknown key "batch.max_secs"; did you mean batch.max_seconds?`, "config set"},
+		{[]string{"config", "set", "tank/a", "min_age", "7d"}, `zfs-tierd: unknown key "min_age"; did you mean emergency.min_age, rules.min_age?`, "config set"},
+		{[]string{"config", "set", "frob", "1"}, `zfs-tierd: unknown key "frob"; global keys: schedule, batch.max_bytes, batch.max_seconds, ` +
+			"batch.max_open_ratio, emergency.enabled, emergency.start_at, emergency.stop_at, emergency.min_age, emergency.cooldown, " +
+			"rewrite_flags.physical, rewrite_flags.skip_cloned; dataset keys: enabled, ssd_value, rules.min_age, rules.min_size, " +
+			"rules.max_size, rules.pinned, rules.snapshot_shared", "config set"},
+		{[]string{"config", "set", "schedule", "a", "b"}, "zfs-tierd: schedule takes one value", "config set"},
+		{[]string{"config", "set", "tank/a", "enabled"}, "zfs-tierd: enabled takes one value", "config set"},
 		{[]string{"config", "add"}, "zfs-tierd: config add needs DATASET ...", "config add"},
 		{[]string{"--yes", "config", "remove"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
 		{[]string{"run-once", "--recover-interval", "1m"}, "zfs-tierd: flag --recover-interval is not valid for run-once", "run-once"},
@@ -159,6 +168,9 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"config"}, "config", ""},
 		{[]string{"run-once", "--dry-run", "--verbose", "--log-format", "json"}, "run-once", ""},
 		{[]string{"run-once", "--dry-run", "--now", "--emergency", "--min-age", "0"}, "run-once", ""},
+		{[]string{"config", "set", "batch.max_seconds", "9"}, "config set", "batch.max_seconds 9"},
+		{[]string{"config", "set", "tank/a", "rules.pinned"}, "config set", "tank/a rules.pinned"},
+		{[]string{"config", "set", "tank/a", "rules.pinned", "a", "--", "-b"}, "config set", "tank/a rules.pinned a -b"},
 		{[]string{"--lock", "/l", "recover"}, "recover", ""},
 		{[]string{"recover", "--all"}, "recover", ""},
 		{[]string{"daemon", "--lock", "/l", "--recover-interval", "2s"}, "daemon", ""},

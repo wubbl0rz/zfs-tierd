@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/lock"
 )
 
@@ -80,7 +81,8 @@ type command struct {
 	// nargs: -1 any number of arguments, otherwise exactly nargs;
 	// minArgs: at least that many.
 	nargs, minArgs int
-	// values completes the arguments: "file", "dataset" or a word list.
+	// values completes the arguments: "file", "dataset", "setkey" (the
+	// keys of config set and datasets) or a word list.
 	values string
 	// subs are the subcommands ("config add"); a command with subs runs
 	// without one too and then takes no arguments. They share the guide
@@ -147,14 +149,12 @@ var shells = []string{"bash", "zsh", "fish"}
 var commands = []command{
 	{
 		name:  "config",
-		short: "show the config, add or remove datasets, edit it",
+		short: "show the config, add or remove datasets, edit it, set options",
 		long: `Show the config with its defaults and the datasets that can be added.
-Change nothing. Add or remove datasets or edit the file with the
-subcommands.`,
+Change nothing; the subcommands change it.`,
 		examples: []string{
 			"zfs-tierd config",
 			"zfs-tierd config add tank/data",
-			"zfs-tierd config remove tank/old",
 		},
 		subs: []command{
 			{
@@ -189,6 +189,21 @@ ZFS; needs a terminal.`,
 				examples: []string{
 					"zfs-tierd config edit",
 					"EDITOR=vim zfs-tierd config edit",
+				},
+			},
+			{
+				name: "set", args: "[DATASET] KEY VALUE ...", nargs: -1, minArgs: 2, values: "setkey",
+				short: "change one option in the config",
+				long: `Set one option of the config; with DATASET, an option of that dataset.
+Change only its line and keep the comments; write nothing if the result
+is invalid. Give rules.pinned one VALUE per pattern, none to empty it.
+Change nothing in ZFS.
+
+` + keyList("Global keys:", config.KeyNames(false)) + "\n" + keyList("Dataset keys:", config.KeyNames(true)),
+				examples: []string{
+					"zfs-tierd config set schedule 01:00-05:00",
+					"zfs-tierd config set tank/data rules.min_age 7d",
+					`zfs-tierd config set tank/data rules.pinned "*.iso" cache/`,
 				},
 			},
 		},

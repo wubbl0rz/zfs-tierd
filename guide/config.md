@@ -8,6 +8,7 @@ zfs-tierd config
 zfs-tierd config add [FLAGS] DATASET ...
 zfs-tierd config remove DATASET ...
 zfs-tierd config edit
+zfs-tierd config set [DATASET] KEY VALUE ...
 ```
 <!-- END GENERATED synopsis -->
 
@@ -23,8 +24,9 @@ Start here.
 - `zfs-tierd config remove DATASET ...`: remove datasets.
 - `zfs-tierd config edit`: edit the config in an editor; save it only
   if it is valid.
+- `zfs-tierd config set [DATASET] KEY VALUE ...`: change one option.
 
-For the other options, use `config edit`; see Options below.
+The options are described under Options below.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -104,6 +106,30 @@ not overwritten: the message names the kept copy; merge it by hand.
 It needs a terminal. Without one, edit the file directly, then run
 `zfs-tierd check` (exit 2).
 
+## Setting options
+
+`config set KEY VALUE` changes a global option, `config set DATASET KEY
+VALUE` an option of a configured dataset. KEY is the option's path in
+the file:
+
+- global: `schedule`; `batch.max_bytes`, `batch.max_seconds`,
+  `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
+  `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
+  `rewrite_flags.physical`, `rewrite_flags.skip_cloned`;
+- dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
+  `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
+
+- `rules.pinned` takes one VALUE per pattern and writes them as a list;
+  no VALUE empties it. Quote patterns with `*` for the shell.
+- Only the option's value changes; a missing option is added at its
+  place. A block list (`- pattern` lines) becomes a list on one line.
+- The new config is checked like the daemon does it. An invalid value
+  is an error naming the key and its form; nothing is written (exit 1).
+  An unknown key exits 2 and names the keys it may mean.
+- A dataset not in the config is an error: add it with `config add`.
+- `ssd_value` only changes what `check` expects; set the property with
+  `zfs set special_small_blocks=VALUE DATASET`.
+
 ## Writing the config
 
 - A new config comes from the template: each option with a short
@@ -114,7 +140,8 @@ It needs a terminal. Without one, edit the file directly, then run
   Other comments and the file mode stay.
 - Each new entry gets a comment naming its tree when added; children
   created later join by themselves.
-- Neither command reloads the daemon: run `check` and `run-once --dry-run`, then
+- `config set` edits the option's line the same way.
+- No command reloads the daemon: run `check` and `run-once --dry-run`, then
   `systemctl reload zfs-tierd`.
 
 ## Options
@@ -177,6 +204,10 @@ zfs-tierd config add --yes tank/vm   # also set special_small_blocks
 zfs-tierd config remove tank/old
 zfs-tierd config edit
 EDITOR=vim zfs-tierd config edit
+zfs-tierd config set schedule 01:00-05:00
+zfs-tierd config set tank/data rules.min_age 7d
+zfs-tierd config set tank/data rules.pinned "*.iso" cache/
+zfs-tierd config set tank/data rules.pinned   # no pinned files
 zfs-tierd --config /etc/zfs-tierd/config.yaml config add tank/data
 ```
 
@@ -184,16 +215,19 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml config add tank/data
 
 `add` and `remove` change only the `datasets:` list of the config;
 `add` also sets `special_small_blocks` after asking. `edit` replaces the
-config with the edited copy and changes nothing in ZFS.
+config with the edited copy, `set` changes one option; neither changes
+ZFS.
 
 ## Exit status
 
 - 0: success, also when nothing had to change.
-- 1: a dataset is not ready or not in the config, the answer was no,
-  `edit` quit without saving or refused (another edit, config changed
-  meanwhile), or an error; the config stays as it was.
-- 2: usage error, a question without a terminal (pass `--yes`), `edit`
-  without a terminal, or a start inside a container.
+- 1: a dataset is not ready or not in the config, a value is invalid,
+  the answer was no, `edit` quit without saving or refused (another
+  edit, config changed meanwhile), or an error; the config stays as it
+  was.
+- 2: usage error (also an unknown key of `set`), a question without a
+  terminal (pass `--yes`), `edit` without a terminal, or a start inside
+  a container.
 
 ## See also
 

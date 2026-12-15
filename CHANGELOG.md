@@ -22,6 +22,13 @@
   (else: edit again or quit). It keeps owner and mode, refuses a second
   edit at the same time and does not overwrite a config changed
   meanwhile. Without a terminal: exit 2.
+- `config set [DATASET] KEY VALUE...` changes one option, global
+  (`config set batch.max_seconds 10`) or of a configured dataset
+  (`config set tank/data rules.min_age 7d`; `rules.pinned` takes one
+  VALUE per pattern, none empties it). Only that line changes, comments
+  stay; a missing option is added at its place. An invalid value writes
+  nothing (exit 1), an unknown key exits 2 and names the keys it may
+  mean. The config commands keep the owner of the config file too.
 - Messages are shorter: one line with the fact first (`not mounted,
   skipped`, `pool full: skipped tonight`), "SSD" for where data is, no
   uppercase window errors, fix lines only for the obvious next step; the

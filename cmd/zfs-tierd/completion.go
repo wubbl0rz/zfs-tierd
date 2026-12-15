@@ -73,6 +73,8 @@ func bashValues(values string) string {
 		return `compopt -o filenames; COMPREPLY=($(compgen -d -- "$cur"))`
 	case "dataset":
 		return fmt.Sprintf(`COMPREPLY=($(compgen -W "$(%s)" -- "$cur"))`, datasetsCmd)
+	case "setkey":
+		return fmt.Sprintf(`COMPREPLY=($(compgen -W "%s $(%s)" -- "$cur"))`, setKeyWords(), datasetsCmd)
 	}
 	return fmt.Sprintf(`COMPREPLY=($(compgen -W %q -- "$cur"))`, values)
 }
@@ -198,6 +200,8 @@ func zshArgs(c *command) string {
 		return "'*:path:_files'"
 	case "dataset":
 		return "'*:dataset:_zfs_tierd_datasets'"
+	case "setkey":
+		return "'*:key:{compadd -- " + setKeyWords() + "; _zfs_tierd_datasets}'"
 	}
 	if c.nargs == 1 {
 		return "'1:" + c.args + ":(" + c.values + ")'"
@@ -310,6 +314,8 @@ func fishArgs(values string) string {
 		return "-F"
 	case "dataset":
 		return "-a '(__zfs_tierd_datasets)' -d dataset"
+	case "setkey":
+		return "-a " + fishQuote(setKeyWords()+" (__zfs_tierd_datasets)")
 	}
 	return "-a " + fishQuote(values)
 }

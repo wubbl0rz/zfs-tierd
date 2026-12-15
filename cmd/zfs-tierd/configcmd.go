@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
@@ -543,17 +544,36 @@ func cmdConfigRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.
 }
 
 // writeConfig validates text as a config and writes it atomically,
-// keeping the mode of an existing file.
+// keeping the mode and owner of an existing file.
 func writeConfig(log *slog.Logger, f *configFile, text []byte) int {
 	perm := os.FileMode(0o644)
+	var owner *syscall.Stat_t
 	if fi, err := os.Stat(f.path); err == nil {
 		perm = fi.Mode().Perm()
+		owner, _ = fi.Sys().(*syscall.Stat_t)
 	}
 	if err := fsx.WriteAtomic(f.path, text, perm); err != nil {
 		log.Error("cannot write config", "path", f.path, "err", err)
 		return 1
 	}
+	if owner != nil {
+		if err := keepOwner(f.path, owner); err != nil {
+			log.Warn("cannot keep the owner of the config", "path", f.path, "err", err)
+		}
+	}
 	return 0
+}
+
+// keepOwner gives path the owner of old if the new file has another.
+func keepOwner(path string, old *syscall.Stat_t) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid == old.Uid && st.Gid == old.Gid {
+		return nil
+	}
+	return os.Chown(path, int(old.Uid), int(old.Gid))
 }
 
 // nextSteps names what to run next. The config commands never reload

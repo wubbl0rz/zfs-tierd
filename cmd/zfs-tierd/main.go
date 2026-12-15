@@ -196,6 +196,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdConfigRemove(ctx, log, out, newZFS(log), o.config, o.args)
 	case "config edit":
 		return cmdConfigEdit(ctx, log, out, o.config)
+	case "config set":
+		return cmdConfigSet(log, out, o.config, o.args)
 	case "recover":
 		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
 	case "check":
@@ -651,6 +653,10 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, "completion needs one shell: "+strings.Join(shells, ", ")), true
 	case c.name == "completion" && !slices.Contains(shells, o.args[0]):
 		return o, usageError(stderr, c, fmt.Sprintf("unknown shell %q (%s)", o.args[0], strings.Join(shells, ", "))), true
+	case c.fullName() == "config set":
+		if _, _, _, msg := setArgs(o.args); msg != "" {
+			return o, usageError(stderr, c, msg), true
+		}
 	case c.name == "move":
 		if msg := moveUsage(o.target, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
 			return o, usageError(stderr, c, msg), true
