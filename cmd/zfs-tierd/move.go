@@ -440,25 +440,25 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	var lines []string // notes, printed (human) or logged as INFO
 	note := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 	if n := o.sum(func(x mover.TargetTally) int { return x.Young }); n > 0 && !toSSD {
-		note("%s younger than min_age: moved anyway (move ignores min_age, the size rules and the keep list)", isAre(n))
+		note("%s younger than min_age: moved anyway", ui.Plural(n, "file"))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.Pinned }); n > 0 {
-		note("%s pinned and skipped: the correction run would bring them back to the SSD (take them out of rules.pinned to move them)", isAre(n))
+		note("%s pinned: skipped", ui.Plural(n, "file"))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.Open }); n > 0 {
-		note("%s open for writing and skipped (move again once closed)", isAre(n))
+		note("%s open for writing: skipped", ui.Plural(n, "file"))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.Other }); n > 0 {
-		note("%s skipped for other reasons (changed since the scan, immutable, at a quota, blocks shared with a snapshot or clone; dry-run -v lists them)", isAre(n))
+		note("%s skipped for other reasons (-v lists them)", ui.Plural(n, "file"))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.Metadata }); n > 0 {
-		note("%s too small to move (data stored in metadata)", isAre(n))
+		note("%s too small to move (data stored in metadata)", ui.Plural(n, "file"))
 	}
 	if o.shared > 0 {
-		note("%s stay where they are: shared with a clone origin or a snapshot (snapshot_shared: skip)", mover.HumanBytes(o.shared))
+		note("%s shared with a snapshot or clone: stays", mover.HumanBytes(o.shared))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.NoSpace }); n > 0 {
-		note("%s do not fit and stay where they are: %s", ui.Plural(n, "file"), strings.Join(o.cuts, "; "))
+		note("not enough space for %s: %s", ui.Plural(n, "file"), strings.Join(o.cuts, "; "))
 	}
 	windows, took := estimate(o.bytes, cfg.Batch, toSSD)
 	var datasets []string
@@ -467,15 +467,12 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	}
 	switch {
 	case o.bytes == 0:
-		note("nothing to rewrite")
+		note("nothing to move")
 	case toSSD:
-		note("estimate: %s in %s (at an assumed %s/s); no tiering windows: the files are rewritten under the dataset's own special_small_blocks, which puts their blocks on the SSD",
-			mover.HumanBytes(o.bytes), roughly(took), mover.HumanBytes(assumedRate))
+		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
 	default:
-		note("estimate: %s in about %s of at most %ds, %s with the pauses of max_open_ratio %g (at an assumed %s/s), then the correction run",
-			mover.HumanBytes(o.bytes), ui.Plural(windows, "window"), cfg.Batch.MaxSeconds, roughly(took), cfg.Batch.OpenRatio(), mover.HumanBytes(assumedRate))
-		note("while a window is open (at most %ds each), other writes to %s go to the HDDs too; the correction run afterwards brings back what belongs on the SSD",
-			cfg.Batch.MaxSeconds, strings.Join(datasets, ", "))
+		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
+		note("meanwhile new writes to %s also land on the HDDs (moved back afterwards)", strings.Join(datasets, ", "))
 	}
 	if toSSD {
 		for _, pd := range plans {
@@ -550,6 +547,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		tot.Young += x.Young
 		tot.Other += x.Other
 		tot.Metadata += x.Metadata
+		tot.NoSpace += x.NoSpace
 	}
 	if len(o.items) > 1 {
 		rows = append(rows, overviewRow("total", tot))
@@ -638,12 +636,4 @@ func moveUsage(to, dataset string, paths []string, yes, dry bool) string {
 		return "--yes and --dry-run exclude each other: drop one"
 	}
 	return ""
-}
-
-// isAre returns "1 file is" / "3 files are".
-func isAre(n int) string {
-	if n == 1 {
-		return "1 file is"
-	}
-	return fmt.Sprintf("%d files are", n)
 }

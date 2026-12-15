@@ -546,7 +546,8 @@ func (s *Selection) add(in Input) {
 				s.addToSSD(&in, f, i, tt, hdd, fm.Extents, changed, unknown > 0, stuck, in.Open[ino])
 				continue
 			}
-			if young {
+			// Only a file with something to move is "moved anyway".
+			if young && len(ssd) > 0 {
 				tt.Young++
 			}
 		}

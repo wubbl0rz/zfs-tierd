@@ -40,7 +40,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 `move` always shows an overview first: per target the files, the bytes
 on the SSD and on the HDDs, what moves, what is already there, open,
-pinned and young files, and an estimate of the time. OTHER counts the
+pinned and young files, and an estimate of the time (at an assumed
+100 MiB/s, with the pauses of `batch.max_open_ratio`). OTHER counts the
 files skipped for other reasons, also files so small that ZFS keeps
 their data in the metadata on the SSD: no rewrite can move it (to the
 SSD they count as already there). Then it asks
@@ -63,7 +64,9 @@ finds.
 most `batch.max_seconds`, with pauses between them. During a window
 other writes to the dataset go to the HDDs too; the correction run
 afterwards brings them back. Pinned files are skipped (the correction
-run would bring them back); young files move. A `move --target hdd`
+run would bring them back); young files move: `move` ignores `min_age`,
+the size rules and the keep list. YOUNG counts only young files with
+something to move. A `move --target hdd`
 removes the target from the keep list.
 
 ## To the SSD

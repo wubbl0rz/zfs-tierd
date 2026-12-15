@@ -130,7 +130,7 @@ func TestMoveOverview(t *testing.T) {
 	p := &mover.Plan{Pool: "tank"}
 	p.Selection.Targets = map[int]*mover.TargetTally{
 		0: {Files: 3, SSD: 3 << 20, Move: mover.Tally{Files: 2, Bytes: 2 << 20}, Pinned: 1, Young: 2, Metadata: 2},
-		1: {Files: 1, HDD: 1 << 20, Already: 1},
+		1: {Files: 1, HDD: 1 << 20, Already: 1, NoSpace: 1},
 	}
 	plans := []*planned{{d: config.Dataset{Name: "tank/d"}, p: p}}
 	var buf bytes.Buffer
@@ -138,29 +138,30 @@ func TestMoveOverview(t *testing.T) {
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	s := buf.String()
 	for _, want := range []string{"move to the HDDs: 2 targets", "/tank/d/dir/", "tank/d (dataset)", "total",
-		"2 files are younger than min_age: moved anyway", "1 file is pinned and skipped",
-		"2 files are too small to move (data stored in metadata)",
+		"2 files younger than min_age: moved anyway", "1 file pinned: skipped",
+		"2 files too small to move (data stored in metadata)", "not enough space for 1 file",
 		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB      0     0       1      2      2\n",
-		"estimate: 2.0 MiB in about 1 window of at most 5s", "other writes to tank/d go to the HDDs too"} {
+		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB      1     0       1      2      3\n",
+		"2.0 MiB, takes under a minute", "meanwhile new writes to tank/d also land on the HDDs (moved back afterwards)"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview lacks %q:\n%s", want, s)
 		}
 	}
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), nil, cfg, tg, plans)
-	if s := buf.String(); !strings.Contains(s, " no_space=0 in_metadata=2\n") {
+	if s := buf.String(); !strings.Contains(s, " no_space=0 in_metadata=2\n") || !strings.Contains(s, " no_space=1 in_metadata=0\n") {
 		t.Errorf("overview log lacks in_metadata:\n%s", s)
 	}
 	tg.To = mover.ToSSD
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	s = buf.String()
-	for _, want := range []string{"move to the SSD", "no tiering windows", "min_age of tank/d is 0: nothing keeps the targets on the SSD"} {
+	for _, want := range []string{"move to the SSD", "2.0 MiB, takes under a minute", "min_age of tank/d is 0: nothing keeps the targets on the SSD"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("SSD overview lacks %q:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "other writes") {
+	if strings.Contains(s, "new writes") {
 		t.Errorf("SSD overview mentions windows:\n%s", s)
 	}
 }

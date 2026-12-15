@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `move` overview: short notes ("2 files younger than min_age: moved anyway",
+  "5.0 MiB, takes under a minute"); details are in the guide. YOUNG no
+  longer counts files with nothing to move, and the total row includes
+  files that did not fit.
 - dry-run, run-once and `move` report files whose data ZFS keeps in the
   metadata (up to about 112 bytes, stored inside the block pointer) as
   skipped (`in_metadata`), with a line that says why they stay on the

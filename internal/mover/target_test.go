@@ -271,6 +271,29 @@ func TestSelectTargets(t *testing.T) {
 // The SSD space guard of move --target ssd: candidates fit below the
 // special class's data limit less the margin, in order; the rest is
 // cut with the numbers.
+// Only young files with something to move count as young ("moved
+// anyway"): not one already on the HDDs, not an empty one.
+func TestSelectTargetsYoung(t *testing.T) {
+	young := now.Add(-2 * time.Hour)
+	rules := config.Rules{MinAge: config.Duration(24 * time.Hour)}
+	files := map[uint64]fileSpec{
+		1: {paths: []string{"t/a.bin"}, size: M, ctime: young, ext: []zfs.Extent{ssd(0, M)}},
+		2: {paths: []string{"t/hdd.bin"}, size: M, ctime: young, ext: []zfs.Extent{hdd(0, M)}},
+		3: {paths: []string{"t/empty"}, ctime: young},
+	}
+	in := input(rules, nil, files)
+	for d := 0; d < in.Tree.Dirs(); d++ {
+		in.Tree.SetDirIdent(int32(d), uint64(100+d), time.Time{})
+	}
+	ms := marks{}
+	tIno, _ := dirIdent(t, in.Tree, "t")
+	ms.add(tIno, 0, false, true, 0)
+	in.Target = cover(in.Tree, ms, -1)
+	if tt := Select(in).Targets[0]; tt == nil || tt.Files != 3 || tt.Young != 1 {
+		t.Errorf("tally %+v", tt)
+	}
+}
+
 func TestGuardSSD(t *testing.T) {
 	p := &Plan{Pool: "tank", Members: []*Member{{Name: "tank/d", Room: Room{Avail: -1}}},
 		SpecialSpace: Special{Size: 1000 * M, Alloc: 700 * M, ReservePct: 25}}
