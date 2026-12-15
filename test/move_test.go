@@ -236,7 +236,7 @@ func TestMoveRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", "--lock", lockPath, mp+"/dir")
-	if r.code != 1 || !strings.Contains(r.raw, "another zfs-tierd run holds the lock") {
+	if r.code != 1 || !strings.Contains(r.raw, "another zfs-tierd run is active, not starting") {
 		t.Errorf("lock held: %d\n%s", r.code, r.raw)
 	}
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

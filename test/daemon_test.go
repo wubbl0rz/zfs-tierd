@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,9 +39,27 @@ type daemonProc struct {
 
 // startDaemon starts the daemon with the given extra flags and
 // environment; it is killed when the test ends.
+// testLocks holds one lock directory per test, shared by its daemons.
+var testLocks sync.Map
+
+// testLock is the mover lock of test t: the same for all daemons of t.
+func testLock(t *testing.T) string {
+	if p, ok := testLocks.Load(t.Name()); ok {
+		return p.(string)
+	}
+	p := filepath.Join(t.TempDir(), "lock")
+	testLocks.Store(t.Name(), p)
+	return p
+}
+
 func startDaemon(t *testing.T, env []string, flags ...string) *daemonProc {
 	t.Helper()
 	args := append([]string{"--log-format", "json", "--debug"}, flags...)
+	if !slices.Contains(flags, "--lock") {
+		// The daemon lock sits next to the mover lock: a lock of the test's
+		// own keeps an installed zfs-tierd.service out of the way.
+		args = append(args, "--lock", testLock(t))
+	}
 	cmd := tierd(t, append(args, "daemon")...)
 	cmd.Env = append(os.Environ(), env...)
 	stderr, err := cmd.StderrPipe()
