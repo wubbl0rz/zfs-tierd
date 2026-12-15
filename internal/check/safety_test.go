@@ -230,7 +230,7 @@ func TestSharedNotes(t *testing.T) {
 }
 
 func TestRewriteSafetySetup(t *testing.T) {
-	// The evaluation setup uses: errors with a short reason per member.
+	// The evaluation config uses: errors with a short reason per member.
 	nodes := []zfs.TreeNode{
 		{Name: "tank/a", Props: map[string]zfs.Prop{"checksum": {Value: "skein"}, "compression": {Value: "zstd"}, "dedup": {Value: "off"}, "encryptionroot": {Value: "-"}}},
 		{Name: "tank/a/b", Props: map[string]zfs.Prop{"checksum": {Value: "on"}, "compression": {Value: "lz4"}, "dedup": {Value: "verify"}, "encryptionroot": {Value: "tank/a/b"}}},

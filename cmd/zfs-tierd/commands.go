@@ -60,11 +60,11 @@ var (
 		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}
 )
 
-// command is one subcommand. The table below is the single source for the
-// help texts, the generated parts of the guide pages (guide/COMMAND.md,
-// also the source of the man pages), the flag validation and the shell
-// completions. The help is the short form of the guide page: the long
-// story belongs there.
+// command is one command or subcommand. The table below is the single
+// source for the help texts, the generated parts of the guide pages
+// (guide/COMMAND.md, also the source of the man pages), the flag
+// validation and the shell completions. The help is the short form of
+// the guide page: the long story belongs there.
 type command struct {
 	name  string
 	args  string // positional arguments in the usage line: "PATH ..."
@@ -77,25 +77,107 @@ type command struct {
 	// one is in the guide page too.
 	examples []string
 	flags    []flagSpec
-	// nargs: -1 any number of arguments, otherwise exactly nargs.
-	nargs int
+	// nargs: -1 any number of arguments, otherwise exactly nargs;
+	// minArgs: at least that many.
+	nargs, minArgs int
+	// values completes the arguments: "file", "dataset" or a word list.
+	values string
+	// subs are the subcommands ("config add"); a command with subs runs
+	// without one too and then takes no arguments. They share the guide
+	// and man page of their parent.
+	subs []command
+	// parent is set for subcommands (init).
+	parent *command
+}
+
+func init() {
+	for i := range commands {
+		for j := range commands[i].subs {
+			commands[i].subs[j].parent = &commands[i]
+		}
+	}
+}
+
+// fullName is "config add" for a subcommand, else the name.
+func (c *command) fullName() string {
+	if c.parent != nil {
+		return c.parent.name + " " + c.name
+	}
+	return c.name
+}
+
+// root is the command whose guide and man page c belongs to.
+func (c *command) root() *command {
+	if c.parent != nil {
+		return c.parent
+	}
+	return c
+}
+
+// sub returns the subcommand name of c, nil if there is none.
+func (c *command) sub(name string) *command {
+	for i := range c.subs {
+		if c.subs[i].name == name {
+			return &c.subs[i]
+		}
+	}
+	return nil
+}
+
+// subNames is "add remove".
+func (c *command) subNames() string {
+	var n []string
+	for _, s := range c.subs {
+		n = append(n, s.name)
+	}
+	return strings.Join(n, " ")
+}
+
+// withSubs returns c followed by its subcommands.
+func (c *command) withSubs() []*command {
+	cs := []*command{c}
+	for i := range c.subs {
+		cs = append(cs, &c.subs[i])
+	}
+	return cs
 }
 
 var shells = []string{"bash", "zsh", "fish"}
 
 var commands = []command{
 	{
-		name: "setup", args: "[DATASET ...]", nargs: -1,
-		short: "create or edit the config, pick datasets from a list",
-		long: `Create or edit the config: pick the datasets to tier from a checklist.
-Name datasets to add them without a checklist. With --yes, write a new
-config with every ready dataset and leave an existing one unchanged.
-Only a confirmed checklist entry changes ZFS (special_small_blocks=16M).`,
-		flags: []flagSpec{flagYes},
+		name:  "config",
+		short: "show the config, add or remove datasets",
+		long: `Show the config with its defaults and the datasets that can be added.
+Change nothing. Add or remove datasets with the subcommands.`,
 		examples: []string{
-			"zfs-tierd setup",
-			"zfs-tierd setup tank/data",
-			"zfs-tierd setup --yes",
+			"zfs-tierd config",
+			"zfs-tierd config add tank/data",
+			"zfs-tierd config remove tank/old",
+		},
+		subs: []command{
+			{
+				name: "add", args: "DATASET ...", nargs: -1, minArgs: 1, values: "dataset",
+				short: "add datasets, create the config if missing",
+				long: `Add datasets to the config; create it from the template if missing.
+Refuse datasets that are not ready and write nothing. If a dataset only
+lacks special_small_blocks, show the zfs set commands and ask first;
+without a terminal, pass --yes.`,
+				flags: []flagSpec{flagYes},
+				examples: []string{
+					"zfs-tierd config add tank/data",
+					"zfs-tierd config add --yes tank/vm   # also set special_small_blocks",
+				},
+			},
+			{
+				name: "remove", args: "DATASET ...", nargs: -1, minArgs: 1, values: "dataset",
+				short: "remove datasets from the config",
+				long: `Remove datasets and the comment lines above them from the config.
+Change nothing in ZFS: print the command that undoes special_small_blocks.`,
+				examples: []string{
+					"zfs-tierd config remove tank/old",
+				},
+			},
 		},
 	},
 	{
@@ -148,7 +230,7 @@ open by a crash first. The daemon does this every night by itself.`,
 		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagVerbose, flagLock},
 	},
 	{
-		name: "move", args: "PATH ...", nargs: -1,
+		name: "move", args: "PATH ...", nargs: -1, values: "file",
 		short: "move files to the HDDs or the SSD now",
 		usage: []string{
 			"move --target ssd|hdd [FLAGS] PATH ...",
@@ -176,7 +258,7 @@ the daemon do this by themselves.`,
 		flags: []flagSpec{flagAll, flagLock},
 	},
 	{
-		name: "completion", args: strings.Join(shells, "|"), nargs: 1,
+		name: "completion", args: strings.Join(shells, "|"), nargs: 1, values: strings.Join(shells, " "),
 		short: "print a shell completion script",
 		long:  `Print the completion script for bash, zsh or fish. Runs without root.`,
 		examples: []string{
@@ -245,28 +327,33 @@ func usageText() string {
 	b.WriteString("\nFlags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
 	b.WriteString(`
-Start with "zfs-tierd setup". More: zfs-tierd COMMAND --help, man zfs-tierd
+Start with "zfs-tierd config". More: zfs-tierd COMMAND --help, man zfs-tierd
 `)
 	return b.String()
 }
 
-// usageLines returns the usage lines of c, each starting "zfs-tierd ".
+// usageLines returns the usage lines of c, each starting "zfs-tierd ",
+// followed by those of its subcommands.
 func (c *command) usageLines() []string {
+	var ls []string
 	if len(c.usage) > 0 {
-		ls := make([]string, len(c.usage))
-		for i, u := range c.usage {
-			ls[i] = "zfs-tierd " + u
+		for _, u := range c.usage {
+			ls = append(ls, "zfs-tierd "+u)
 		}
-		return ls
+	} else {
+		s := "zfs-tierd " + c.fullName()
+		if len(c.flags) > 0 {
+			s += " [FLAGS]"
+		}
+		if c.args != "" {
+			s += " " + c.args
+		}
+		ls = append(ls, s)
 	}
-	s := "zfs-tierd " + c.name
-	if len(c.flags) > 0 {
-		s += " [FLAGS]"
+	for i := range c.subs {
+		ls = append(ls, c.subs[i].usageLines()...)
 	}
-	if c.args != "" {
-		s += " " + c.args
-	}
-	return []string{s}
+	return ls
 }
 
 // usageBlock is "Usage: …" with further usage lines aligned below.
@@ -287,6 +374,16 @@ func (c *command) helpText() string {
 	var b strings.Builder
 	b.WriteString(c.usageBlock())
 	b.WriteString("\n" + c.long + "\n")
+	if len(c.subs) > 0 {
+		b.WriteString("\nSubcommands:\n")
+		w := 0
+		for _, s := range c.subs {
+			w = max(w, len(s.name))
+		}
+		for _, s := range c.subs {
+			fmt.Fprintf(&b, "  %-*s  %s\n", w, s.name, s.short)
+		}
+	}
 	if len(c.flags) > 0 {
 		b.WriteString("\nFlags:\n")
 		writeFlags(&b, c.flags)
@@ -295,6 +392,6 @@ func (c *command) helpText() string {
 	for _, e := range c.examples {
 		b.WriteString("  " + e + "\n")
 	}
-	fmt.Fprintf(&b, "\nGlobal flags: zfs-tierd --help. More: man zfs-tierd-%s\n", c.name)
+	fmt.Fprintf(&b, "\nGlobal flags: zfs-tierd --help. More: man zfs-tierd-%s\n", c.root().name)
 	return b.String()
 }

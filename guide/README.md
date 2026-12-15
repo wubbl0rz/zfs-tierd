@@ -62,7 +62,7 @@ inside a container: run zfs-tierd on the host that imports the pool.
 <!-- BEGIN GENERATED commands: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Commands
 
-- [`setup`](setup.md): create or edit the config, pick datasets from a list
+- [`config`](config.md): show the config, add or remove datasets
 - [`check`](check.md): check pools and datasets, print the fixes
 - [`dry-run`](dry-run.md): show what the mover would move
 - [`daemon`](daemon.md): run the mover every night (systemd service)
@@ -88,7 +88,8 @@ They go before or after the command.
 [Installing zfs-tierd](install.md) describes the Debian package and the
 standalone binary. Then:
 
-1. Run `zfs-tierd setup` and pick the datasets to tier. It writes the
+1. Run `zfs-tierd config` to see the datasets that can be tiered, then
+   `zfs-tierd config add DATASET` for each one to tier. It writes the
    config with comments that explain every option.
 2. Run `zfs-tierd check` and fix what it reports.
 3. Run `zfs-tierd dry-run` to see what a night would move.
@@ -97,7 +98,8 @@ standalone binary. Then:
    read the new config with `systemctl reload zfs-tierd` instead.
 
 ```
-zfs-tierd setup
+zfs-tierd config
+zfs-tierd config add tank/data
 zfs-tierd check
 zfs-tierd dry-run
 systemctl enable --now zfs-tierd
@@ -120,9 +122,8 @@ or `json` every result is a log record instead. `--log-format auto` (the
 default) picks by destination; `NO_COLOR` turns colors off.
 
 A command that asks a question refuses without a terminal and names the
-flag that answers it: `move` asks before it starts and needs `--yes`
-then. `setup` shows its checklist only on a terminal; without one it
-takes the ready datasets for a new config and never changes ZFS.
+flag that answers it: `move` asks before it starts and `config add`
+before it sets `special_small_blocks`; both need `--yes` then.
 
 ## Files
 
@@ -164,7 +165,7 @@ writable by other users; otherwise every command refuses them.
 
 ## See also
 
-[zfs-tierd setup](setup.md), [zfs-tierd check](check.md),
+[zfs-tierd config](config.md), [zfs-tierd check](check.md),
 [zfs-tierd dry-run](dry-run.md), [zfs-tierd daemon](daemon.md),
 [zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
 [zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),

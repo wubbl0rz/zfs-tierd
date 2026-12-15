@@ -12,7 +12,7 @@ import (
 )
 
 // TestSpacesInDatasetNames: configured datasets whose names contain a
-// space or ": " (valid in ZFS). setup writes and edits
+// space or ": " (valid in ZFS). config add writes and edits
 // the config (YAML quotes where needed), says "already configured" for
 // a name it has, and run-once moves the files.
 func TestSpacesInDatasetNames(t *testing.T) {
@@ -21,19 +21,19 @@ func TestSpacesInDatasetNames(t *testing.T) {
 	co := mkds(t, pool+"/co: lon")
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
 
-	h := human(t, "--config", cfg, "setup", sp)
+	h := human(t, "--config", cfg, "config", "add", sp)
 	if h.code != 0 || !strings.Contains(h.stdout, "wrote "+cfg+" (1 dataset)\n") {
-		t.Fatalf("setup: %s", h)
+		t.Fatalf("config add: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{sp}) {
 		t.Fatalf("config datasets: %q", got)
 	}
 	// Edit the existing config: add the second one, the first one is
 	// already there.
-	h = human(t, "--config", cfg, "setup", sp, co)
+	h = human(t, "--config", cfg, "config", "add", sp, co)
 	if h.code != 0 || !strings.Contains(h.stdout, "'"+sp+"': already configured\n") ||
-		!strings.Contains(h.stdout, "added '"+co+"' (2 datasets)") {
-		t.Fatalf("setup edit: %s", h)
+		!strings.Contains(h.stdout, "added '"+co+"' to "+cfg+" (2 datasets)") {
+		t.Fatalf("config add to the config: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{sp, co}) {
 		text, _ := os.ReadFile(cfg)
@@ -43,10 +43,10 @@ func TestSpacesInDatasetNames(t *testing.T) {
 		t.Errorf("check: %s", h)
 	}
 
-	// setup writes the default min_age (24h); these files are new.
+	// config add writes the default min_age (24h); these files are new.
 	text, _ := os.ReadFile(cfg)
 	if strings.Count(string(text), "      min_age: 24h\n") != 2 {
-		t.Fatalf("setup config without min_age 24h:\n%s", text)
+		t.Fatalf("config without min_age 24h:\n%s", text)
 	}
 	if err := os.WriteFile(cfg, []byte(strings.ReplaceAll(string(text), "min_age: 24h", "min_age: 0")), 0o600); err != nil {
 		t.Fatal(err)

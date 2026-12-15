@@ -23,7 +23,7 @@ type Safety struct {
 type Refusal struct {
 	Member string
 	Msg    string   // full sentence for check and the log
-	Short  string   // for status columns and the setup footer
+	Short  string   // for status columns and config's list
 	Fix    []string // suggested commands
 }
 

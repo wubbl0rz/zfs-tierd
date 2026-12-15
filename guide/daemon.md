@@ -78,10 +78,10 @@ waits for a SIGHUP with a valid config. It never runs the mover then.
 A config with an empty `datasets:` list is valid and means tiering is
 off; the Debian package installs such a config and starts the daemon.
 The daemon then logs `no datasets configured: tiering is off; run
-zfs-tierd setup` (at the start and at every reload that leaves it off),
-keeps closing crashed windows on all pools, and runs neither the mover
-nor emergency runs. After `zfs-tierd setup`, `systemctl reload
-zfs-tierd` turns it on.
+zfs-tierd config add DATASET` (at the start and at every reload that
+leaves it off), keeps closing crashed windows on all pools, and runs
+neither the mover nor emergency runs. After `zfs-tierd config add
+DATASET`, `systemctl reload zfs-tierd` turns it on.
 
 ## Logs
 

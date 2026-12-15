@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `zfs-tierd config` replaces `setup` and its checklist. `config` shows
+  the config with its defaults, a table of the datasets, the pool
+  findings and the datasets that can be added (with reason and fix for
+  those that are not ready); it writes nothing and never asks.
+  `config add DATASET...` creates the config from the template or adds
+  to its list and, after `Continue? [y/N]` or with `--yes`, sets
+  `special_small_blocks=16M` on a dataset that only lacks it (without a
+  terminal and without `--yes`: exit 2 naming `--yes`).
+  `config remove DATASET...` removes entries with their comments and
+  prints the `zfs inherit` that undoes the SSD setting. The Debian
+  package installs the commented template with `datasets: []` as its
+  default config.
 - `move` overview: short notes ("2 files younger than min_age: moved anyway",
   "5.0 MiB, takes under a minute"); details are in the guide. YOUNG no
   longer counts files with nothing to move, and the total row includes
@@ -35,7 +47,7 @@ Licensed under the GNU General Public License, version 3 or later.
 First release, not yet tagged. zfs-tierd uses the special vdev as an SSD
 write cache and moves data to the HDDs at night with `zfs rewrite`.
 
-- CLI and daemon: `setup`, `check` (`--full`), `dry-run`, `run-once`,
+- CLI and daemon: `config`, `check` (`--full`), `dry-run`, `run-once`,
   `move --target ssd|hdd`, `recover`; nightly windows with
   `special_small_blocks=0`, correction run for files written during a window.
 - Per-dataset rules (min_age, patterns, pinning), `--min-age` override.
@@ -55,7 +67,7 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   tiered too, and a stale pool of the same name cannot be opened instead.
 - A directory the scan cannot read (I/O error) is skipped with a warning
   in `check --full` and every run; the rest of the dataset is moved.
-- `setup` skips a pool exported or destroyed while it reads it.
+- `config` skips a pool exported or destroyed while it reads it.
 - Security: window journals are read so that a user property value with a
   tab or newline can neither forge the journal of another dataset nor make
   recovery fail; property values are read as JSON (`zfs get -j`). Recovery
@@ -151,8 +163,6 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   pages of the package (`man zfs-tierd`, `man zfs-tierd-COMMAND`), made
   from it at build time; a test keeps help and guide in step and checks
   that every guide page converts to a clean man page.
-- `setup` without a terminal needs `--yes` (take every ready dataset) or
-  dataset names; otherwise it stops with exit 2 naming them.
 - Debian package (amd64, arm64) and a signed apt repository on GitHub
   Pages, built by `tools/release.sh` and a release workflow; standalone
   tarballs and `SHA256SUMS` on every GitHub release. The package installs
@@ -161,10 +171,9 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   starts the daemon with tiering off. See `guide/install.md`.
 - An empty `datasets:` list is valid and means tiering is off: the daemon
   only closes windows left open by a crash (on all pools) and logs that it
-  is off; `check` warns with the fix `zfs-tierd setup`; `dry-run` and
-  `run-once` say so and exit 0. `setup` replaces such a config (nothing
-  but the empty list) with the full template and names
-  `systemctl reload zfs-tierd` after every write.
+  is off; `check` warns with the fix `zfs-tierd config add DATASET`;
+  `dry-run` and `run-once` say so and exit 0. `config add` and
+  `config remove` name `systemctl reload zfs-tierd` after every write.
 - A seccomp filter that blocks `openat2` (systemd's `RestrictSUIDSGID=`)
   stops every run with an error and the fix, and `check` reports it;
   without `CAP_SYS_PTRACE` `check` and every run warn, and a `zfs send` of

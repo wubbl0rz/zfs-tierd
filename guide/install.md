@@ -67,19 +67,22 @@ It installs:
   every option.
 
 Then it enables and starts the daemon with tiering off: the new
-`/etc/zfs-tierd/config.yaml` lists no datasets. The daemon only closes
-tiering windows left open by a crash and logs `no datasets configured:
-tiering is off; run zfs-tierd setup`. To turn tiering on:
+`/etc/zfs-tierd/config.yaml` is that example, with an empty list of
+datasets. The daemon only closes tiering windows left open by a crash
+and logs `no datasets configured: tiering is off; run zfs-tierd config
+add DATASET`. To turn tiering on:
 
 ```
-zfs-tierd setup
+zfs-tierd config
+zfs-tierd config add tank/data
 zfs-tierd check
 zfs-tierd dry-run
 systemctl reload zfs-tierd
 ```
 
-`setup` replaces the off config with one that explains every option.
-The config is yours: upgrades never change it.
+`zfs-tierd config` lists the datasets that can be tiered; `config add`
+fills the list and keeps every comment. The config is yours: upgrades
+never change it.
 
 ### Upgrade, remove, purge
 
@@ -123,7 +126,8 @@ sha256sum -c --ignore-missing SHA256SUMS
 mkdir -p /opt/zfs-tierd
 tar -xzf zfs-tierd_1.0.0_linux_amd64.tar.gz -C /opt/zfs-tierd --strip-components=1
 cp /opt/zfs-tierd/zfs-tierd.service /etc/systemd/system/
-/opt/zfs-tierd/zfs-tierd setup
+/opt/zfs-tierd/zfs-tierd config
+/opt/zfs-tierd/zfs-tierd config add tank/data
 /opt/zfs-tierd/zfs-tierd check
 /opt/zfs-tierd/zfs-tierd dry-run
 systemctl daemon-reload

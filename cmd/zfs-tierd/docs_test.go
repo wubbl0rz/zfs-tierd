@@ -93,14 +93,27 @@ func overviewBlock() string {
 	return b.String()
 }
 
-// flagsBlock lists the flags of the help for guide/COMMAND.md.
+// flagsBlock lists the flags of the help for guide/COMMAND.md, those
+// of the subcommands under their names.
 func (c *command) flagsBlock() string {
 	var b strings.Builder
 	b.WriteString("## Flags\n\n")
-	if len(c.flags) == 0 {
+	n := 0
+	for _, s := range c.withSubs() {
+		if len(s.flags) == 0 {
+			continue
+		}
+		if n > 0 {
+			b.WriteString("\n")
+		}
+		if s.parent != nil {
+			fmt.Fprintf(&b, "`%s`:\n\n", s.fullName())
+		}
+		mdFlags(&b, s.flags)
+		n++
+	}
+	if n == 0 {
 		b.WriteString("No flags of its own.\n")
-	} else {
-		mdFlags(&b, c.flags)
 	}
 	var g []string
 	for _, f := range globalFlags {
@@ -191,9 +204,11 @@ func TestGuides(t *testing.T) {
 		}
 		if c := findCommand(strings.TrimSuffix(p.file, ".md")); c != nil {
 			lines := strings.Split(page, "\n")
-			for _, e := range c.examples {
-				if !slices.Contains(lines, e) {
-					t.Errorf("%s lacks the example of the help as a line of its own: %q", path, e)
+			for _, s := range c.withSubs() {
+				for _, e := range s.examples {
+					if !slices.Contains(lines, e) {
+						t.Errorf("%s lacks the example of the help as a line of its own: %q", path, e)
+					}
 				}
 			}
 		}
@@ -332,8 +347,18 @@ func manPage(p docPage, md string) (string, error) {
 	return b.String(), nil
 }
 
-// roffText escapes prose.
-func roffText(s string) string { return strings.ReplaceAll(s, `\`, `\e`) }
+// roffText escapes prose; characters beyond ASCII become \[uXXXX].
+func roffText(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ReplaceAll(s, `\`, `\e`) {
+		if r > 127 {
+			fmt.Fprintf(&b, `\[u%04X]`, r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // roffCode escapes code: hyphens stay ASCII minus signs for copy and paste.
 func roffCode(s string) string { return strings.ReplaceAll(roffText(s), "-", `\-`) }
@@ -381,10 +406,10 @@ func roffInline(s string) string {
 // placeholders in upper case, 1–3 examples per command.
 func TestHelpShape(t *testing.T) {
 	texts := map[string]string{"zfs-tierd --help": usageText()}
-	for _, c := range commands {
-		texts["zfs-tierd "+c.name+" --help"] = c.helpText()
+	for _, c := range allCommands() {
+		texts["zfs-tierd "+c.fullName()+" --help"] = c.helpText()
 		if n := len(c.examples); n < 1 || n > 3 {
-			t.Errorf("%s: %d examples, want 1–3", c.name, n)
+			t.Errorf("%s: %d examples, want 1–3", c.fullName(), n)
 		}
 	}
 	placeholder := regexp.MustCompile(`<[a-z|]+>|\[[a-z]+[ .]`)
@@ -413,7 +438,7 @@ func TestFlagWordsSame(t *testing.T) {
 	for _, f := range globalFlags {
 		seen[f.name] = f
 	}
-	for _, c := range commands {
+	for _, c := range allCommands() {
 		for _, f := range c.flags {
 			if s, ok := seen[f.name]; ok && s != f {
 				t.Errorf("--%s differs between commands: %+v and %+v", f.name, s, f)

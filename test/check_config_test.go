@@ -1,8 +1,8 @@
 //go:build integration
 
 // Integration tests of the human output and the pool checks on throwaway
-// pools: check (layout and dataset findings), setup (non-interactive and
-// through a real pty), recover, dry-run and run-once. Every test creates
+// pools: check (layout and dataset findings), config (without a terminal
+// and through a real pty), recover, dry-run and run-once. Every test creates
 // its own pool tiertest-<name> from sparse image files in
 // /var/tmp/tiertest-<name>/ and destroys it afterwards.
 package test
@@ -589,7 +589,7 @@ func configDatasets(t *testing.T, path string) []string {
 	return names
 }
 
-// inPool keeps the names in pool (setup looks at every pool with a
+// inPool keeps the names in pool (config looks at every pool with a
 // special vdev, also the host's).
 func inPool(names []string, pool string) []string {
 	var out []string
@@ -601,10 +601,10 @@ func inPool(names []string, pool string) []string {
 	return out
 }
 
-// setupPool creates a pool with two ready datasets (one nested) and two
+// configPool creates a pool with two ready datasets (one nested) and two
 // that are not ready but can be set up (special_small_blocks unset, or
 // below the recordsize of a child).
-func setupPool(t *testing.T, name string) (pool string, ready, notReady []string) {
+func configPool(t *testing.T, name string) (pool string, ready, notReady []string) {
 	pool = testPool(t, name, 12, "h1", "special", "mirror", "s1", "s2")
 	a := mkds(t, pool+"/a")
 	mkds(t, a+"/kid", "special_small_blocks=")                          // member of a's tree
@@ -617,121 +617,160 @@ func setupPool(t *testing.T, name string) (pool string, ready, notReady []string
 	return pool, []string{a, b}, []string{nossb, big}
 }
 
-// setup without a terminal takes the ready datasets and lists the others
-// with reason and fix; an existing config stays; explicit datasets.
-func TestSetupNonInteractive(t *testing.T) {
-	pool, ready, notReady := setupPool(t, "setup")
+// addable returns the lines of the CAN BE ADDED list of an overview that
+// name a dataset of pool, without the indentation.
+func addable(out, pool string) []string {
+	_, list, _ := strings.Cut(out, "\nCAN BE ADDED\n")
+	list, _, _ = strings.Cut(list, "\n\n")
+	var lines []string
+	name := false
+	for _, l := range strings.Split(list, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(l, "  "+pool+"/") {
+			lines, name = append(lines, t), true
+		} else if name && strings.HasPrefix(l, "    ") {
+			lines = append(lines, t) // fix line of the dataset above
+		} else {
+			name = false
+		}
+	}
+	return lines
+}
+
+// The config commands without a terminal: the overview without and with
+// a config, add (ready ones, refused without --yes), remove, the log
+// records.
+func TestConfigCommands(t *testing.T) {
+	pool, ready, notReady := configPool(t, "config")
 	nossb, big := notReady[0], notReady[1]
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	spaces := regexp.MustCompile(` {2,}`)
+	norm := func(ls []string) []string {
+		for i, l := range ls {
+			ls[i] = spaces.ReplaceAllString(l, " | ")
+		}
+		return ls
+	}
 
-	h := human(t, "--config", cfg, "setup", "--yes")
-	if h.code != 0 {
-		t.Fatalf("setup: %s", h)
+	h := human(t, "--config", cfg, "config")
+	if h.code != 0 || !strings.HasPrefix(h.stdout, "no config yet ("+cfg+")\n") ||
+		!strings.HasSuffix(h.stdout, "\nadd one with: zfs-tierd config add DATASET\n") {
+		t.Fatalf("config without a config: %s", h)
 	}
-	if got := inPool(configDatasets(t, cfg), pool); !slices.Equal(got, ready) {
-		t.Errorf("config datasets of %s: %v, want %v", pool, got, ready)
+	wantAddable := []string{
+		ready[0] + " | ready, 2 filesystems",
+		ready[1] + " | ready",
+		big + " | recordsize 4M of " + big + "/c is above special_small_blocks 1M (config add asks to set it)",
+		nossb + " | special_small_blocks not set (config add asks to set it)",
 	}
-	for _, re := range []string{
-		`(?m)^\d+ datasets? not shown, not ready for tiering:$`,
-		`(?m)^  ` + regexp.QuoteMeta(nossb) + ` +special_small_blocks not set\n +zfs set special_small_blocks=16M ` + regexp.QuoteMeta(nossb) + `$`,
-		`(?m)^  ` + regexp.QuoteMeta(big) + ` +recordsize 4M of ` + regexp.QuoteMeta(big) + `/c is above special_small_blocks 1M\n +zfs set special_small_blocks=4M ` +
-			regexp.QuoteMeta(big) + `   # and ssd_value: 4M in the config$`,
-		`(?m)^taking the datasets ready for tiering:$`,
-		`(?m)^  ` + regexp.QuoteMeta(ready[0]) + `\n      ` + regexp.QuoteMeta(ready[0]) + `/kid\n  ` + regexp.QuoteMeta(ready[1]) + `$`,
-		`(?m)^wrote ` + regexp.QuoteMeta(cfg) + ` \(\d+ datasets?\)$`,
-		`(?m)^next: zfs-tierd check, then zfs-tierd dry-run$`,
-	} {
-		if !regexp.MustCompile(re).MatchString(h.stdout) {
-			t.Errorf("setup output does not match %s:\n%s", re, h.stdout)
-		}
+	if got := norm(addable(h.stdout, pool)); !slices.Equal(got, wantAddable) {
+		t.Errorf("CAN BE ADDED:\n%s\nwant:\n%s\n%s", strings.Join(got, "\n"), strings.Join(wantAddable, "\n"), h.stdout)
 	}
-	if strings.Contains(h.stdout, " "+pool+"\n") || strings.Contains(h.stdout, " "+pool+",") {
-		t.Errorf("pool root offered:\n%s", h.stdout)
+	if _, err := os.Stat(cfg); err == nil {
+		t.Fatal("the overview wrote a config")
 	}
-	for _, n := range []string{pool + "/small", nossb + "/deep", ready[0] + "/kid  "} {
-		if strings.Contains(h.stdout, n) {
-			t.Errorf("%s listed:\n%s", n, h.stdout)
-		}
+
+	// A new config with one dataset.
+	h = human(t, "--config", cfg, "config", "add", ready[0])
+	if h.code != 0 || !strings.HasPrefix(h.stdout, "wrote "+cfg+" (1 dataset)\n") {
+		t.Fatalf("config add: %s", h)
 	}
 	text, _ := os.ReadFile(cfg)
-	if !strings.Contains(string(text), "  # tree at setup time: 2 filesystems ("+ready[0]+", "+ready[0]+"/kid); "+
+	if !strings.Contains(string(text), "  # tree when added: 2 filesystems ("+ready[0]+", "+ready[0]+"/kid); "+
 		"new inheriting children are included automatically\n  - name: "+ready[0]+"\n    enabled: true\n    ssd_value: 1M\n") {
 		t.Errorf("config without tree comment or ssd_value:\n%s", text)
 	}
 
-	// Existing file without a terminal: unchanged, ZFS untouched.
-	before, _ := os.ReadFile(cfg)
-	h = human(t, "--config", cfg, "setup", "--yes")
-	if h.code != 0 || !strings.Contains(h.stdout, cfg+" exists, left unchanged") {
-		t.Errorf("setup on an existing config: %s", h)
+	// A dataset that needs special_small_blocks: without a terminal and
+	// without --yes nothing is written and ZFS stays.
+	h = human(t, "--config", cfg, "config", "add", nossb, ready[1])
+	if h.code != 2 || !strings.Contains(h.stderr, nossb+" needs special_small_blocks=16M; confirm with --yes") {
+		t.Errorf("config add without --yes: %s", h)
 	}
-	if after, _ := os.ReadFile(cfg); !bytes.Equal(before, after) {
-		t.Error("config changed without a terminal")
-	}
-
-	// Explicit datasets on a new path: exactly those, no scan output.
-	cfg2 := filepath.Join(t.TempDir(), "config.yaml")
-	h = human(t, "--config", cfg2, "setup", ready[0])
-	if h.code != 0 || !strings.Contains(h.stdout, "wrote "+cfg2+" (1 dataset)\n") {
-		t.Errorf("setup with dataset: %s", h)
-	}
-	if got := configDatasets(t, cfg2); !slices.Equal(got, []string{ready[0]}) {
-		t.Errorf("config datasets: %v", got)
-	}
-	if strings.Contains(h.stdout, "not ready for tiering") {
-		t.Errorf("explicit datasets: scan output shown:\n%s", h.stdout)
-	}
-	// A dataset that is not ready is refused (nothing written, ZFS
-	// unchanged); a ready one is added to the existing config.
-	before, _ = os.ReadFile(cfg2)
-	h = human(t, "--config", cfg2, "setup", nossb, ready[1])
-	if h.code != 1 || !strings.Contains(h.stderr, nossb+": not ready for tiering, not added") ||
-		!strings.Contains(h.stderr, "zfs set special_small_blocks=16M "+nossb) {
-		t.Errorf("setup with a dataset that is not ready: %s", h)
-	}
-	if after, _ := os.ReadFile(cfg2); !bytes.Equal(before, after) {
-		t.Error("config changed although a dataset was refused")
+	if after, _ := os.ReadFile(cfg); !bytes.Equal(after, text) {
+		t.Error("config changed without --yes")
 	}
 	if v, src := prop(t, nossb, "special_small_blocks"); v != "0" || src != "default" {
 		t.Errorf("%s special_small_blocks %s (%s)", nossb, v, src)
 	}
-	h = human(t, "--config", cfg2, "setup", ready[1], ready[0])
-	if h.code != 0 || !strings.Contains(h.stdout, ready[0]+": already configured\n") ||
-		!strings.Contains(h.stdout, "updated "+cfg2+": added "+ready[1]+" (2 datasets)\n") {
-		t.Errorf("setup adding a dataset: %s", h)
+
+	// A dataset that is not a tree root is refused with the reason.
+	h = human(t, "--config", cfg, "config", "add", ready[0]+"/kid", ready[1])
+	if h.code != 1 || !strings.Contains(h.stderr, ready[0]+"/kid: not ready for tiering, not added") ||
+		!strings.Contains(h.stderr, "no longer a tree root (in the tree of "+ready[0]+")") {
+		t.Errorf("config add of a member: %s", h)
 	}
-	if after, _ := os.ReadFile(cfg2); !bytes.HasPrefix(after, before) {
+	if after, _ := os.ReadFile(cfg); !bytes.Equal(after, text) {
+		t.Error("config changed although a dataset was refused")
+	}
+
+	h = human(t, "--config", cfg, "config", "add", ready[1], ready[0])
+	if h.code != 0 || !strings.Contains(h.stdout, ready[0]+": already configured\n") ||
+		!strings.Contains(h.stdout, "added "+ready[1]+" to "+cfg+" (2 datasets)\n") {
+		t.Errorf("config add to the config: %s", h)
+	}
+	if after, _ := os.ReadFile(cfg); !bytes.HasPrefix(after, text) {
 		t.Errorf("existing part changed:\n%s", after)
 	}
-	if got := configDatasets(t, cfg2); !slices.Equal(got, []string{ready[0], ready[1]}) {
-		t.Errorf("config datasets: %v", got)
+
+	// The overview with a config: the datasets, what is left to add.
+	h = human(t, "--config", cfg, "config")
+	if h.code != 0 || !strings.HasPrefix(h.stdout, "config: "+cfg+"\n  schedule       02:00-06:00\n"+
+		"  batch          512 MiB / 5s, open 50%\n  emergency      on: 90% → 75%, min_age 1h, cooldown 2h\n") ||
+		!strings.HasSuffix(h.stdout, "\nchange: zfs-tierd config add|remove DATASET\n") {
+		t.Fatalf("config: %s", h)
+	}
+	expectRows(t, tableRows(t, h.stdout, "DATASET"),
+		ready[0]+" yes 1M 24h any *.tmp *.part move 2 filesystems",
+		ready[1]+" yes 1M 24h any *.tmp *.part move 1 filesystem")
+	if got := norm(addable(h.stdout, pool)); !slices.Equal(got, wantAddable[2:]) {
+		t.Errorf("CAN BE ADDED:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(wantAddable[2:], "\n"))
 	}
 
 	// Log mode: the same as records.
-	cfg3 := filepath.Join(t.TempDir(), "config.yaml")
-	r := cli(t, nil, "--config", cfg3, "setup", "--yes")
+	r := cli(t, nil, "--config", cfg, "config")
 	if r.code != 0 {
-		t.Fatalf("setup (json): %s", r.raw)
+		t.Fatalf("config (json): %s", r.raw)
 	}
-	var reasons []string
+	var got []string
 	for _, rec := range r.logs {
-		if rec.msg() == "dataset not ready for tiering" && strings.HasPrefix(rec.str("dataset"), pool+"/") {
-			reasons = append(reasons, rec.str("dataset")+": "+rec.str("reason")+" | "+rec.str("fix"))
+		switch {
+		case !strings.HasPrefix(rec.str("dataset"), pool+"/"):
+		case rec.msg() == "configured dataset":
+			got = append(got, "configured "+rec.str("dataset")+" "+rec.str("ssd_value"))
+		case rec.msg() == "dataset not ready for tiering":
+			got = append(got, "not ready "+rec.str("dataset")+": "+rec.str("reason")+" | "+rec.str("fix"))
 		}
 	}
-	wantReasons := []string{
-		big + ": recordsize 4M of " + big + "/c is above special_small_blocks 1M | zfs set special_small_blocks=4M " + big + "   # and ssd_value: 4M in the config",
-		nossb + ": special_small_blocks not set | zfs set special_small_blocks=16M " + nossb,
+	want := []string{
+		"configured " + ready[0] + " 1M",
+		"configured " + ready[1] + " 1M",
+		"not ready " + big + ": recordsize 4M of " + big + "/c is above special_small_blocks 1M | zfs-tierd config add " + big,
+		"not ready " + nossb + ": special_small_blocks not set | zfs-tierd config add " + nossb,
 	}
-	if !slices.Equal(reasons, wantReasons) {
-		t.Errorf("json reasons:\n%s\nwant:\n%s", strings.Join(reasons, "\n"), strings.Join(wantReasons, "\n"))
+	if !slices.Equal(got, want) {
+		t.Errorf("json records:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	w := r.must(t, "config written")
-	if got := inPool(strings.Split(w.str("datasets"), ","), pool); !slices.Equal(got, ready) || w.str("path") != cfg3 {
-		t.Errorf("config written: %v", w)
+
+	// remove: the entry goes, ZFS stays, the undo hint.
+	h = human(t, "--config", cfg, "config", "remove", ready[0])
+	if h.code != 0 || !strings.Contains(h.stdout, "removed "+ready[0]+" from "+cfg+" (1 dataset)\n"+
+		ready[0]+" still writes to the SSD; undo: zfs inherit special_small_blocks "+ready[0]+"\n") {
+		t.Errorf("config remove: %s", h)
 	}
-	if got := inPool(configDatasets(t, cfg3), pool); !slices.Equal(got, ready) {
-		t.Errorf("json config datasets of %s: %v", pool, got)
+	if got := configDatasets(t, cfg); !slices.Equal(got, []string{ready[1]}) {
+		t.Errorf("config datasets: %v", got)
+	}
+	if v, src := prop(t, ready[0], "special_small_blocks"); v != "1048576" || src != "local" {
+		t.Errorf("%s special_small_blocks %s (%s)", ready[0], v, src)
+	}
+	before, _ := os.ReadFile(cfg)
+	h = human(t, "--config", cfg, "config", "remove", pool+"/nope")
+	if h.code != 1 || !strings.Contains(h.stderr, pool+"/nope: not in the config") {
+		t.Errorf("config remove of an unknown dataset: %s", h)
+	}
+	if after, _ := os.ReadFile(cfg); !bytes.Equal(before, after) {
+		t.Error("config changed by a refused remove")
 	}
 }
 
@@ -783,10 +822,12 @@ func openPty(t *testing.T, rows, cols uint16) *pty {
 	return p
 }
 
+// text is the output so far, without carriage returns and escape
+// sequences.
 func (p *pty) text() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.out.String()
+	return ansi.ReplaceAllString(strings.ReplaceAll(p.out.String(), "\r", ""), "")
 }
 
 // waitFor waits until the output contains s.
@@ -801,49 +842,19 @@ func (p *pty) waitFor(t *testing.T, s string) {
 	}
 }
 
-func (p *pty) send(t *testing.T, keys ...string) {
+func (p *pty) send(t *testing.T, s string) {
 	t.Helper()
-	for _, k := range keys {
-		if _, err := p.master.Write([]byte(k)); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(50 * time.Millisecond) // one key per read
-	}
-}
-
-func (p *pty) termios(t *testing.T) unix.Termios {
-	t.Helper()
-	tio, err := unix.IoctlGetTermios(int(p.slave.Fd()), unix.TCGETS)
-	if err != nil {
+	if _, err := p.master.Write([]byte(s)); err != nil {
 		t.Fatal(err)
 	}
-	return *tio
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
-// pickerItems returns the dataset names of the first complete picker
-// drawing, in order.
-func pickerItems(out string) []string {
-	item := regexp.MustCompile(`^(?:> |  )\[[x ]\] (\S+)`)
-	var names []string
-	for _, l := range strings.Split(ansi.ReplaceAllString(strings.ReplaceAll(out, "\r", ""), ""), "\n") {
-		m := item.FindStringSubmatch(l)
-		if m == nil {
-			continue
-		}
-		if slices.Contains(names, m[1]) {
-			break // next drawing
-		}
-		names = append(names, m[1])
-	}
-	return names
-}
-
-// startSetup runs setup on the pty as its controlling terminal.
-func startSetup(t *testing.T, p *pty, cfg string) *exec.Cmd {
+// startOnPty runs zfs-tierd on the pty as its controlling terminal.
+func startOnPty(t *testing.T, p *pty, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := tierd(t, "--config", cfg, "setup")
+	cmd := tierd(t, args...)
 	cmd.Env = humanEnv("TERM=xterm", "NO_COLOR=1")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = p.slave, p.slave, p.slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
@@ -868,146 +879,15 @@ func waitExit(t *testing.T, cmd *exec.Cmd) int {
 		return 0
 	case <-time.After(60 * time.Second):
 		cmd.Process.Kill()
-		t.Fatal("setup did not exit")
+		t.Fatal(cmd.Args[1:], " did not exit")
 	}
 	return -1
 }
 
-// expectTermRestored compares the terminal settings with those before.
-func expectTermRestored(t *testing.T, p *pty, before unix.Termios) {
-	t.Helper()
-	after := p.termios(t)
-	if after != before {
-		t.Errorf("terminal settings not restored:\nbefore %+v\nafter  %+v", before, after)
-	}
-	if after.Lflag&unix.ECHO == 0 || after.Lflag&unix.ICANON == 0 {
-		t.Errorf("echo/icanon off after setup: %#x", after.Lflag)
-	}
-	if !strings.Contains(p.text(), "\x1b[?25h") {
-		t.Error("cursor not shown again")
-	}
-}
-
-// pickKeys returns the keys that move the cursor from the first item to
-// each of the named items (in item order) and toggle it.
-func pickKeys(t *testing.T, items []string, names ...string) []string {
-	t.Helper()
-	idx := map[string]int{}
-	for i, n := range items {
-		idx[n] = i
-	}
-	want := slices.Clone(names)
-	for _, n := range want {
-		if _, ok := idx[n]; !ok {
-			t.Fatalf("%s not offered: %v", n, items)
-		}
-	}
-	slices.SortFunc(want, func(a, b string) int { return idx[a] - idx[b] })
-	var keys []string
-	pos := 0
-	for _, n := range want {
-		for ; pos < idx[n]; pos++ {
-			keys = append(keys, "j")
-		}
-		keys = append(keys, " ")
-	}
-	return keys
-}
-
-// The setup picker through a real terminal: clear all, pick two with
-// arrow keys/j and space, confirm. Datasets that can be set up are offered
-// in their own section, not selected.
-func TestSetupPicker(t *testing.T) {
-	pool, ready, notReady := setupPool(t, "pick")
-	extra := mkds(t, pool+"/c")
-	cfg := filepath.Join(t.TempDir(), "config.yaml")
-	p := openPty(t, 100, 250)
-	before := p.termios(t)
-	cmd := startSetup(t, p, cfg)
-
-	p.waitFor(t, "Select datasets to tier")
-	p.waitFor(t, "q: quit)")
-	p.waitFor(t, notReady[1]+"/c")
-	time.Sleep(300 * time.Millisecond) // the whole drawing
-	items := pickerItems(p.text())
-	idx := map[string]int{}
-	for i, n := range items {
-		idx[n] = i
-	}
-	for _, n := range append(slices.Clone(ready), append(slices.Clone(notReady), extra)...) {
-		if _, ok := idx[n]; !ok {
-			t.Fatalf("%s not offered: %v", n, items)
-		}
-	}
-	text := ansi.ReplaceAllString(strings.ReplaceAll(p.text(), "\r", ""), "")
-	for _, n := range notReady {
-		if !regexp.MustCompile(`(?m)^  \[ \] ` + regexp.QuoteMeta(n) + ` .* will set special_small_blocks=16M$`).MatchString(text) {
-			t.Errorf("%s not offered to set up:\n%s", n, text)
-		}
-	}
-	if i := strings.Index(text, "not ready, select to set up:"); i < 0 || i > strings.Index(text, notReady[0]) {
-		t.Errorf("no section heading above %s:\n%s", notReady[0], text)
-	}
-
-	// a twice: select all, clear all. Then select ready[1] (arrow keys)
-	// and extra (j), in item order.
-	want := []string{ready[1], extra}
-	slices.SortFunc(want, func(a, b string) int { return idx[a] - idx[b] })
-	keys := []string{"a", "a"}
-	pos := 0
-	for i, n := range want {
-		for ; pos < idx[n]; pos++ {
-			if i == 0 {
-				keys = append(keys, "\x1b[B")
-			} else {
-				keys = append(keys, "j")
-			}
-		}
-		keys = append(keys, " ")
-	}
-	// Up and down again: no change.
-	keys = append(keys, "\x1b[A", "\x1bOB", "\r")
-	p.send(t, keys...)
-	if code := waitExit(t, cmd); code != 0 {
-		t.Fatalf("setup exit %d:\n%s", code, p.text())
-	}
-	p.waitFor(t, "next: zfs-tierd check, then zfs-tierd dry-run")
-	if got := configDatasets(t, cfg); !slices.Equal(got, want) {
-		t.Errorf("config datasets %v, want %v", got, want)
-	}
-	if !strings.Contains(p.text(), "wrote "+cfg+" (2 datasets)") {
-		t.Errorf("no wrote line:\n%q", p.text())
-	}
-	if strings.Contains(p.text(), "Continue?") {
-		t.Errorf("asked although nothing is set up:\n%q", p.text())
-	}
-	expectTermRestored(t, p, before)
-}
-
-// q aborts the picker: exit 1, no file, terminal restored.
-func TestSetupPickerQuit(t *testing.T) {
-	_, ready, _ := setupPool(t, "pickq")
-	cfg := filepath.Join(t.TempDir(), "config.yaml")
-	p := openPty(t, 100, 250)
-	before := p.termios(t)
-	cmd := startSetup(t, p, cfg)
-	p.waitFor(t, ready[1])
-	p.send(t, " ", "q")
-	if code := waitExit(t, cmd); code != 1 {
-		t.Errorf("setup exit %d, want 1:\n%s", code, p.text())
-	}
-	p.waitFor(t, "aborted")
-	if _, err := os.Stat(cfg); !os.IsNotExist(err) {
-		t.Errorf("config written after q: %v", err)
-	}
-	expectTermRestored(t, p, before)
-}
-
-// An existing, heavily commented config: setup preselects the configured
-// datasets (a missing one with a note), adds one and removes one; the
-// file differs only in the datasets list.
-func TestSetupEdit(t *testing.T) {
-	pool, ready, _ := setupPool(t, "edit")
+// An existing, heavily commented config: add and remove change only the
+// datasets list.
+func TestConfigEdit(t *testing.T) {
+	pool, ready, _ := configPool(t, "edit")
 	gone := pool + "/gone"
 	orig := `# hand-written config
 # with comments everywhere
@@ -1036,36 +916,24 @@ rewrite_flags:
 	if err := os.WriteFile(cfg, []byte(orig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := openPty(t, 100, 250)
-	before := p.termios(t)
-	cmd := startSetup(t, p, cfg)
-	p.waitFor(t, "q: quit)")
-	p.waitFor(t, gone)
-	time.Sleep(300 * time.Millisecond) // the whole drawing
-	text := ansi.ReplaceAllString(strings.ReplaceAll(p.text(), "\r", ""), "")
-	for _, re := range []string{
-		`(?m)^(?:> |  )\[x\] ` + regexp.QuoteMeta(ready[0]) + ` `,
-		`(?m)^  \[ \] ` + regexp.QuoteMeta(ready[1]) + ` `,
-		`(?m)^  \[x\] ` + regexp.QuoteMeta(gone) + ` .* missing$`,
-	} {
-		if !regexp.MustCompile(re).MatchString(text) {
-			t.Errorf("picker does not match %s:\n%s", re, text)
-		}
+	h := human(t, "--config", cfg, "config")
+	expectRows(t, tableRows(t, h.stdout, "DATASET"),
+		ready[0]+" yes 1M 7d any *.iso move 2 filesystems",
+		gone+" no 16M 24h any - move missing")
+	h = human(t, "--config", cfg, "config", "remove", gone)
+	if h.code != 0 || !strings.Contains(h.stdout, "removed "+gone+" from "+cfg+" (1 dataset)\n") {
+		t.Errorf("config remove: %s", h)
 	}
-	p.send(t, append(pickKeys(t, pickerItems(p.text()), ready[1], gone), "\r")...)
-	if code := waitExit(t, cmd); code != 0 {
-		t.Fatalf("setup exit %d:\n%s", code, p.text())
-	}
-	p.waitFor(t, "a running daemon reads the change after: systemctl reload zfs-tierd")
-	if !strings.Contains(p.text(), "updated "+cfg+": added "+ready[1]+"; removed "+gone+" (2 datasets)") {
-		t.Errorf("no updated line:\n%q", p.text())
+	h = human(t, "--config", cfg, "config", "add", ready[1])
+	if h.code != 0 || !strings.Contains(h.stdout, "added "+ready[1]+" to "+cfg+" (2 datasets)\n") {
+		t.Errorf("config add: %s", h)
 	}
 	got, _ := os.ReadFile(cfg)
-	// Expected: gone's entry with its comment and the blank line after
+	// Expected: gone's entry with its comment and the blank line above
 	// it removed, the new entry appended to the list.
-	head := orig[:strings.Index(orig, "  # destroyed last week")]
+	head := orig[:strings.Index(orig, "\n  # destroyed last week")]
 	tail := "\nrewrite_flags:\n  physical: auto            # keep -P\n"
-	if !strings.HasPrefix(string(got), head+"  # tree at setup time: 1 filesystem ("+ready[1]+"); ") ||
+	if !strings.HasPrefix(string(got), head+"  # tree when added: 1 filesystem ("+ready[1]+"); ") ||
 		!strings.HasSuffix(string(got), tail) {
 		t.Errorf("config not edited in place:\n%s", got)
 	}
@@ -1073,89 +941,96 @@ rewrite_flags:
 	if strings.Count(added, "  - name: ") != 1 || !strings.Contains(added, "  - name: "+ready[1]+"\n    enabled: true\n    ssd_value: 1M\n") {
 		t.Errorf("added entry:\n%s", added)
 	}
-	if got := configDatasets(t, cfg); !slices.Equal(got, []string{ready[0], ready[1]}) {
-		t.Errorf("config datasets %v", got)
-	}
 	if fi, _ := os.Stat(cfg); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	expectTermRestored(t, p, before)
 }
 
-// A dataset that is not ready, selected in the picker: setup lists the
-// command, the child joining the tree and a zvol below it, and asks.
-// N changes nothing; y sets special_small_blocks=16M and writes it.
-func TestSetupNotReady(t *testing.T) {
-	pool := testPool(t, "setupnr", 12, "h1", "special", "mirror", "s1", "s2")
+// A dataset without special_small_blocks: config add shows the command,
+// the child joining the tree and a zvol below it, and asks on the
+// terminal. n changes nothing; y sets special_small_blocks=16M and
+// writes the config; --yes does the same without asking.
+func TestConfigAddSSB(t *testing.T) {
+	pool := testPool(t, "confssb", 12, "h1", "special", "mirror", "s1", "s2")
 	nossb := mkds(t, pool+"/nossb", "special_small_blocks=")
 	kid := mkds(t, nossb+"/kid", "special_small_blocks=")
 	vol := nossb + "/vol"
 	run(t, "zfs", "create", "-V", "16M", vol)
+	plan := []string{
+		"config add will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
+		nossb + ": 1 child filesystem joins its tree:\n    " + kid + "\n",
+		"WARNING: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
+		"To exclude them first:\n    zfs set special_small_blocks=0 " + vol + "\n",
+	}
+	expectSet := func(cfg string) {
+		t.Helper()
+		if v, src := prop(t, nossb, "special_small_blocks"); v != "16777216" || src != "local" {
+			t.Errorf("special_small_blocks %s (%s)", v, src)
+		}
+		if got := configDatasets(t, cfg); !slices.Equal(got, []string{nossb}) {
+			t.Errorf("config datasets %v", got)
+		}
+		b, _ := os.ReadFile(cfg)
+		if !strings.Contains(string(b), "  - name: "+nossb+"\n    enabled: true\n    ssd_value: 16M\n") {
+			t.Errorf("config:\n%s", b)
+		}
+		// Nothing else changed in ZFS: the child and the zvol inherit.
+		for _, ds := range []string{kid, vol} {
+			if _, src := prop(t, ds, "special_small_blocks"); src != "inherited from "+nossb {
+				t.Errorf("%s: special_small_blocks source %s", ds, src)
+			}
+		}
+	}
 
 	for _, answer := range []string{"n", "y"} {
 		cfg := filepath.Join(t.TempDir(), "config.yaml")
-		p := openPty(t, 100, 250)
-		before := p.termios(t)
-		cmd := startSetup(t, p, cfg)
-		p.waitFor(t, "q: quit)")
-		p.waitFor(t, kid)
-		time.Sleep(300 * time.Millisecond)
-		items := pickerItems(p.text())
-		// a twice clears the preselection (datasets of other pools; nossb
-		// is not selected, so the first a selects all), then take nossb.
-		keys := append([]string{"a", "a"}, pickKeys(t, items, nossb)...)
-		p.send(t, append(keys, "\r")...)
+		p := openPty(t, 50, 200)
+		cmd := startOnPty(t, p, "--config", cfg, "config", "add", nossb)
 		p.waitFor(t, "Continue? [y/N] ")
-		text := ansi.ReplaceAllString(strings.ReplaceAll(p.text(), "\r", ""), "")
-		plan := text[strings.Index(text, "setup will run:"):]
+		text := p.text()
 		// Safety: only nossb may be changed.
-		if strings.Count(plan, "zfs set special_small_blocks=16M") != 1 {
+		if strings.Count(text, "zfs set special_small_blocks=16M") != 1 {
 			p.send(t, "n\n")
 			waitExit(t, cmd)
-			t.Fatalf("unexpected plan:\n%s", plan)
+			t.Fatalf("unexpected plan:\n%s", text)
 		}
-		for _, w := range []string{
-			"setup will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
-			nossb + ": 1 child filesystem joins its tree (inheriting the new value, their new writes go to the SSD too):\n    " + kid + "\n",
-			"WARNING: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
-			"  to keep them on the HDDs, answer N and run first:\n    zfs set special_small_blocks=0 " + vol + "\n",
-		} {
-			if !strings.Contains(plan, w) {
-				t.Errorf("%s: plan lacks %q:\n%s", answer, w, plan)
+		for _, w := range plan {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s: plan lacks %q:\n%s", answer, w, text)
 			}
 		}
 		p.send(t, answer+"\n")
 		code := waitExit(t, cmd)
-		v, src := prop(t, nossb, "special_small_blocks")
 		if answer == "n" {
-			if code != 1 || v != "0" || src != "default" {
+			if v, src := prop(t, nossb, "special_small_blocks"); code != 1 || v != "0" || src != "default" {
 				t.Errorf("n: exit %d, special_small_blocks %s (%s)", code, v, src)
 			}
 			p.waitFor(t, "aborted")
 			if _, err := os.Stat(cfg); !os.IsNotExist(err) {
 				t.Errorf("config written after n: %v", err)
 			}
-		} else {
-			if code != 0 || v != "16777216" || src != "local" {
-				t.Errorf("y: exit %d, special_small_blocks %s (%s)\n%s", code, v, src, p.text())
-			}
-			p.waitFor(t, "set special_small_blocks=16M on "+nossb)
-			if got := inPool(configDatasets(t, cfg), pool); !slices.Equal(got, []string{nossb}) {
-				t.Errorf("config datasets %v", got)
-			}
-			b, _ := os.ReadFile(cfg)
-			if !strings.Contains(string(b), "  - name: "+nossb+"\n    enabled: true\n    ssd_value: 16M\n") {
-				t.Errorf("config:\n%s", b)
-			}
-			// Nothing else changed in ZFS: the child and the zvol inherit.
-			for _, ds := range []string{kid, vol} {
-				if _, src := prop(t, ds, "special_small_blocks"); src != "inherited from "+nossb {
-					t.Errorf("%s: special_small_blocks source %s", ds, src)
-				}
-			}
+			continue
 		}
-		expectTermRestored(t, p, before)
+		if code != 0 {
+			t.Errorf("y: exit %d\n%s", code, p.text())
+		}
+		p.waitFor(t, "set special_small_blocks=16M on "+nossb)
+		expectSet(cfg)
 	}
+
+	// --yes without a terminal: the same plan, no question.
+	run(t, "zfs", "inherit", "special_small_blocks", nossb)
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	h := human(t, "--config", cfg, "config", "add", "--yes", nossb)
+	if h.code != 0 || strings.Contains(h.stdout, "Continue?") {
+		t.Errorf("config add --yes: %s", h)
+	}
+	for _, w := range plan {
+		if !strings.Contains(h.stdout, w) {
+			t.Errorf("--yes: plan lacks %q:\n%s", w, h.stdout)
+		}
+	}
+	expectSet(cfg)
 }
 
 // recover in human mode: lock held, a closed window, nothing open.

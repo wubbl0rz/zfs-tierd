@@ -17,9 +17,10 @@ if [ "$1" = configure ]; then
 	mkdir -p "$state"
 	chown root:root "$state"
 	chmod 0700 "$state"
-	# The default config turns tiering off: the daemon runs, closes
-	# windows left open by a crash and waits for "zfs-tierd setup". Not a
-	# conffile: setup rewrites it, so it is created only when missing. A
+	# The default config is the commented template with no datasets:
+	# tiering is off, the daemon closes windows left open by a crash and
+	# waits for "zfs-tierd config add". Not a conffile: config add edits
+	# it, so it is created only when missing. A
 	# symlink is the admin's, even when its target is missing (a dataset
 	# not mounted yet): replacing it would turn tiering off unnoticed.
 	etc="${DPKG_ROOT:-}/etc/zfs-tierd"
@@ -31,7 +32,7 @@ if [ "$1" = configure ]; then
 			chown root:root "$etc"
 			chmod 0755 "$etc"
 		fi
-		cp "${DPKG_ROOT:-}/usr/share/zfs-tierd/config.off.yaml" "$etc/config.yaml.dpkg-new"
+		cp "${DPKG_ROOT:-}/usr/share/zfs-tierd/config.example.yaml" "$etc/config.yaml.dpkg-new"
 		chown root:root "$etc/config.yaml.dpkg-new"
 		chmod 0644 "$etc/config.yaml.dpkg-new"
 		mv "$etc/config.yaml.dpkg-new" "$etc/config.yaml"

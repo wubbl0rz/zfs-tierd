@@ -18,7 +18,7 @@ func TestCompletion(t *testing.T) {
 		if err := writeCompletion(&buf, sh); err != nil {
 			t.Fatal(sh, err)
 		}
-		for _, c := range commands {
+		for _, c := range allCommands() {
 			if !strings.Contains(buf.String(), c.name) {
 				t.Errorf("%s: command %s missing", sh, c.name)
 			}
@@ -46,7 +46,7 @@ func TestCompletion(t *testing.T) {
 }
 
 // fakeZFS puts a zfs into PATH that lists two datasets, for the dataset
-// completion of setup.
+// completion of config add and remove and of --dataset.
 func fakeZFS(t *testing.T) string {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nprintf 'tank/a\\ntank/b\\n'\n"
@@ -73,7 +73,16 @@ var completionCases = []struct {
 	line string
 	want string
 }{
-	{"zfs-tierd ", "setup check dry-run daemon run-once move recover completion help"},
+	{"zfs-tierd ", "config check dry-run daemon run-once move recover completion help"},
+	{"zfs-tierd c", "config check completion"},
+	{"zfs-tierd config ", "add remove"},
+	{"zfs-tierd config r", "remove"},
+	{"zfs-tierd config --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd config add --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd config remove --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd config add ", "tank/a tank/b"},
+	{"zfs-tierd --config /x/c.yaml config remove tank/a ", "tank/a tank/b"},
+	{"zfs-tierd config --yes add t", "tank/a tank/b"},
 	{"zfs-tierd h", "help"},
 	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
@@ -88,8 +97,6 @@ var completionCases = []struct {
 	{"zfs-tierd recover --", "--all --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd daemon --", "--lock --recover-interval --config --state-dir --log-format --debug --allow-unsafe-paths"},
 	{"zfs-tierd daemon --recover-interval ", "1m 5m 15m"},
-	{"zfs-tierd setup --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd setup ", "tank/a tank/b"},
 	{"zfs-tierd completion ", "bash zsh fish"},
 	{"zfs-tierd --log-format ", "auto pretty text json"},
 	{"zfs-tierd run-once --log-format j", "json"},
@@ -220,8 +227,8 @@ func TestParseInterleaved(t *testing.T) {
 	}{
 		{[]string{"run-once", "--now"}, "run-once", true},
 		{[]string{"--now", "run-once"}, "run-once", true},
-		{[]string{"setup", "a/b", "--debug", "c/d"}, "setup a/b c/d", false},
-		{[]string{"setup", "--", "--odd"}, "setup --odd", false},
+		{[]string{"config", "add", "a/b", "--debug", "c/d"}, "config add a/b c/d", false},
+		{[]string{"config", "add", "--", "--odd"}, "config add --odd", false},
 	} {
 		fs := flag.NewFlagSet("t", flag.ContinueOnError)
 		now := fs.Bool("now", false, "")

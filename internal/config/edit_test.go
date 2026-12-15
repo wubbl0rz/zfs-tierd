@@ -167,3 +167,21 @@ func TestDatasetNames(t *testing.T) {
 		t.Error("entry without name accepted")
 	}
 }
+
+// Removing the last entry before a blank line (or the end of the file)
+// takes the blank line above it along: no double blank lines.
+func TestEditDatasetsRemoveLastNoDoubleBlank(t *testing.T) {
+	const sched = "schedule: \"02:00-06:00\"\n"
+	in := sched + "datasets:\n  - name: tank/a\n\n  # old\n  - name: tank/b\n\nrewrite_flags:\n  physical: auto\n"
+	if got, want := mustEdit(t, in, []string{"tank/b"}), sched+"datasets:\n  - name: tank/a\n\nrewrite_flags:\n  physical: auto\n"; got != want {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	in = sched + "datasets:\n  - name: tank/a\n\n  - name: tank/b\n"
+	if got, want := mustEdit(t, in, []string{"tank/b"}), sched+"datasets:\n  - name: tank/a\n"; got != want {
+		t.Errorf("end of file: got %q, want %q", got, want)
+	}
+	in = sched + "datasets:\n\n  - name: tank/a\n\n  - name: tank/b\n\nbatch:\n  max_seconds: 3\n"
+	if got, want := mustEdit(t, in, []string{"tank/a", "tank/b"}), sched+"datasets:\n\nbatch:\n  max_seconds: 3\n"; got != want {
+		t.Errorf("all: got %q, want %q", got, want)
+	}
+}

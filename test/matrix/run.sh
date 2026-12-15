@@ -6,7 +6,7 @@
 #   bpo    this machine, through test/run-integration.sh
 # Usage: test/matrix/run.sh [--quick] [--only NAME,...] [-- TEST-ARGS]
 #   test/matrix/run.sh --quick
-#   test/matrix/run.sh --only u2604,bpo -- -run 'Check|Setup'
+#   test/matrix/run.sh --only u2604,bpo -- -run 'Check|Config'
 # --quick skips the slow tests. TEST-ARGS go to the test binary, with the same
 # short names as run-integration.sh (-run, -v, -count, ...). Guests are reset
 # to their base image before and stopped after their run; a guest without a

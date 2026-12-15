@@ -109,13 +109,13 @@ func run(args []string) int {
 		}
 		return 0
 	}
-	if code, refused := refuseContainer(log, out, o.cmd.name, detectContainer); refused {
+	if code, refused := refuseContainer(log, out, o.cmd.fullName(), detectContainer); refused {
 		return code
 	}
 	// Every other command runs as root: the tool needs zfs set, zfs
 	// rewrite, zdb and /proc, and its config belongs to root as well.
 	if os.Geteuid() != 0 {
-		log.Error("must run as root (sudo)", "command", o.cmd.name)
+		log.Error("must run as root (sudo)", "command", o.cmd.fullName())
 		return 1
 	}
 	// A run from a shell gets the limits of the unit too, and so do zfs,
@@ -137,7 +137,7 @@ func run(args []string) int {
 	code = runCommand(ctx, log, out, o)
 	if sig, ok := stopSignalOf(ctx); ok {
 		code = stopExitCode(code, sig, failed.Load())
-		log.Warn("stopped by signal", "command", o.cmd.name, "signal", signalName(sig), "exit_code", code)
+		log.Warn("stopped by signal", "command", o.cmd.fullName(), "signal", signalName(sig), "exit_code", code)
 	}
 	return code
 }
@@ -187,9 +187,13 @@ func newZFS(log *slog.Logger) *zfs.Client {
 
 // runCommand runs every command but completion and daemon.
 func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int {
-	switch o.cmd.name {
-	case "setup":
-		return cmdSetup(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
+	switch o.cmd.fullName() {
+	case "config":
+		return cmdConfig(ctx, log, out, newZFS(log), o.config)
+	case "config add":
+		return cmdConfigAdd(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
+	case "config remove":
+		return cmdConfigRemove(ctx, log, out, newZFS(log), o.config, o.args)
 	case "recover":
 		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
 	case "check":
@@ -609,6 +613,10 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	if c == nil {
 		return o, usageError(stderr, nil, fmt.Sprintf("unknown command %q", pos[0])), true
 	}
+	pos = pos[1:]
+	if len(pos) > 0 && c.sub(pos[0]) != nil {
+		c, pos = c.sub(pos[0]), pos[1:]
+	}
 	if help {
 		fmt.Fprint(stdout, c.helpText())
 		return o, 0, true
@@ -620,14 +628,19 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		}
 	})
 	if bad != "" {
-		return o, usageError(stderr, c, fmt.Sprintf("flag %s is not valid for %s", bad, c.name)), true
+		return o, usageError(stderr, c, fmt.Sprintf("flag %s is not valid for %s", bad, c.fullName())), true
 	}
-	o.cmd, o.args = c, pos[1:]
+	o.cmd, o.args = c, pos
 	switch {
+	case len(c.subs) > 0 && len(o.args) > 0:
+		return o, usageError(stderr, c, fmt.Sprintf("unknown subcommand %q of %s (%s)", o.args[0], c.name,
+			strings.ReplaceAll(c.subNames(), " ", ", "))), true
 	case c.name == "help" && len(o.args) > 0 && findCommand(o.args[0]) != nil:
 		return o, usageError(stderr, c, fmt.Sprintf("help takes no command: run \"zfs-tierd %s --help\"", o.args[0])), true
 	case c.nargs == 0 && len(o.args) > 0:
-		return o, usageError(stderr, c, fmt.Sprintf("%s takes no arguments (got %q)", c.name, strings.Join(o.args, " "))), true
+		return o, usageError(stderr, c, fmt.Sprintf("%s takes no arguments (got %q)", c.fullName(), strings.Join(o.args, " "))), true
+	case len(o.args) < c.minArgs:
+		return o, usageError(stderr, c, fmt.Sprintf("%s needs %s", c.fullName(), c.args)), true
 	case o.recoverInterval < time.Second:
 		return o, usageError(stderr, c, "--recover-interval must be at least 1s"), true
 	case c.name == "completion" && len(o.args) != 1:
@@ -676,7 +689,7 @@ func usageError(w io.Writer, c *command, msg string) int {
 		fmt.Fprintf(w, "Commands: %s\nRun \"zfs-tierd --help\" for more.\n", names())
 		return 2
 	}
-	fmt.Fprintf(w, "%sRun \"zfs-tierd %s --help\" for more.\n", c.usageBlock(), c.name)
+	fmt.Fprintf(w, "%sRun \"zfs-tierd %s --help\" for more.\n", c.usageBlock(), c.fullName())
 	return 2
 }
 
@@ -717,13 +730,19 @@ func findFlag(name string) *flagSpec {
 	return nil
 }
 
-// guessCommand finds the command in args that could not be parsed.
+// guessCommand finds the command (or subcommand) in args that could not
+// be parsed.
 func guessCommand(args []string) *command {
-	for _, a := range args {
+	for i, a := range args {
 		if a == "--" {
 			break
 		}
 		if c := findCommand(a); c != nil {
+			for _, b := range args[i+1:] {
+				if s := c.sub(b); s != nil {
+					return s
+				}
+			}
 			return c
 		}
 	}

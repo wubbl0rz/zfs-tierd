@@ -7,12 +7,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// PlaceholderDataset is used when setup finds no tier dataset.
-const PlaceholderDataset = "tank/data"
-
 // Template returns a commented config with the given datasets and the
-// defaults. deploy/config.example.yaml is Template with the placeholder
-// dataset (checked by a test).
+// defaults. deploy/config.example.yaml, the default config of the
+// package, is Template without datasets (checked by a test).
 func Template(datasets []string) string {
 	ds := make([]TemplateDataset, len(datasets))
 	for i, n := range datasets {
@@ -25,7 +22,7 @@ func Template(datasets []string) string {
 type TemplateDataset struct {
 	Name     string
 	SSDValue Size // 0: DefaultSSDValue
-	// Members are the filesystems of its tree as setup saw them (the
+	// Members are the filesystems of its tree when it was added (the
 	// dataset first); nil: no tree comment.
 	Members []string
 }
@@ -34,7 +31,7 @@ type TemplateDataset struct {
 const maxTreeNames = 4
 
 // TreeComment is the comment above a dataset entry naming the
-// filesystems of its tree as setup saw them (a snapshot: trees are
+// filesystems of its tree when it was added (a snapshot: trees are
 // computed anew on every run).
 func TreeComment(members []string) string {
 	names := members
@@ -46,15 +43,21 @@ func TreeComment(members []string) string {
 	if len(members) == 1 {
 		fs = "filesystem"
 	}
-	return fmt.Sprintf("# tree at setup time: %d %s (%s%s); new inheriting children are included automatically",
+	return fmt.Sprintf("# tree when added: %d %s (%s%s); new inheriting children are included automatically",
 		len(members), fs, strings.Join(names, ", "), more)
 }
 
 // TemplateTrees is Template with the ssd_value of every dataset and a
-// tree comment (TreeComment) above every dataset with members.
+// tree comment (TreeComment) above every dataset with members. Without
+// datasets the list is "datasets: []" (tiering off).
 func TemplateTrees(datasets []TemplateDataset) string {
 	var b strings.Builder
 	b.WriteString(templateHead)
+	if len(datasets) == 0 {
+		b.WriteString("datasets: []\n")
+		return b.String()
+	}
+	b.WriteString("datasets:\n")
 	for _, d := range datasets {
 		b.WriteString(DatasetEntry(d))
 	}
@@ -63,14 +66,16 @@ func TemplateTrees(datasets []TemplateDataset) string {
 
 // templateHead explains every option, so the file reads without the
 // docs. Comments are blocks above the options; the dataset options are
-// explained in one block above "datasets:" (setup appends and removes
-// entries, and a comment at the indentation of an entry goes with it).
+// explained in one block above "datasets:" (config add and remove append
+// and remove entries, and a comment at the indentation of an entry goes
+// with it).
 const templateHead = `# zfs-tierd configuration
 #
 # zfs-tierd lets new writes land on the SSD (the pool's special vdev) and
-# moves them to the HDDs at night with "zfs rewrite". Written by
-# "zfs-tierd setup". Check it with "zfs-tierd check", preview a night with
-# "zfs-tierd dry-run". Sizes: 512MiB, 16M, 1G; durations: 30m, 24h, 7d.
+# moves them to the HDDs at night with "zfs rewrite". "zfs-tierd config"
+# shows it, "zfs-tierd config add|remove DATASET" changes the datasets.
+# Check it with "zfs-tierd check", preview a night with "zfs-tierd
+# dry-run". Sizes: 512MiB, 16M, 1G; durations: 30m, 24h, 7d.
 # A running daemon reads changes after: systemctl reload zfs-tierd
 
 # When the mover runs: daily, local time. The daemon starts the mover at
@@ -177,7 +182,6 @@ rewrite_flags:
 #
 # No datasets ("datasets: []") turns tiering off: the daemon then only
 # closes windows left open by a crash.
-datasets:
 `
 
 // DatasetEntry is the template text of one dataset entry (with its tree

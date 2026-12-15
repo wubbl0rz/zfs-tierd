@@ -34,7 +34,7 @@ type Finding struct {
 	Msg   string   // self-contained human text, without the error (see Text)
 	Fix   []string // suggested commands, never run by the tool
 	Note  bool     // info worth showing to the admin
-	Short string   // dataset warnings: short reason for the setup hint
+	Short string   // dataset warnings: short reason for config's list
 	Attrs []any
 }
 
@@ -411,7 +411,7 @@ func checkRewrite(cfg *config.Config, r *Report) rewrite.Capabilities {
 }
 
 // Pool runs the pool checks of Run (vdev layout, fill, physical_rewrite)
-// for one pool with the default rewrite_flags, for setup.
+// for one pool with the default rewrite_flags, for config.
 func Pool(ctx context.Context, c *zfs.Client, env Env, pool string) []Finding {
 	r := &Report{}
 	cfg := &config.Config{RewriteFlags: config.Rewrite{Physical: "auto"}}
@@ -449,7 +449,7 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	}
 
 	checkHealth(ctx, c, pool, base, r)
-	if len(cfg.Datasets) > 0 { // not for setup (Pool)
+	if len(cfg.Datasets) > 0 { // not for config (Pool)
 		checkWindows(ctx, c, cfg, pool, r)
 		checkMarkers(ctx, c, cfg, pool, r)
 	}
@@ -492,7 +492,7 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		f := r.add(slog.LevelInfo, pool, mover.IndirectPoolMsg, "indirect_vdevs", len(ind))
 		f.Note = true
 	}
-	if len(cfg.Datasets) > 0 { // not for setup (Pool)
+	if len(cfg.Datasets) > 0 { // not for config (Pool)
 		checkBclone(ctx, c, pool, r)
 	}
 

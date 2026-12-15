@@ -12,7 +12,7 @@ zfs-tierd check [FLAGS]
 
 `check` reads the config and checks everything tiering needs. It changes
 nothing: for every problem it prints the command that fixes it. Run it
-after `setup` and after every change to the pool or the config.
+after `config add` and after every change to the pool or the config.
 
 It is fast: it does not read the files of the datasets. It checks:
 
@@ -31,7 +31,7 @@ It is fast: it does not read the files of the datasets. It checks:
   understood.
 
 A config without datasets (tiering off, the default of the Debian
-package) is a warning with the fix `zfs-tierd setup`.
+package) is a warning with the fix `zfs-tierd config add DATASET`.
 
 The nightly log of `dry-run`, `run-once` and the daemon reports the same
 findings as warnings and errors, so they are seen even if `check` is
@@ -80,5 +80,5 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml check
 
 ## See also
 
-[zfs-tierd setup](setup.md), [zfs-tierd dry-run](dry-run.md),
+[zfs-tierd config](config.md), [zfs-tierd dry-run](dry-run.md),
 [zfs-tierd](README.md).

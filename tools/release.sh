@@ -287,8 +287,9 @@ Description: SSD write cache for ZFS: special vdev to HDDs with zfs rewrite
  configurable age to the HDDs with zfs rewrite, so the SSD has room for the
  next day's writes.
  .
- The package starts the daemon with tiering off. Run "zfs-tierd setup" to
- pick the datasets, then "systemctl reload zfs-tierd".
+ The package starts the daemon with tiering off. Run "zfs-tierd config" to
+ see the datasets, "zfs-tierd config add DATASET" to tier one, then
+ "systemctl reload zfs-tierd".
 EOF
 }
 
@@ -350,7 +351,7 @@ cmd_build() {
 			$pkg: systemd-service-file-refers-to-unusual-wantedby-target zfs.target [usr/lib/systemd/system/$pkg.service]
 			$pkg: command-with-path-in-maintainer-script /usr/bin/deb-systemd-helper (in test syntax) *
 		EOF
-		cp deploy/config.off.yaml "$r/usr/share/$pkg/"
+		cp deploy/config.example.yaml "$r/usr/share/$pkg/"
 		cp deploy/debian/postinst deploy/debian/prerm deploy/debian/postrm "$r/DEBIAN/"
 		find "$r" -type d -exec chmod 0755 {} +
 		find "$r" -type f -exec chmod 0644 {} +
@@ -401,7 +402,7 @@ cmd_check() {
 			"-rw-r--r-- root/root ./usr/share/doc/zfs-tierd/copyright" \
 			"-rw-r--r-- root/root ./usr/share/doc/zfs-tierd/changelog.gz" \
 			"-rw-r--r-- root/root ./usr/share/doc/zfs-tierd/config.example.yaml" \
-			"-rw-r--r-- root/root ./usr/share/zfs-tierd/config.off.yaml"; do
+			"-rw-r--r-- root/root ./usr/share/zfs-tierd/config.example.yaml"; do
 			grep -qxF -- "$want" <<<"$files" || die "$deb: missing: $want"
 		done
 		x=$(mktemp -d -p "$work")

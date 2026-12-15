@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the integration tests on throwaway pools tiertest-*.
 # Builds as the current user, runs the test binary as root.
-#   test/run-integration.sh [--quick] [-run 'Check|Setup'] [-v] [-count N] [-parallel N]
+#   test/run-integration.sh [--quick] [-run 'Check|Config'] [-v] [-count N] [-parallel N]
 # --quick skips the slow tests (slow() in test/helpers_test.go; same as
 # -short): for iterating, the full run before a commit. Flags are passed
 # to the test binary; go test style short names (-run, -v, -count,

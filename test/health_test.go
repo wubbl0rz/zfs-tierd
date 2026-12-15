@@ -269,10 +269,9 @@ func TestRewriteSafety(t *testing.T) {
 	}
 	expectPlaces(t, placementPool(t, pool, tree+"/enc", dir+"/mnt/tree/enc"), map[string]place{"b.bin": onSSD})
 
-	// setup hides the nopwrite dataset with the reason.
-	setupCfg := filepath.Join(t.TempDir(), "setup.yaml")
-	h = human(t, "--config", setupCfg, "setup", "--yes")
-	if !strings.Contains(h.stdout+h.stderr, nop) || !strings.Contains(h.stdout+h.stderr, "checksum=sha256 with compression: zfs rewrite has no effect (nopwrite)") {
-		t.Errorf("setup: %s", h)
+	// config lists the nopwrite dataset as not ready, with the reason.
+	h = human(t, "--config", filepath.Join(t.TempDir(), "none.yaml"), "config")
+	if !strings.Contains(h.stdout, nop) || !strings.Contains(h.stdout, "checksum=sha256 with compression: zfs rewrite has no effect (nopwrite)") {
+		t.Errorf("config: %s", h)
 	}
 }

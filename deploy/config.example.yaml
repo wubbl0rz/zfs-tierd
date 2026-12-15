@@ -1,9 +1,10 @@
 # zfs-tierd configuration
 #
 # zfs-tierd lets new writes land on the SSD (the pool's special vdev) and
-# moves them to the HDDs at night with "zfs rewrite". Written by
-# "zfs-tierd setup". Check it with "zfs-tierd check", preview a night with
-# "zfs-tierd dry-run". Sizes: 512MiB, 16M, 1G; durations: 30m, 24h, 7d.
+# moves them to the HDDs at night with "zfs rewrite". "zfs-tierd config"
+# shows it, "zfs-tierd config add|remove DATASET" changes the datasets.
+# Check it with "zfs-tierd check", preview a night with "zfs-tierd
+# dry-run". Sizes: 512MiB, 16M, 1G; durations: 30m, 24h, 7d.
 # A running daemon reads changes after: systemctl reload zfs-tierd
 
 # When the mover runs: daily, local time. The daemon starts the mover at
@@ -110,13 +111,4 @@ rewrite_flags:
 #
 # No datasets ("datasets: []") turns tiering off: the daemon then only
 # closes windows left open by a crash.
-datasets:
-  - name: tank/data
-    enabled: true
-    ssd_value: 16M
-    rules:
-      min_age: 24h
-      min_size: 0
-      max_size: 0
-      pinned: ["*.tmp", "*.part"]
-      snapshot_shared: move
+datasets: []

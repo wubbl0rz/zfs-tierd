@@ -11,10 +11,11 @@ zfs-tierd completion bash|zsh|fish
 ## Description
 
 `completion` prints a completion script for bash, zsh or fish to stdout.
-It completes the commands, the flags of each command, the values of
-`--log-format` and `--target`, files for `--config`, `--lock` and the
-paths of `move`, directories for `--state-dir`, and dataset names (from
-`zfs list`) for `setup` and `--dataset`.
+It completes the commands and the subcommands of `config`, the flags of
+each, the values of `--log-format` and `--target`, files for
+`--config`, `--lock` and the paths of `move`, directories for
+`--state-dir`, and dataset names (from `zfs list`) for `config add`,
+`config remove` and `--dataset`.
 
 Like `help`, it runs without root.
 

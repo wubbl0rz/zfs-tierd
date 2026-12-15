@@ -20,8 +20,8 @@ func TestHelpGuideText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(text, "# zfs-tierd setup\n") {
-		t.Errorf("guide does not start with the setup page:\n%.200s", text)
+	if !strings.HasPrefix(text, "# zfs-tierd config\n") {
+		t.Errorf("guide does not start with the config page:\n%.200s", text)
 	}
 	last := -1
 	for _, c := range commands {

@@ -30,25 +30,6 @@ func DatasetNames(data []byte) ([]string, error) {
 	return names, nil
 }
 
-// OffFile reports whether a config file sets nothing but an empty
-// datasets list (comments aside), like the default config of the package:
-// setup may replace it with the full template, nothing would be lost.
-func OffFile(data []byte) bool {
-	var m map[string]any
-	if err := yaml.Unmarshal(data, &m); err != nil {
-		return false
-	}
-	for k, v := range m {
-		if k != "datasets" {
-			return false
-		}
-		if l, ok := v.([]any); v != nil && (!ok || len(l) > 0) {
-			return false
-		}
-	}
-	return true
-}
-
 // EditDatasets changes only the datasets list of a config file: the
 // entries named in remove are deleted (with the comment lines right above
 // them at the indentation of their "-"), the entries of add are appended
@@ -111,7 +92,7 @@ func EditDatasets(data []byte, remove []string, add []TemplateDataset) ([]byte, 
 		if c+2 > len(l) || l[c:c+2] != "[]" {
 			return nil, errors.New("datasets: cannot locate []")
 		}
-		lines[key.Line-1] = l[:c] + l[c+2:]
+		lines[key.Line-1] = strings.TrimRight(l[:c], " ") + l[c+2:]
 		fallthrough
 	case val.Kind == yaml.ScalarNode && val.Tag == "!!null":
 		if val.Value != "" {
@@ -176,6 +157,23 @@ func EditDatasets(data []byte, remove []string, add []TemplateDataset) ([]byte, 
 		}
 		for i := lead(k); i < end(k); i++ {
 			drop[i] = true
+		}
+	}
+	// A removed run followed by a blank line or the end of the file
+	// takes the blank lines before it along: no double blank lines.
+	for i := 0; i < len(lines); i++ {
+		if !drop[i] || (i > 0 && drop[i-1]) {
+			continue
+		}
+		j := i
+		for j < len(lines) && drop[j] {
+			j++
+		}
+		if j < len(lines) && !isBlank(lines[j]) {
+			continue
+		}
+		for b := i - 1; b > key.Line-1 && isBlank(lines[b]); b-- {
+			drop[b] = true
 		}
 	}
 	at := end(last)

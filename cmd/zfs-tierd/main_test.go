@@ -63,14 +63,22 @@ func TestCommandHelp(t *testing.T) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)
 		}
 	}
-	if h := findCommand("setup").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd setup [FLAGS] [DATASET ...]\n") {
-		t.Errorf("setup help:\n%s", h)
+	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
+		"       zfs-tierd config add [FLAGS] DATASET ...\n       zfs-tierd config remove DATASET ...\n") ||
+		!strings.Contains(h, "\nSubcommands:\n  add     add datasets, create the config if missing\n") ||
+		!strings.HasSuffix(h, "More: man zfs-tierd-config\n") {
+		t.Errorf("config help:\n%s", h)
+	}
+	if h := findCommand("config").sub("remove").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config remove DATASET ...\n\n") ||
+		!strings.HasSuffix(h, "More: man zfs-tierd-config\n") {
+		t.Errorf("config remove help:\n%s", h)
 	}
 	if h := findCommand("check").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd check [FLAGS]\n") {
 		t.Errorf("check help:\n%s", h)
 	}
-	if h := findCommand("setup").helpText(); !strings.Contains(h, "\nFlags:\n  --yes  do not ask\n") {
-		t.Errorf("setup help lacks --yes:\n%s", h)
+	if h := findCommand("config").sub("add").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config add [FLAGS] DATASET ...\n") ||
+		!strings.Contains(h, "\nFlags:\n  --yes  do not ask\n") {
+		t.Errorf("config add help:\n%s", h)
 	}
 }
 
@@ -91,7 +99,13 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"--now", "check"}, "zfs-tierd: flag --now is not valid for check", "check"},
 		{[]string{"recover", "-v"}, "zfs-tierd: flag -v is not valid for recover", "recover"},
 		{[]string{"dry-run", "--all"}, "zfs-tierd: flag --all is not valid for dry-run", "dry-run"},
-		{[]string{"setup", "--force"}, "zfs-tierd: unknown flag --force", "setup"},
+		{[]string{"config", "--force"}, "zfs-tierd: unknown flag --force", "config"},
+		{[]string{"config", "add", "--force"}, "zfs-tierd: unknown flag --force", "config add"},
+		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
+		{[]string{"config", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
+		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove)`, "config"},
+		{[]string{"config", "add"}, "zfs-tierd: config add needs DATASET ...", "config add"},
+		{[]string{"--yes", "config", "remove"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
 		{[]string{"run-once", "--recover-interval", "1m"}, "zfs-tierd: flag --recover-interval is not valid for run-once", "run-once"},
 		{[]string{"run-once", "--all"}, "zfs-tierd: flag --all is not valid for run-once", "run-once"},
 		{[]string{"daemon", "--now"}, "zfs-tierd: flag --now is not valid for daemon", "daemon"},
@@ -114,9 +128,13 @@ func TestUsageErrors(t *testing.T) {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
 		if tc.msg != "" {
-			want = tc.msg + "\nCommands: setup check dry-run daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
-			if c := findCommand(tc.help); c != nil {
-				want = tc.msg + "\n" + c.usageBlock() + "Run \"zfs-tierd " + c.name + " --help\" for more.\n"
+			want = tc.msg + "\nCommands: config check dry-run daemon run-once move recover completion help\nRun \"zfs-tierd --help\" for more.\n"
+			name, sub, _ := strings.Cut(tc.help, " ")
+			if c := findCommand(name); c != nil {
+				if sub != "" {
+					c = c.sub(sub)
+				}
+				want = tc.msg + "\n" + c.usageBlock() + "Run \"zfs-tierd " + tc.help + " --help\" for more.\n"
 			}
 		}
 		if !done || code != 2 || out != "" || errs != want {
@@ -133,8 +151,10 @@ func TestValidInvocations(t *testing.T) {
 	}{
 		{[]string{"--config", "c.yaml", "run-once", "--now", "-v", "--lock", "/l"}, "run-once", ""},
 		{[]string{"--now", "--lock", "/l", "run-once"}, "run-once", ""},
-		{[]string{"setup", "a/b", "--debug", "c/d"}, "setup", "a/b c/d"},
-		{[]string{"setup", "--", "--odd"}, "setup", "--odd"},
+		{[]string{"config", "add", "a/b", "--debug", "c/d"}, "config add", "a/b c/d"},
+		{[]string{"config", "remove", "--", "--odd"}, "config remove", "--odd"},
+		{[]string{"--yes", "config", "add", "a/b"}, "config add", "a/b"},
+		{[]string{"config"}, "config", ""},
 		{[]string{"dry-run", "--verbose", "--log-format", "json"}, "dry-run", ""},
 		{[]string{"--lock", "/l", "recover"}, "recover", ""},
 		{[]string{"recover", "--all"}, "recover", ""},
@@ -148,7 +168,7 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"--guide", "--debug", "help"}, "help", ""},
 	} {
 		o, code, done, out, errs := parse(tc.args...)
-		if done || code != 0 || out != "" || errs != "" || o.cmd.name != tc.cmd || strings.Join(o.args, " ") != tc.rest {
+		if done || code != 0 || out != "" || errs != "" || o.cmd.fullName() != tc.cmd || strings.Join(o.args, " ") != tc.rest {
 			t.Errorf("%v: done %v code %d cmd %v args %v stderr %q", tc.args, done, code, o.cmd, o.args, errs)
 		}
 	}

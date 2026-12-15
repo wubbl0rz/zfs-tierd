@@ -104,8 +104,8 @@ func TestParseExampleAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Batch.MaxBytes != 512<<20 || c.Batch.OpenRatio() != 0.5 || c.Datasets[0].Pool() != "tank" ||
-		c.Path != "../../deploy/config.example.yaml" || c.RewriteFlags.SkipCloned != "auto" || c.Datasets[0].Rules.SnapshotShared != SnapshotMove {
+	if c.Batch.MaxBytes != 512<<20 || c.Batch.OpenRatio() != 0.5 || !c.Off() ||
+		c.Path != "../../deploy/config.example.yaml" || c.RewriteFlags.SkipCloned != "auto" {
 		t.Fatalf("%+v", c)
 	}
 	c, err = Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n"))
@@ -163,33 +163,25 @@ func TestParseRejects(t *testing.T) {
 }
 
 // No datasets is valid and means off; a schedule is not needed then. The
-// default config of the package is such a file, and setup may replace it.
+// default config of the package is such a file.
 func TestOff(t *testing.T) {
-	for _, in := range []string{"datasets: []\n", "datasets:\n", "# off\ndatasets: []\nschedule: \"02:00-06:00\"\n"} {
+	for _, in := range []string{"datasets: []\n", "datasets:\n", "# off\ndatasets: []\nschedule: \"02:00-06:00\"\n", Template(nil)} {
 		c, err := Parse([]byte(in))
 		if err != nil || !c.Off() {
 			t.Errorf("%q: off %v, err %v", in, err == nil && c.Off(), err)
 		}
 	}
-	c, err := Load("../../deploy/config.off.yaml")
-	if err != nil || !c.Off() {
-		t.Fatalf("deploy/config.off.yaml: %+v %v", c, err)
+}
+
+// The template without datasets plus an added entry is the template
+// with that dataset: config add on the default config of the package.
+func TestTemplateEmptyListAdd(t *testing.T) {
+	out, err := EditDatasets([]byte(Template(nil)), nil, []TemplateDataset{{Name: "tank/data"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	b, err := os.ReadFile("../../deploy/config.off.yaml")
-	if err != nil || !OffFile(b) {
-		t.Errorf("deploy/config.off.yaml is no off file: %v", err)
-	}
-	if !OffFile([]byte("datasets:\n")) || !OffFile([]byte("# nothing\n")) {
-		t.Error("an empty datasets list is an off file")
-	}
-	for _, in := range []string{Template([]string{"tank/a"}), Template(nil), "schedule: \"02:00-06:00\"\ndatasets: []\n",
-		"datasets: [{name: tank/a}]\n", "datasets: x\n", "{{"} {
-		if OffFile([]byte(in)) {
-			t.Errorf("%q: taken for an off file", in)
-		}
-	}
-	if c, err := Parse([]byte(Template(nil))); err != nil || !c.Off() {
-		t.Errorf("template without datasets: %v", err)
+	if string(out) != Template([]string{"tank/data"}) {
+		t.Errorf("got\n%s\nwant\n%s", out, Template([]string{"tank/data"}))
 	}
 }
 
@@ -208,7 +200,7 @@ var update = flag.Bool("update", false, "rewrite deploy/config.example.yaml")
 
 func TestExampleIsTemplate(t *testing.T) {
 	if *update {
-		if err := os.WriteFile("../../deploy/config.example.yaml", []byte(Template([]string{PlaceholderDataset})), 0o644); err != nil {
+		if err := os.WriteFile("../../deploy/config.example.yaml", []byte(Template(nil)), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -216,7 +208,7 @@ func TestExampleIsTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(b) != Template([]string{PlaceholderDataset}) {
+	if string(b) != Template(nil) {
 		t.Fatal("deploy/config.example.yaml differs from Template(); regenerate it with: go test ./internal/config -run TestExampleIsTemplate -update")
 	}
 }
@@ -233,9 +225,9 @@ func TestTemplateTrees(t *testing.T) {
 	if c.Datasets[0].SSDValue != 1<<20 || c.Datasets[1].SSDValue != 16<<20 {
 		t.Errorf("ssd values %v %v", c.Datasets[0].SSDValue, c.Datasets[1].SSDValue)
 	}
-	want := "  # tree at setup time: 5 filesystems (tank/data, tank/data/a, tank/data/b, tank/data/c, ...); " +
+	want := "  # tree when added: 5 filesystems (tank/data, tank/data/a, tank/data/b, tank/data/c, ...); " +
 		"new inheriting children are included automatically\n  - name: tank/data\n"
-	if !strings.Contains(text, want) || strings.Count(text, "# tree at setup time") != 1 {
+	if !strings.Contains(text, want) || strings.Count(text, "# tree when added") != 1 {
 		t.Errorf("tree comment missing:\n%s", text)
 	}
 }
@@ -254,7 +246,7 @@ func TestValidPattern(t *testing.T) {
 	}
 }
 
-// The template written by setup parses, its values are the defaults,
+// The template written by config add parses, its values are the defaults,
 // and every option is explained in a comment (task: readable without
 // the docs). Removing and adding its dataset entry gives the same text.
 func TestTemplateRoundTrip(t *testing.T) {

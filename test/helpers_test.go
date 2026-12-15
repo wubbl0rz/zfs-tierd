@@ -9,7 +9,7 @@
 // Tests that call t.Parallel run together, after all serial tests.
 // A test may be parallel only if it touches nothing outside its own
 // pools: no sysctl or module tunable, no default lock (daemon), no
-// recover --all, no pkill/pgrep by name, no listing of all pools (setup,
+// recover --all, no pkill/pgrep by name, no listing of all pools (config,
 // recover's report of windows on other pools), no process in a mount
 // namespace of its own (it holds the other tests' mounts: their datasets
 // cannot be destroyed while it runs), and no tight timing assertions

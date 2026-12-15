@@ -1,5 +1,5 @@
 // Package shell quotes words for the commands the tool prints (fix lines,
-// setup's output): dataset names may contain spaces and ':', paths
+// config's output): dataset names may contain spaces and ':', paths
 // anything.
 package shell
 

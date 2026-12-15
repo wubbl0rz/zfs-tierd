@@ -1,5 +1,0 @@
-# zfs-tierd is off: no datasets configured.
-# Run "zfs-tierd setup" to pick the datasets to tier; it replaces this file
-# with a config that explains every option. Then apply it to the running
-# daemon: systemctl reload zfs-tierd
-datasets: []
