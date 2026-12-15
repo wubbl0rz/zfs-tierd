@@ -53,10 +53,6 @@ func unsafeErr(t *testing.T, err error, path, problem string) {
 	u, ok := errors.AsType[*UnsafeError](err)
 	if !ok || u.Path != path || !strings.HasPrefix(u.Problem, problem) {
 		t.Errorf("want %s %s, got %v", path, problem, err)
-		return
-	}
-	if fix := "chown root:root " + path + " && chmod go-w " + path; u.Fix() != fix {
-		t.Errorf("fix %q", u.Fix())
 	}
 }
 
@@ -80,7 +76,7 @@ func TestCheckOwner(t *testing.T) {
 	os.Chmod(d, 0o777)
 	unsafeErr(t, CheckOwner("config file", cfg, me), d, "writable by others")
 	err := CheckOwner("config file", cfg, me)
-	if want := "config file " + cfg + " can be changed by other users than root: its directory " + d + " is writable by others"; err == nil || err.Error() != want {
+	if want := "directory " + d + " of the config file is writable by others"; err == nil || err.Error() != want {
 		t.Errorf("message %q", err)
 	}
 	// Sticky: fine above the target, not as the target itself.

@@ -11,8 +11,6 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
-
-	"zfs-tierd/internal/shell"
 )
 
 // fsync is (*os.File).Sync; tests count the calls.
@@ -92,17 +90,10 @@ type UnsafeError struct {
 }
 
 func (e *UnsafeError) Error() string {
-	where := e.Path
 	if e.Path != e.Target {
-		where = "its directory " + e.Path
+		return fmt.Sprintf("directory %s of the %s is %s", e.Path, e.What, e.Problem)
 	}
-	return fmt.Sprintf("%s %s can be changed by other users than root: %s is %s", e.What, e.Target, where, e.Problem)
-}
-
-// Fix is the command that makes Path safe.
-func (e *UnsafeError) Fix() string {
-	q := shell.Quote(e.Path)
-	return "chown root:root " + q + " && chmod go-w " + q
+	return fmt.Sprintf("%s %s is %s", e.What, e.Path, e.Problem)
 }
 
 // CheckOwner checks that target and every directory above it, up to

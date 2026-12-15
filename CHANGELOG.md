@@ -6,8 +6,9 @@
   works for a path like `./zfs-tierd` after an earlier TAB had left
   bash-completion's file-name fallback on it; the guide shows the
   per-user bash directory.
-- A refused config or state directory (owned by a normal user) also names
-  `--allow-unsafe-paths` for test setups, next to the `chown` fix.
+- Unsafe paths are reported in one short line (which path, what is wrong);
+  a refused config or state directory adds `--allow-unsafe-paths` for
+  test setups instead of `chown`/`chmod` commands.
 - `zfs-tierd help` is a command of its own (same as `--help`), with
   `help --guide`: the guide pages of all commands in one piece, in a pager
   (`PAGER`, else `less -FRX`, else `more`) on a terminal, as plain text
@@ -127,7 +128,7 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
 - Re-checks of planned files resolve beneath the member's mountpoint
   without following symlinks or crossing into other filesystems.
 - A config file or state directory that other users than root can change
-  is refused with the fix (`chown`/`chmod`); a binary others can replace
+  is refused; a binary others can replace
   gets a warning. State files are created without following symlinks,
   the state directory with mode 0700. `--allow-unsafe-paths` turns the
   refusal into a warning (test setups owned by a normal user).

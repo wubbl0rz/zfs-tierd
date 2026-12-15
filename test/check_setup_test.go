@@ -1314,8 +1314,8 @@ func TestUnsafeConfigRefused(t *testing.T) {
 		r := cli(t, nil, "--config", cfg, cmd)
 		l := r.find("cannot load config")
 		if r.code != 1 || l == nil || l.str("level") != "ERROR" ||
-			l.str("err") != "config file "+cfg+" can be changed by other users than root: "+cfg+" is owned by uid 65534" ||
-			l.str("fix") != "chown root:root "+cfg+" && chmod go-w "+cfg {
+			l.str("err") != "config file "+cfg+" is owned by uid 65534" ||
+			l.str("fix") != "for tests: --allow-unsafe-paths" {
 			t.Errorf("%s: exit %d\n%s", cmd, r.code, r.raw)
 		}
 	}
@@ -1331,7 +1331,7 @@ func TestUnsafeConfigRefused(t *testing.T) {
 	}
 	r := cli(t, nil, "--config", cfg, "--state-dir", state, "dry-run")
 	if l := r.find("cannot load config"); r.code != 1 || l == nil ||
-		l.str("err") != "state directory "+state+" can be changed by other users than root: "+state+" is writable by others" {
+		l.str("err") != "state directory "+state+" is writable by others" {
 		t.Errorf("state directory: exit %d\n%s", r.code, r.raw)
 	}
 }

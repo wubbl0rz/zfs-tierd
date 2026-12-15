@@ -29,7 +29,7 @@ func checkStateDir(dir string) error {
 
 // UnsafeAllowedMsg is the warning that replaces the refusal of an
 // unsafe config or state directory with --allow-unsafe-paths.
-const UnsafeAllowedMsg = "config or state directory can be changed by other users than root; used anyway (--allow-unsafe-paths)"
+const UnsafeAllowedMsg = "unsafe path used anyway (--allow-unsafe-paths)"
 
 // allowUnsafePaths is --allow-unsafe-paths (test setups owned by a
 // normal user); unsafeLog takes its warnings.
@@ -41,32 +41,31 @@ var (
 // allowUnsafe turns an unsafe path into a warning with
 // --allow-unsafe-paths; other errors pass.
 func allowUnsafe(err error) error {
-	u, ok := errors.AsType[*fsx.UnsafeError](err)
-	if !ok || !allowUnsafePaths {
+	if _, ok := errors.AsType[*fsx.UnsafeError](err); !ok || !allowUnsafePaths {
 		return err
 	}
 	if unsafeLog != nil {
-		unsafeLog.Warn(UnsafeAllowedMsg, "err", err, "fix", u.Fix())
+		unsafeLog.Warn(UnsafeAllowedMsg, "err", err)
 	}
 	return nil
 }
 
-// UnsafeFlagHint names the way out for a test setup in a user's
-// directory, which the fix (chown to root) would break.
-const UnsafeFlagHint = "for a test setup only: run the command again with --allow-unsafe-paths"
+// UnsafeFlagHint is the fix of a refused config or state directory in a
+// test setup; a real one belongs to root and needs no hint.
+const UnsafeFlagHint = "for tests: --allow-unsafe-paths"
 
-// errAttrs are the log attributes of err: "err", and "fix" and "hint"
-// if err is an unsafe path.
+// errAttrs are the log attributes of err: "err", and "fix" if err is
+// an unsafe path.
 func errAttrs(err error) []any {
 	attrs := []any{"err", err}
-	if u, ok := errors.AsType[*fsx.UnsafeError](err); ok {
-		attrs = append(attrs, "fix", u.Fix(), "hint", UnsafeFlagHint)
+	if _, ok := errors.AsType[*fsx.UnsafeError](err); ok {
+		attrs = append(attrs, "fix", UnsafeFlagHint)
 	}
 	return attrs
 }
 
 // BinaryUnsafeMsg is the warning about a binary others can replace.
-const BinaryUnsafeMsg = "the zfs-tierd binary can be replaced by other users than root, who would then run code as root"
+const BinaryUnsafeMsg = "unsafe binary"
 
 // binaryOnce: the binary is checked once per process.
 var binaryOnce sync.Once
@@ -92,7 +91,7 @@ func warnBinary(log *slog.Logger) {
 func checkBinary(log *slog.Logger, exe string) {
 	err := fsx.CheckOwner("binary", exe, ownerUID)
 	if u, ok := errors.AsType[*fsx.UnsafeError](err); ok {
-		log.Warn(BinaryUnsafeMsg, "path", u.Path, "problem", u.Problem, "fix", u.Fix())
+		log.Warn(BinaryUnsafeMsg, "err", u)
 	} else if err != nil {
 		log.Debug("cannot check who can change the binary", "err", err)
 	}

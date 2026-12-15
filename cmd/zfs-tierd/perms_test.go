@@ -43,15 +43,14 @@ func TestUnsafePaths(t *testing.T) {
 
 	os.Chmod(p, 0o666)
 	if _, ok := loadConfig(log, p, state); ok ||
-		!strings.Contains(logs.String(), `msg="cannot load config" err="config file `+p+` can be changed by other users than root: `+p+` is writable by others"`) ||
-		!strings.Contains(logs.String(), `fix="chown root:root `+p+` && chmod go-w `+p+`"`) ||
-		!strings.Contains(logs.String(), `hint="`+UnsafeFlagHint+`"`) {
+		!strings.Contains(logs.String(), `msg="cannot load config" err="config file `+p+` is writable by others" fix="`+UnsafeFlagHint+`"`) ||
+		strings.Contains(logs.String(), "chown") {
 		t.Errorf("world-writable config:\n%s", logs.String())
 	}
 	os.Chmod(p, 0o644)
 	os.Chmod(state, 0o777)
 	if _, err := readConfig(p, state); err == nil ||
-		err.Error() != "state directory "+state+" can be changed by other users than root: "+state+" is writable by others" {
+		err.Error() != "state directory "+state+" is writable by others" {
 		t.Errorf("world-writable state directory: %v", err)
 	}
 	os.Chmod(state, 0o755)
@@ -59,7 +58,7 @@ func TestUnsafePaths(t *testing.T) {
 	os.Chmod(dir, 0o777)
 	logs.Reset()
 	checkBinary(log, p)
-	if !strings.Contains(logs.String(), "level=WARN msg=\""+BinaryUnsafeMsg+"\" path="+dir+" problem=\"writable by others\"") {
+	if !strings.Contains(logs.String(), "level=WARN msg=\""+BinaryUnsafeMsg+"\" err=\"directory "+dir+" of the binary is writable by others\"") {
 		t.Errorf("binary:\n%s", logs.String())
 	}
 }
