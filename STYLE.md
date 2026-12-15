@@ -1,0 +1,70 @@
+# Style
+
+How zfs-tierd talks to its users: messages, `--help`, guide pages and the
+config file. Most users read only the nightly log, so every line counts.
+
+## Words
+
+- Same thing, same words, everywhere: `--yes` is always "do not ask",
+  `skipped` is always "skipped" (not "left alone", "the mover skips it").
+- "SSD" and "HDDs" for where data is. "special vdev" only for pool layout
+  and redundancy.
+- `window`, `correction marker`, `dataset tree`: no variants.
+- Placeholders in UPPERCASE: `DATASET`, `FILE`, `DIR`, `DURATION`.
+- Plain English, no shouting. The log level carries the urgency;
+  the only UPPERCASE phrase is `WHOLE POOL`.
+
+## Messages
+
+Log lines, errors, `check` findings, notes, prompts.
+
+1. One line, the fact first: `tank/data: not mounted, skipped`.
+   About 70 characters of prose; exact data (paths, sizes, counts) stays.
+2. No background: no "why" asides, mechanisms, issue numbers or examples.
+   They go to the guide page, or into an attribute only `-v`/`--debug` shows.
+3. The consequence in two or three words after a colon, only when it is
+   not obvious: `skipped`, `skipped tonight`, `nothing moved`.
+4. A fix line only for the one obvious next step: one command, a comment
+   of at most five words. An irreversible fix keeps a short warning.
+   No alternatives, no prose ("plan the replacement").
+5. An error names what fixes it: the command or flag, in one or two lines.
+   A question without a terminal is an error naming the flag that
+   answers it (`--yes`).
+6. A note `check` shows every time only when the user can act on it.
+7. Whatever `check` reports, `dry-run`, `run-once` and the daemon also
+   log (WARN/ERROR).
+
+## --help
+
+- Imperative, short sentences. At most 20 lines and 80 columns.
+- One to three examples.
+- Generated from `cmd/zfs-tierd/commands.go`, like the guide's usage block,
+  the man pages and the completions. Never write one of them by hand.
+- Tests: `TestHelpShape`, `TestFlagWordsSame`, `TestGuides`.
+
+## Guide pages
+
+One page per command in `guide/COMMAND.md`; `--help` is its short form.
+
+- Each page stands on its own; link to another page instead of repeating it.
+- Sections: Synopsis, Description, Flags, then the topics the command needs,
+  Examples, What it changes, Exit status, See also.
+- Say what happens and what the user does about it. Mechanism only as far
+  as the user needs it to decide something.
+- Short paragraphs, lists and tables over prose. If a sentence can go
+  without losing a decision, it goes.
+
+## Config file
+
+The comments in the shipped config template:
+
+- One comment per option, one or two lines: what it does, the default,
+  the unit. Details go to the guide.
+- A short header: what the file is, the units (`512MiB`, `30m`), how to
+  apply a change. No product tour.
+
+## Code
+
+- Comments: short, why not what, no history.
+- No compatibility shims before a stable release.
+- Output only through `log/slog` (`internal/logx`).
