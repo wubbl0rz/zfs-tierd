@@ -334,5 +334,5 @@ func (u UnreachablePool) Msg() string {
 	if u.State == NotImported {
 		what = "is not imported"
 	}
-	return fmt.Sprintf("pool %s %s: can't check it for open windows; recover runs again after the pool is back", u.Pool, what)
+	return fmt.Sprintf("pool %s %s: its windows are closed once it is back", u.Pool, what)
 }

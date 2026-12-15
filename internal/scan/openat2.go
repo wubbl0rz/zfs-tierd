@@ -13,7 +13,7 @@ const (
 	// so every file would look changed since the plan.
 	Openat2Msg = "openat2 is blocked: files cannot be opened safely, nothing is moved"
 	// Openat2Fix is the suggestion for Openat2Msg.
-	Openat2Fix = "remove the seccomp filter that blocks openat2 from the unit: RestrictSUIDSGID=yes, or a SystemCallFilter= without openat2 (systemctl edit zfs-tierd)"
+	Openat2Fix = "systemctl edit zfs-tierd   # allow openat2"
 )
 
 // Openat2Error says that openat2 fails.

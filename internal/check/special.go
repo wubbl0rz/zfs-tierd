@@ -29,16 +29,14 @@ const MinIostatUptime = 24 * time.Hour
 
 // Messages of the special vdev advisor.
 const (
-	WeakSpecialMsg = "the special vdev survives fewer failed disks than the data vdevs: it is the weakest part of the pool, " +
-		"and losing it loses the whole pool"
-	WearMsg           = "SSD wear of the special vdev"
-	WearSoonMsg       = "an SSD of the special vdev wears out soon at the current write rate"
-	WornOutMsg        = "an SSD of the special vdev reports its endurance used up (percentage used 100 or more): replace it"
-	WearEarlyMsg      = "SSD wear of the special vdev: too little wear yet to project its life"
-	NoWearToolMsg     = "cannot read the wear of the special vdev SSDs: smartctl (smartmontools) or nvme (nvme-cli) is not installed"
-	WearUnreadableMsg = "cannot read the wear of a special vdev SSD"
-	PLPMsg            = "power-loss protection of the special vdev SSDs cannot be detected reliably: SSDs with " +
-		"power-loss protection (PLP) are recommended for special vdevs; check the datasheet"
+	WeakSpecialMsg    = "special vdev survives fewer disk failures than the data vdevs"
+	WearMsg           = "SSD life at the current write rate"
+	WearSoonMsg       = "SSD wears out soon at the current write rate"
+	WornOutMsg        = "SSD worn out (100% used): replace it"
+	WearEarlyMsg      = "SSD wear: too early to project"
+	NoWearToolMsg     = "SSD wear unknown: smartmontools not installed"
+	WearUnreadableMsg = "cannot read the SSD wear"
+	PLPMsg            = "SSD power-loss protection unknown: check the datasheet"
 )
 
 // SpecialAdvice checks the special vdevs of pool (vs from zpool status
@@ -97,16 +95,15 @@ func redundancy(pool string, vs []zfs.TopVdev, r *Report) {
 		}
 		if v.Type != "mirror" {
 			f := r.add(slog.LevelError, pool,
-				fmt.Sprintf("special vdev %s (%s) has NO redundancy: if it fails, the WHOLE POOL is lost", v.Name, v.Type),
+				fmt.Sprintf("special vdev %s (%s) has no redundancy: if it fails, the WHOLE POOL is lost", v.Name, v.Type),
 				"vdev", v.Name, "type", v.Type)
-			f.Fix = []string{fmt.Sprintf("zpool attach %s %s <new-ssd>", shell.Quote(pool), shell.Quote(dev))}
+			f.Fix = []string{fmt.Sprintf("zpool attach %s %s NEW_SSD", shell.Quote(pool), shell.Quote(dev))}
 			continue
 		}
 		if p := v.Parity(); data > p {
 			f := r.add(slog.LevelWarn, pool, WeakSpecialMsg, "vdev", v.Name,
 				"special_survives", fmt.Sprintf("%d failed disk(s)", p), "data_survives", fmt.Sprintf("%d failed disk(s)", data))
-			f.Fix = []string{fmt.Sprintf("zpool attach %s %s <new-ssd>   # one more SSD in the mirror per disk the data vdevs survive",
-				shell.Quote(pool), shell.Quote(dev))}
+			f.Fix = []string{fmt.Sprintf("zpool attach %s %s NEW_SSD", shell.Quote(pool), shell.Quote(dev))}
 		}
 	}
 }
@@ -192,11 +189,9 @@ func wear(ctx context.Context, c *zfs.Client, pool string, vs []zfs.TopVdev, env
 		switch {
 		case ok && basis == ssd.BasisWornOut:
 			f := r.add(slog.LevelWarn, pool, WornOutMsg, attrs...)
-			f.Fix = []string{fmt.Sprintf("zpool replace %s %s <new-ssd>", shell.Quote(pool), shell.Quote(leaves[d][0]))}
+			f.Fix = []string{fmt.Sprintf("zpool replace %s %s NEW_SSD", shell.Quote(pool), shell.Quote(leaves[d][0]))}
 		case ok && years < EnduranceWarnYears:
-			f := r.add(slog.LevelWarn, pool, WearSoonMsg, append(attrs, "years_left", fmt.Sprintf("%.1f", years), "basis", basis)...)
-			f.Fix = []string{"plan the replacement; an SSD with a higher endurance rating (TBW/DWPD) for the special vdev",
-				"rules.min_age: <shorter>   # in the config: data stays on the SSD for less time (it is written there once either way)"}
+			r.add(slog.LevelWarn, pool, WearSoonMsg, append(attrs, "years_left", fmt.Sprintf("%.1f", years), "basis", basis)...)
 		case ok:
 			f := r.add(slog.LevelInfo, pool, WearMsg, append(attrs, "years_left", fmt.Sprintf("%.0f", years), "basis", basis)...)
 			f.Note = true

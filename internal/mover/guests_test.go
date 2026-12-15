@@ -89,13 +89,16 @@ dir: own
 	g := GuestStores(tree, c, "")[0]
 	attrs := GuestAttrs("tank/data", g)
 	if len(attrs) != 12 || attrs[9] != "ct 101 (web), ct 111 (lc)" ||
-		!strings.HasPrefix(attrs[11].(string), "zfs set special_small_blocks=0 tank/data/ct   # takes the storage out of the tree; or move guest storage") {
+		attrs[11] != "zfs set special_small_blocks=0 tank/data/ct   # out of the tree" {
 		t.Errorf("attrs %q", attrs)
 	}
-	// The storage is the root: only a move helps.
+	// The storage is the root: only a move helps (the guide says how).
 	root := GuestStore{Storage: pve.Storage{ID: "tank-vm", Type: "zfspool", Pool: "tank/data"}, Member: "tank/data"}
-	if got := GuestFix("tank/data", root); got != "move guest storage to an untiered dataset (zfs create -o special_small_blocks=0 'tank/<name>', add it as a storage, move the disks there)" {
+	if got := GuestFix("tank/data", root); got != "" {
 		t.Errorf("root fix %q", got)
+	}
+	if attrs := GuestAttrs("tank/data", root); len(attrs) != 8 {
+		t.Errorf("root attrs %q", attrs)
 	}
 	if got := GuestList([]string{"a", "b", "c", "d", "e", "f", "g"}); got != "a, b, c, d, e and 2 more" {
 		t.Errorf("list %q", got)

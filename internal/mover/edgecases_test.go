@@ -75,7 +75,7 @@ func TestPinnedCountsAndReport(t *testing.T) {
 		t.Errorf("matches %q", got)
 	}
 	if msgs[1].Attrs[3] != "typo/**" || msgs[2].Attrs[3] != "nothing/here/" ||
-		msgs[2].Fix != "ls -d /tank/data/nothing/here   # does it exist? patterns are relative to the mountpoint" {
+		msgs[2].Fix != "ls -d /tank/data/nothing/here   # does it exist?" {
 		t.Errorf("warnings %+v", msgs[1:])
 	}
 	// A name pattern matching nothing is no warning (temporary files

@@ -45,17 +45,17 @@ func TestPoolHealthFindings(t *testing.T) {
 		noIssue bool
 	}{
 		"degraded": {edit: func(p map[string]any) { p["state"] = "DEGRADED" },
-			want: "pool is DEGRADED: the mover leaves it alone until it is ONLINE again", fix: "zpool status -v tiertest"},
+			want: "pool DEGRADED: skipped until ONLINE", fix: "zpool status -v tiertest"},
 		// zfs get leaves a suspended pool out; check says so.
 		"suspended": {edit: func(p map[string]any) { p["state"] = "SUSPENDED" },
-			want: "pool is SUSPENDED: the mover leaves it alone until it is ONLINE again; open tiering windows on it can't be seen, recover closes them once the pool is back",
+			want: "pool SUSPENDED: skipped until ONLINE, its windows are unknown",
 			fix:  "zpool status -v tiertest"},
 		"scrub": {edit: func(p map[string]any) {
 			p["scan_stats"] = map[string]any{"function": "SCRUB", "state": "SCANNING", "scrub_pause": 0}
-		}, want: "a scrub is running: the mover leaves the pool alone until it is done", fix: "zpool status tiertest"},
+		}, want: "scrub running: pool skipped until done", fix: "zpool status tiertest"},
 		"resilver": {edit: func(p map[string]any) {
 			p["scan_stats"] = map[string]any{"function": "RESILVER", "state": "SCANNING", "scrub_pause": 0}
-		}, want: "a resilver is running"},
+		}, want: "resilver running"},
 		"paused scrub": {edit: func(p map[string]any) {
 			p["scan_stats"] = map[string]any{"function": "SCRUB", "state": "SCANNING", "scrub_pause": 1796410121}
 		}, noIssue: true},
@@ -97,7 +97,7 @@ func TestPoolErrorsAboveBaseline(t *testing.T) {
 	f := healthy(t)
 	f.On("zpool status -j --json-int tiertest", status(t, func(p map[string]any) { hddLeaf(p)["read_errors"] = 2 }))
 	r := run(t, f, c)
-	g := find(r, "went up since the last run (hdd1.img read 0→2), the mover leaves the pool alone")
+	g := find(r, "up since the last run (hdd1.img read 0→2): skipped")
 	if g == nil || g.Level != slog.LevelWarn {
 		t.Fatalf("got:\n%s", dump(r))
 	}
@@ -128,7 +128,7 @@ func TestRewriteNoEffect(t *testing.T) {
 	// Root with a nopwrite checksum: error, no zdb probe.
 	f := safetyFake(t, "", map[string]map[string]string{"tiertest/data": {"checksum": "sha256"}})
 	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	g := find(r, "zfs rewrite has no effect on tiertest/data: checksum=sha256 with compression=lz4")
+	g := find(r, "tiertest/data: checksum=sha256 with compression=lz4, zfs rewrite has no effect")
 	if g == nil || g.Level != slog.LevelError || !strings.HasPrefix(g.Fix[0], "zfs set checksum=on tiertest/data") {
 		t.Fatalf("got:\n%s", dump(r))
 	}
@@ -141,7 +141,7 @@ func TestRewriteNoEffect(t *testing.T) {
 	// A dedup child: error naming the member, the root is probed.
 	f = safetyFake(t, "", map[string]map[string]string{"tiertest/data/child": {"dedup": "on"}})
 	r = run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	g = find(r, "zfs rewrite has no effect on tiertest/data/child: with dedup=on")
+	g = find(r, "tiertest/data/child: dedup=on, zfs rewrite has no effect")
 	if g == nil || g.Level != slog.LevelError || g.Short != "tiertest/data/child: dedup=on: zfs rewrite has no effect" ||
 		!strings.HasPrefix(g.Fix[0], "zfs set dedup=off tiertest/data/child") {
 		t.Fatalf("got %+v:\n%s", g, dump(r))
@@ -160,7 +160,7 @@ func TestEncryptedPhysical(t *testing.T) {
 	enc := map[string]map[string]string{"tiertest/data/child": {"encryptionroot": "tiertest/data/child"}}
 	// auto: a note naming the encrypted member, no error.
 	r := run(t, safetyFake(t, "", enc), cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	g := find(r, "encrypted, moved without -P: tiertest/data/child")
+	g := find(r, "encrypted, moved without -P (sends grow): tiertest/data/child")
 	if g == nil || g.Level != slog.LevelInfo || !g.Note || r.Errors() != 0 {
 		t.Fatalf("auto:\n%s", dump(r))
 	}
@@ -171,7 +171,7 @@ func TestEncryptedPhysical(t *testing.T) {
 	}
 	// on: error for the member; the root is unencrypted and probed.
 	r = run(t, safetyFake(t, "", enc), cfg(t, "rewrite_flags:\n  physical: on\ndatasets:\n  - name: tiertest/data\n"))
-	g = find(r, "tiertest/data/child is encrypted and rewrite_flags.physical is on")
+	g = find(r, "tiertest/data/child: encrypted and rewrite_flags.physical is on")
 	if g == nil || g.Level != slog.LevelError || !strings.Contains(g.Fix[0], "physical: auto") || find(r, "zdb inventory probe ok") == nil {
 		t.Fatalf("on:\n%s", dump(r))
 	}

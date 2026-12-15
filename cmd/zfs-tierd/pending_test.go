@@ -111,7 +111,7 @@ func TestCorrectMarkedDropsRecords(t *testing.T) {
 	if as, err := store.Load(); err != nil || len(as) != 0 {
 		t.Errorf("records %+v %v\n%s", as, err, &logs)
 	}
-	if s := logs.String(); !strings.Contains(s, mover.MarkerGoneMsg) || !strings.Contains(s, "level=WARN msg=\"pending correction record of a pool that is not in the config") {
+	if s := logs.String(); !strings.Contains(s, mover.MarkerGoneMsg) || !strings.Contains(s, "level=WARN msg=\"correction record of a pool not in the config") {
 		t.Errorf("log:\n%s", s)
 	}
 }

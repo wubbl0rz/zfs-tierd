@@ -276,7 +276,11 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 	cfg, err := d.load()
 	if err != nil {
 		// Crash safety must not depend on a valid config.
-		d.log.Error("cannot load config; recover-only mode until it is fixed (then: systemctl reload zfs-tierd)", errAttrs(err)...)
+		attrs := errAttrs(err)
+		if len(attrs) == 2 { // no fix of its own
+			attrs = append(attrs, "fix", "systemctl reload zfs-tierd")
+		}
+		d.log.Error("cannot load config: recover-only until it is fixed", attrs...)
 		d.log.Warn("config unreadable, recovering windows on all pools")
 		cfg = nil
 	}
@@ -383,9 +387,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			unlock, err := d.tryLock()
 			switch {
 			case errors.Is(err, lock.ErrLocked):
-				d.log.Info("another zfs-tierd run holds the mover lock; it corrects the unfinished night first")
+				d.log.Info("another zfs-tierd run is active: it corrects the unfinished night")
 			case err != nil:
-				d.log.Error("cannot take the mover lock; the unfinished night is corrected at the next run", "err", err)
+				d.log.Error("cannot take the mover lock: unfinished night corrected at the next run", "err", err)
 			default:
 				running = true
 				var ctx context.Context
@@ -412,12 +416,12 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			case !ok && lockWait:
 				lockWait = false
 				lastRun, lastCode = now, runSkipped
-				d.log.Warn("schedule window ended while another zfs-tierd run held the mover lock; no run in this window")
+				d.log.Warn("schedule window ended, another zfs-tierd run still active: no run in this window")
 			case !ok:
 			case errors.Is(err, lock.ErrLocked):
 				if !lockWait {
 					lockWait = true
-					d.log.Warn("another zfs-tierd run holds the mover lock (run-once?); retrying until the schedule window ends",
+					d.log.Warn("another zfs-tierd run is active: retrying until the schedule window ends",
 						"every", lockRetry, "until", deadline.Format(logx.Minute))
 				}
 				retryAt = now.Add(lockRetry)
@@ -567,7 +571,7 @@ func (d *daemon) stop(s os.Signal, running, recovering bool, runCancel context.C
 		case <-recDone:
 			recovering = false
 		case <-timeout:
-			d.log.Error("mover did not stop in time; exiting anyway (ExecStopPost runs zfs-tierd recover)",
+			d.log.Error("mover did not stop in time: exiting anyway",
 				"mover_running", running, "recover_running", recovering)
 			return 1
 		}

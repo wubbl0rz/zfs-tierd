@@ -149,13 +149,13 @@ func TestLogCutNamesLimit(t *testing.T) {
 	env.logCut(p)
 	l = logs.String()
 	if !strings.Contains(l, `msg="`+SpaceCutMsg+`" dataset=tank/d files=1 ssd_bytes="1.0 MiB" needed="1.0 MiB"`) ||
-		!strings.Contains(l, "rules.snapshot_shared: skip") || strings.Contains(l, "zpool list") {
+		!strings.Contains(l, "# old snapshots") || strings.Contains(l, "zpool list") {
 		t.Errorf("growth only:\n%s", l)
 	}
 	logs.Reset()
 	p.Selection.Cut.HDDLimit = true
 	env.logCut(p)
-	if l = logs.String(); !strings.Contains(l, "zpool list -v tank") || !strings.Contains(l, "rules.snapshot_shared: skip") {
+	if l = logs.String(); !strings.Contains(l, "zpool list -v tank") || !strings.Contains(l, "# old snapshots") {
 		t.Errorf("both:\n%s", l)
 	}
 }
@@ -290,7 +290,7 @@ func TestWaitSends(t *testing.T) {
 	if !e.waitSends(context.Background(), "tank/data", now.Add(time.Hour)) || sleeps != 3 {
 		t.Fatalf("sleeps %d\n%s", sleeps, logs.String())
 	}
-	if strings.Count(logs.String(), "a zfs send with properties of the dataset is running") != 1 ||
+	if strings.Count(logs.String(), "zfs send -p of the dataset running") != 1 ||
 		!strings.Contains(logs.String(), `pid=10 command="zfs send -R tank@daily"`) || !strings.Contains(logs.String(), "zfs send finished") {
 		t.Errorf("log:\n%s", logs.String())
 	}

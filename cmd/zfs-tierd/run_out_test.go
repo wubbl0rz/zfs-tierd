@@ -173,11 +173,11 @@ func TestRunExit(t *testing.T) {
 // closed then, only its journal is left.
 func TestAbortMsg(t *testing.T) {
 	journal := fmt.Errorf("%w: %w", mover.ErrCloseWindow, fmt.Errorf("tank/data: %w: %w", zfs.ErrJournalNotRemoved, errors.New("exit 1")))
-	if got := abortMsg(journal); got != "aborting run: a tiering window is closed but its journal could not be removed" {
+	if got := abortMsg(journal); got != "run aborted: window closed, but its journal could not be removed" {
 		t.Errorf("journal only: %q", got)
 	}
 	restore := fmt.Errorf("%w: %w", mover.ErrCloseWindow, errors.New("zfs set: exit 1"))
-	if got := abortMsg(restore); got != "aborting run: a tiering window could not be closed" {
+	if got := abortMsg(restore); got != "run aborted: a window could not be closed" {
 		t.Errorf("restore failed: %q", got)
 	}
 }
@@ -190,7 +190,7 @@ func TestLogPlanErrorKilled(t *testing.T) {
 	killed := &zfs.CmdError{Cmd: "zdb -bbbbb -L tank", Err: &zfs.KilledError{Tool: "zdb", Err: errors.New("signal: killed"), OOM: zfs.OOMYes}}
 	logPlanError(log, "dataset skipped", "tank/data", fmt.Errorf("inventory of tank/data failed, dataset skipped tonight: %w", killed))
 	l := logs.String()
-	for _, want := range []string{`level=ERROR msg="zdb was killed by the OOM killer (signal 9): out of memory (OOM killer or MemoryMax)" dataset=tank/data`,
+	for _, want := range []string{`level=ERROR msg="zdb was killed: out of memory" dataset=tank/data`,
 		"hint=", "per million files", `fix="systemctl edit zfs-tierd`, "MemoryMax="} {
 		if !strings.Contains(l, want) {
 			t.Errorf("log lacks %q:\n%s", want, l)

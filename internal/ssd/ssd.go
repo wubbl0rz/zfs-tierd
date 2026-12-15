@@ -212,10 +212,10 @@ type Reader struct {
 }
 
 // ErrNoTool: neither smartctl nor nvme-cli is installed.
-var ErrNoTool = errors.New("neither smartctl (smartmontools) nor nvme (nvme-cli) is installed")
+var ErrNoTool = errors.New("smartctl and nvme not installed")
 
 // InstallHint says how to get the tools.
-const InstallHint = "apt install smartmontools   # or nvme-cli for NVMe SSDs"
+const InstallHint = "apt install smartmontools"
 
 // LookPath is exec.LookPath falling back to /usr/sbin and /sbin (where
 // smartctl lives on Debian, outside a normal user's PATH).

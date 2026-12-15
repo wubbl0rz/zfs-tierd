@@ -241,10 +241,10 @@ func TestZdbExtraNote(t *testing.T) {
 	}{
 		{0, 0, ""},
 		{403000, 0, ""}, // just below 512 MiB
-		{404000, 0, "zdb needs about 512.8 MiB more RAM for the nightly inventory because of dedup in tank (datasets outside the tree count too)"},
+		{404000, 0, "zdb needs about 512.8 MiB more RAM (dedup in tank)"},
 		{0, 3150000, ""},
-		{0, 6400000, "about 1.0 GiB more RAM for the nightly inventory because of block cloning in tank"},
-		{1, 4000000, "because of dedup and block cloning in tank"},
+		{0, 6400000, "about 1.0 GiB more RAM (block cloning in tank)"},
+		{1, 4000000, "(dedup and block cloning in tank)"},
 	} {
 		f := zfstest.New(t)
 		f.On("zpool status -D -j --json-int tank", fmt.Sprintf(`{"pools":{"tank":{"dedup_stats":{"obj_count":%d}}}}`, tc.dedup))

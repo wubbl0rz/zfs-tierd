@@ -136,10 +136,10 @@ func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt err
 
 // KeptMsg is the INFO of every plan per keep entry that holds files on
 // the SSD tonight.
-const KeptMsg = "kept on the SSD by zfs-tierd move --target ssd: not moved before the entry expires"
+const KeptMsg = "kept on the SSD by move --target ssd until the entry expires"
 
 // KeepUnreadableMsg warns about a corrupt keep list.
-const KeepUnreadableMsg = "keep list unreadable, ignored: files moved with zfs-tierd move --target ssd may move to the HDDs again"
+const KeepUnreadableMsg = "keep list unreadable: ignored"
 
 // keepMarks returns the marks of the entries of keep that apply to
 // member of dataset at now, and the index of an entry covering the

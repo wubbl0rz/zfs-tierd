@@ -55,7 +55,7 @@ func TestOpenat2Blocked(t *testing.T) {
 	}
 	s := logs.String()
 	if !strings.Contains(s, "level=ERROR") || !strings.Contains(s, scan.Openat2Msg) ||
-		!strings.Contains(s, `cause="ENOSYS: function not implemented"`) || !strings.Contains(s, "RestrictSUIDSGID") {
+		!strings.Contains(s, `cause="ENOSYS: function not implemented"`) || !strings.Contains(s, `fix="systemctl edit zfs-tierd   # allow openat2"`) {
 		t.Errorf("log:\n%s", s)
 	}
 }
@@ -107,7 +107,7 @@ func TestCapsMissing(t *testing.T) {
 	}
 	s := logs.String()
 	if !strings.Contains(s, "level=ERROR") || !strings.Contains(s, scan.CapsMsg) ||
-		!strings.Contains(s, `cause="CAP_DAC_OVERRIDE is missing"`) || !strings.Contains(s, "CapabilityBoundingSet=") {
+		!strings.Contains(s, `cause="CAP_DAC_OVERRIDE is missing"`) || !strings.Contains(s, "# keep CAP_SYS_ADMIN") {
 		t.Errorf("log:\n%s", s)
 	}
 	logs.Reset()

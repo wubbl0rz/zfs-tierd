@@ -20,13 +20,8 @@ import (
 // a PID namespace of their own, with a different inode.
 const HostPIDNamespace = "pid:[4026531836]"
 
-// Why the tool refuses to run in a container.
-const Why = "zfs-tierd needs the host: /dev/zfs with a matching ZFS userland, every disk of the pool " +
-	"(zdb reads the vdevs directly), the datasets at the host's mount paths, the host's PID namespace " +
-	"(the open-file check must see every process) and a privileged root"
-
 // Fix is the suggested remedy.
-const Fix = "run zfs-tierd on the host that imports the pool (e.g. the Proxmox node), not inside a container"
+const Fix = "run zfs-tierd on the host that imports the pool"
 
 // Result names the container and the signal that showed it.
 type Result struct {
@@ -36,7 +31,7 @@ type Result struct {
 
 // Msg is the error message for r.
 func (r Result) Msg() string {
-	return "running inside a container (" + r.Name + ", detected by " + r.By + ") is not supported: " + Why
+	return "running inside a container (" + r.Name + ", detected by " + r.By + "): not supported"
 }
 
 // Env is what Detect reads; tests point it at a fake root.

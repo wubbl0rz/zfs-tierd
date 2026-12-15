@@ -42,11 +42,11 @@ func TestRecoverUnreachablePools(t *testing.T) {
 	}{
 		{"healthy", map[string]string{"tank": "ONLINE", "susp": "ONLINE", "gone": "DEGRADED"}, 0, nil},
 		{"missing", map[string]string{"tank": "ONLINE", "susp": "ONLINE"}, 0, []string{
-			"pool gone is not imported: can't check it for open windows; recover runs again after the pool is back",
+			"pool gone is not imported: its windows are closed once it is back",
 		}},
 		{"suspended and missing", map[string]string{"tank": "ONLINE", "susp": "SUSPENDED"}, 1, []string{
-			"pool gone is not imported: can't check it for open windows; recover runs again after the pool is back",
-			"pool susp is SUSPENDED: can't check it for open windows; recover runs again after the pool is back",
+			"pool gone is not imported: its windows are closed once it is back",
+			"pool susp is SUSPENDED: its windows are closed once it is back",
 		}},
 	} {
 		f := zfstest.New(t)
@@ -96,7 +96,7 @@ func TestRecoverReportsReceivedJournals(t *testing.T) {
 		var logs bytes.Buffer
 		code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), all)
 		got := logs.String()
-		if code != 0 || !strings.Contains(got, `level=WARN msg="received a tiering window`) ||
+		if code != 0 || !strings.Contains(got, `level=WARN msg="received an open window`) ||
 			!strings.Contains(got, `dataset=tank/copy journal=16777216,local special_small_blocks=0 fix="zfs set special_small_blocks=16777216 tank/copy" fix="zfs inherit zfs-tierd:window tank/copy"`) {
 			t.Errorf("all=%v: exit %d\n%s", all, code, got)
 		}

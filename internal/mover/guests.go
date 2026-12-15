@@ -15,8 +15,7 @@ import (
 )
 
 // GuestStorageMsg is the warning about Proxmox guest storage in a tree.
-const GuestStorageMsg = "Proxmox guest storage in the tree: tiering it gains nothing (running guests keep their disks open " +
-	"and are skipped, their random I/O belongs on the SSD, templates with linked clones stay on the SSD anyway)"
+const GuestStorageMsg = "Proxmox guest storage in the tree: tiering gains nothing"
 
 // MaxGuests caps the guests a guest storage warning lists.
 const MaxGuests = 5
@@ -133,7 +132,10 @@ func GuestAttrs(root string, g GuestStore) []any {
 	if len(g.Guests) > 0 {
 		attrs = append(attrs, "guests", GuestList(g.Guests))
 	}
-	return append(attrs, "fix", GuestFix(root, g))
+	if fix := GuestFix(root, g); fix != "" {
+		attrs = append(attrs, "fix", fix)
+	}
+	return attrs
 }
 
 // GuestList joins the first MaxGuests labels.
@@ -145,14 +147,11 @@ func GuestList(gs []string) string {
 }
 
 // GuestFix is the fix for g in tree root: take the storage's dataset
-// out of the tree, or, where that is the root itself or a member that
-// holds more than the guests, move the guest storage to an untiered
-// dataset.
+// out of the tree; "" where that is the root itself or a member that
+// holds more than the guests (moving the guest storage is in the guide).
 func GuestFix(root string, g GuestStore) string {
-	move := "move guest storage to an untiered dataset (zfs create -o special_small_blocks=0 " +
-		shell.Quote(zfs.PoolOf(g.Member)+"/<name>") + ", add it as a storage, move the disks there)"
 	if g.Storage.Type == "zfspool" && g.Storage.Pool != root {
-		return "zfs set special_small_blocks=0 " + shell.Quote(g.Storage.Pool) + "   # takes the storage out of the tree; or " + move
+		return "zfs set special_small_blocks=0 " + shell.Quote(g.Storage.Pool) + "   # out of the tree"
 	}
-	return move
+	return ""
 }

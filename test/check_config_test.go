@@ -328,8 +328,8 @@ func TestCheckLayout(t *testing.T) {
 			special: "mirror", status: "warning",
 			want: func(pool, dir string) []finding {
 				return []finding{
-					{"WARN", "ashift differs between vdevs (data 9, special 12): no vdev can ever be removed from this pool", ""},
-					{"WARN", "ashift 9 is below 12 (4K sectors) on " + dir + "/h1; slow on modern disks; only fixable by recreating the vdev", ""},
+					{"WARN", "ashift differs (data 9, special 12): no vdev can be removed", ""},
+					{"WARN", "ashift 9 on " + dir + "/h1: slow on 4K disks", ""},
 				}
 			},
 			summary: "2 warnings",
@@ -342,7 +342,7 @@ func TestCheckLayout(t *testing.T) {
 			special: "mirror", status: "warning",
 			want: func(pool, dir string) []finding {
 				return []finding{
-					{"WARN", "ashift 9 is below 12 (4K sectors) on " + dir + "/h1, mirror-1; slow on modern disks; only fixable by recreating the vdev", ""},
+					{"WARN", "ashift 9 on " + dir + "/h1, mirror-1: slow on 4K disks", ""},
 				}
 			},
 			summary: "1 warning",
@@ -369,9 +369,8 @@ func TestCheckLayout(t *testing.T) {
 			want: func(pool, dir string) []finding {
 				return []finding{
 					{"WARN", "pool has a RAIDZ vdev: the special vdev can never be removed again", ""},
-					{"WARN", "the special vdev survives fewer failed disks than the data vdevs: it is the weakest part of the pool, " +
-						"and losing it loses the whole pool",
-						"zpool attach " + pool + " " + dir + "/s1 <new-ssd>   # one more SSD in the mirror per disk the data vdevs survive"},
+					{"WARN", "special vdev survives fewer disk failures than the data vdevs",
+						"zpool attach " + pool + " " + dir + "/s1 NEW_SSD"},
 				}
 			},
 			summary: "2 warnings",
@@ -394,8 +393,8 @@ func TestCheckLayout(t *testing.T) {
 			},
 			special: "file", status: "error",
 			want: func(pool, dir string) []finding {
-				return []finding{{"ERROR", "special vdev " + dir + "/s1 (file) has NO redundancy: if it fails, the WHOLE POOL is lost",
-					"zpool attach " + pool + " " + dir + "/s1 <new-ssd>"}}
+				return []finding{{"ERROR", "special vdev " + dir + "/s1 (file) has no redundancy: if it fails, the WHOLE POOL is lost",
+					"zpool attach " + pool + " " + dir + "/s1 NEW_SSD"}}
 			},
 			summary: "1 error", code: 1,
 		},
@@ -406,8 +405,8 @@ func TestCheckLayout(t *testing.T) {
 			},
 			special: "none", status: "error",
 			want: func(pool, dir string) []finding {
-				return []finding{{"ERROR", "pool has no special vdev; tiering needs one",
-					"zpool add " + pool + " special mirror <ssd1> <ssd2>"}}
+				return []finding{{"ERROR", "no special vdev: tiering needs one",
+					"zpool add " + pool + " special mirror SSD1 SSD2"}}
 			},
 			summary: "1 error", code: 1,
 		},
@@ -511,14 +510,12 @@ func TestCheckDatasets(t *testing.T) {
 	want := []finding{
 		{"WARN", ssb, "special_small_blocks is 128K, config says 1M", "zfs set special_small_blocks=1M " + ssb},
 		// A small recordsize is only a note, never a warning.
-		{"INFO", rs, "recordsize is 128K: smaller records make the inventory slower (more blocks per file)", ""},
-		{"WARN", enc, "locked (encryption key not loaded), the mover skips it", "zfs mount -l " + enc},
+		{"INFO", rs, "recordsize 128K: slower inventory", ""},
+		{"WARN", enc, "locked (key not loaded), skipped", "zfs mount -l " + enc},
 		// Encrypted filesystems never get -P: a note.
-		{"INFO", enc, "encrypted, moved without -P: " + enc + ". zfs rewrite -P on an encrypted dataset breaks raw incremental sends " +
-			"on this ZFS (the replica cannot be mounted, OpenZFS #19366, fixed in no release yet); without -P, replicas fed by " +
-			"incremental zfs send receive the moved data again", ""},
-		{"WARN", unm, "not mounted, the mover skips it", "zfs mount " + unm + "   # several unmounted after a refused `zpool export`: zfs mount -a && zfs share -a"},
-		{"WARN", win, "tiering window is open (crash?), new writes go to the HDDs", "zfs-tierd recover"},
+		{"INFO", enc, "encrypted, moved without -P (sends grow): " + enc, ""},
+		{"WARN", unm, "not mounted, skipped", "zfs mount " + unm},
+		{"WARN", win, "window open (crash?): new writes go to the HDDs", "zfs-tierd recover"},
 		{"ERROR", missing, "dataset does not exist", ""},
 	}
 
@@ -959,7 +956,7 @@ func TestConfigAddSSB(t *testing.T) {
 	plan := []string{
 		"config add will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
 		nossb + ": 1 child filesystem joins its tree:\n    " + kid + "\n",
-		"WARNING: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
+		"warning: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
 		"To exclude them first:\n    zfs set special_small_blocks=0 " + vol + "\n",
 	}
 	expectSet := func(cfg string) {

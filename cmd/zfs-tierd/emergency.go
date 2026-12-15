@@ -97,7 +97,7 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 	for _, pool := range emergencyPools(cfg) {
 		sp, err := readSpecial(ctx, c, pool)
 		if err != nil {
-			log.Debug("cannot read the special vdev fill", "pool", pool, "err", err)
+			log.Debug("cannot read the SSD fill", "pool", pool, "err", err)
 			continue
 		}
 		d := emergency.Decide(cfg.Emergency, sp, st.LastStart(pool), now)
@@ -161,10 +161,10 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	}
 	budget := emergency.Budget(e, sp)
 	start := time.Now()
-	log.Warn("emergency run started: the special vdev is filling up", append(fillAttrs(e, pool, sp),
+	log.Warn("emergency run started: the SSD is filling up", append(fillAttrs(e, pool, sp),
 		"min_age", age.String(), "budget", mover.HumanBytes(budget), "until", deadline.Format(logx.Minute))...)
 	if out != nil {
-		out.Println(fmt.Sprintf("emergency run on %s: special vdev %.0f%% of its data limit, moving the oldest files until below %s",
+		out.Println(fmt.Sprintf("emergency run on %s: SSD %.0f%% of its data limit, moving the oldest files until below %s",
 			pool, emergency.FillPct(sp), e.StopAt))
 	}
 	path := emergency.Path(cfg.StateDir)
@@ -238,7 +238,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	}
 	finishEmergency(log, path, rec, after, tr.Moved, outcome)
 	if out != nil {
-		out.Println(fmt.Sprintf("emergency run on %s: %s, moved %s, special vdev now %.0f%% of its data limit",
+		out.Println(fmt.Sprintf("emergency run on %s: %s, moved %s, SSD now %.0f%% of its data limit",
 			pool, outcome, mover.HumanBytes(tr.Moved), emergency.FillPct(after)))
 	}
 	logFrequent(log, cfg, pool)
@@ -279,7 +279,7 @@ func logNoProgress(ctx context.Context, c *zfs.Client, log *slog.Logger, cfg *co
 			continue
 		}
 		shared = append(shared, d.Name+": "+d.Rules.SnapshotShared)
-		fix = append(fix, emergency.NoProgressFixes(d.Name)[0])
+		fix = append(fix, emergency.NoProgressFix(d.Name))
 		names, props, err := c.RecursiveProps(ctx, d.Name, "filesystem", "usedbysnapshots")
 		if err != nil {
 			continue
@@ -291,7 +291,6 @@ func logNoProgress(ctx context.Context, c *zfs.Client, log *slog.Logger, cfg *co
 		}
 		snaps = append(snaps, d.Name+": "+mover.HumanBytes(sum))
 	}
-	fix = append(fix, emergency.NoProgressFixes("")[1])
 	attrs := []any{"pool", pool, "moved", mover.HumanBytes(tr.Moved), "freed", mover.HumanBytes(tr.Freed()),
 		"usedbysnapshots", strings.Join(snaps, ", "), "snapshot_shared", strings.Join(shared, ", ")}
 	for _, f := range fix {
@@ -302,8 +301,7 @@ func logNoProgress(ctx context.Context, c *zfs.Client, log *slog.Logger, cfg *co
 
 // NoProgressRunMsg ends an emergency run whose moves do not lower the
 // fill.
-const NoProgressRunMsg = "emergency run stopped: moving does not lower the special vdev fill (snapshots or clones hold " +
-	"the moved blocks, or other programs write faster than the run moves)"
+const NoProgressRunMsg = "emergency run stopped: the SSD fill does not drop"
 
 // logFrequent logs the frequency hint of pool after an emergency run
 // as check reports it.
@@ -349,7 +347,7 @@ func recordFill(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *confi
 			s.AddSample(p, x)
 		}
 	}); err != nil {
-		log.Warn("cannot save the special vdev fill sample", "err", err)
+		log.Warn("cannot save the SSD fill sample", "err", err)
 	}
 }
 
@@ -371,14 +369,14 @@ func manualPools(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clie
 	for _, pool := range emergencyPools(cfg) {
 		sp, err := readSpecial(ctx, c, pool)
 		if err != nil {
-			log.Error("cannot read the special vdev fill", "pool", pool, "err", err)
+			log.Error("cannot read the SSD fill", "pool", pool, "err", err)
 			ok = false
 			continue
 		}
 		if emergency.Budget(cfg.Emergency, sp) == 0 {
-			msg := "special vdev fill is below emergency.stop_at: an emergency run moves nothing"
+			msg := "SSD fill below emergency.stop_at: nothing to do"
 			if sp.Size == 0 {
-				msg = "pool has no special vdev: no emergency run"
+				msg = "no special vdev: no emergency run"
 			}
 			if out != nil {
 				out.Println(fmt.Sprintf("%s: %s (%.0f%%, stop_at %s)", pool, msg, emergency.FillPct(sp), cfg.Emergency.StopAt))
@@ -402,7 +400,7 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 		if out != nil {
 			out.Println("another zfs-tierd run is active, not starting")
 		} else {
-			log.Warn("another zfs-tierd run is active; not starting")
+			log.Warn("another zfs-tierd run is active, not starting")
 		}
 		return 0
 	}
@@ -451,7 +449,7 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 		}
 		budget := emergency.Budget(cfg.Emergency, sp)
 		if out != nil {
-			out.Println(fmt.Sprintf("emergency run on %s: special vdev %.0f%% of its data limit, stop_at %s; the oldest files older than %s, up to %s",
+			out.Println(fmt.Sprintf("emergency run on %s: SSD %.0f%% of its data limit, stop_at %s; files older than %s, up to %s",
 				pool, emergency.FillPct(sp), cfg.Emergency.StopAt, age, mover.HumanBytes(budget)))
 		} else {
 			log.Info("emergency run preview", append(fillAttrs(cfg.Emergency, pool, sp), "min_age", age.String(),

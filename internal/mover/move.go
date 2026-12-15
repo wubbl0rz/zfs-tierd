@@ -223,10 +223,10 @@ func (r *Result) refuse(p *Plan, c *Candidate, why Reason) {
 // refusedMsgs are the warnings about files zfs rewrite refused, one per
 // reason and dataset.
 var refusedMsgs = map[Reason]string{
-	SkipQuota:      "zfs rewrite refused files whose user, group or project is at its quota (Disk quota exceeded); they stay where they are",
-	SkipPermission: "zfs rewrite refused files (Operation not permitted: immutable or append-only attribute?); they stay where they are",
-	SkipReadOnly:   "zfs rewrite refused files on a read-only filesystem; they stay where they are",
-	SkipAccess:     "zfs rewrite refused files (Permission denied: CAP_DAC_OVERRIDE missing or a security module like AppArmor denied it?); they stay where they are",
+	SkipQuota:      "files not moved: owner at its quota",
+	SkipPermission: "files not moved: operation not permitted (immutable?)",
+	SkipReadOnly:   "files not moved: read-only filesystem",
+	SkipAccess:     "files not moved: permission denied (AppArmor?)",
 }
 
 // runSkip records a file the run skips; it reports whether the file is
@@ -729,11 +729,11 @@ func (e *Env) window(ctx context.Context, p *Plan, batch []unit, opt Options, re
 			"journal", j.String())
 	}
 	if closeErr != nil {
-		msg := "CLOSING TIERING WINDOW FAILED: new writes go to the HDDs until `zfs-tierd recover` succeeds"
+		msg := CloseFailedMsg
 		if errors.Is(closeErr, zfs.ErrJournalNotRemoved) {
-			msg = "CLOSING TIERING WINDOW FAILED: window closed, only its journal could not be removed (`zfs-tierd recover` removes it)"
+			msg = "window closed, but its journal could not be removed"
 		}
-		e.Log.Error(msg, "dataset", ds, "err", closeErr)
+		e.Log.Error(msg, "dataset", ds, "err", closeErr, "fix", "zfs-tierd recover")
 		return w, written, done, rewriteTime, fmt.Errorf("%w: %w", ErrCloseWindow, closeErr)
 	}
 	if syncErr != nil {
@@ -749,7 +749,10 @@ func (e *Env) window(ctx context.Context, p *Plan, batch []unit, opt Options, re
 // at its timeout and the window cannot be found open: the set may still
 // apply (it waits for its sync task in the kernel, which a signal does
 // not stop). The run aborts like a failed close, so recovery runs.
-const OpenUnknownMsg = "OPENING TIERING WINDOW TIMED OUT: the window may still open; aborting so `zfs-tierd recover` closes it"
+const OpenUnknownMsg = "opening the window timed out: run aborted"
+
+// CloseFailedMsg is the ERROR when a window cannot be closed.
+const CloseFailedMsg = "closing the window failed: new writes go to the HDDs"
 
 // settleOpen handles the failed zfs set of OpenWindow (journal j, error
 // openErr; killed: by the timeout of the open). A set killed at its
@@ -764,8 +767,8 @@ func (e *Env) settleOpen(ctx context.Context, ds string, j zfs.Journal, openErr 
 	v, src, err := e.ZFS.GetProp(rctx, ds, zfs.PropWindow)
 	switch {
 	case err != nil:
-		e.Log.Error("OPENING TIERING WINDOW FAILED and its state cannot be read: aborting so `zfs-tierd recover` closes it",
-			"dataset", ds, "err", openErr, "read_err", err)
+		e.Log.Error("opening the window failed, state unknown: run aborted",
+			"dataset", ds, "err", openErr, "read_err", err, "fix", "zfs-tierd recover")
 		return fmt.Errorf("%w: open window: %w (window state unknown: %w)", ErrCloseWindow, openErr, err)
 	case src == "local" && v == j.String():
 		kept, cerr := e.ZFS.CloseWindow(rctx, ds, j)
@@ -773,14 +776,13 @@ func (e *Env) settleOpen(ctx context.Context, ds string, j zfs.Journal, openErr 
 			e.Log.Warn(zfs.KeptMsg, "dataset", ds, "special_small_blocks", kept.Value, "source", kept.Source, "journal", j.String())
 		}
 		if cerr != nil {
-			e.Log.Error("CLOSING TIERING WINDOW FAILED: new writes go to the HDDs until `zfs-tierd recover` succeeds",
-				"dataset", ds, "err", cerr, "open_err", openErr)
+			e.Log.Error(CloseFailedMsg, "dataset", ds, "err", cerr, "open_err", openErr, "fix", "zfs-tierd recover")
 			return fmt.Errorf("%w: %w", ErrCloseWindow, cerr)
 		}
-		e.Log.Warn("opening the tiering window failed after zfs set applied; closed it again", "dataset", ds, "err", openErr)
+		e.Log.Warn("opening the window failed: closed it again", "dataset", ds, "err", openErr)
 		return fmt.Errorf("open window: %w", openErr)
 	case src == "local" || killed:
-		e.Log.Error(OpenUnknownMsg, "dataset", ds, "err", openErr, "journal", v, "source", src)
+		e.Log.Error(OpenUnknownMsg, "dataset", ds, "err", openErr, "journal", v, "source", src, "fix", "zfs-tierd recover")
 		return fmt.Errorf("%w: open window: %w", ErrCloseWindow, openErr)
 	}
 	return fmt.Errorf("open window: %w", openErr)
@@ -955,9 +957,9 @@ func (e *Env) runJobs(ctx context.Context, p *Plan, jobs []job, res *Result) (ou
 			where += ": rewrite without -P"
 		}
 		ps.Err = fmt.Errorf("%s: %w", where, ps.Err)
-		msg := "zfs rewrite hit an I/O error, no more work on this pool tonight"
+		msg := "I/O error in zfs rewrite: pool skipped tonight"
 		if ps.Reason == ReasonNoSpace {
-			msg = "the pool is full (zfs rewrite: no space left on device), no more work on this pool tonight"
+			msg = "pool full: skipped tonight"
 		}
 		e.Log.Error(msg, "dataset", p.Dataset.Name, "err", ps.Err)
 		res.poolStop = ps
@@ -1034,8 +1036,7 @@ func Interrupted(ctx context.Context) bool {
 
 // RedoFailedMsg is the ERROR when the rewrite without -P after a race
 // failed (OpenZFS #19368).
-const RedoFailedMsg = "zfs rewrite without -P failed for a file changed during zfs rewrite -P: " +
-	"an incremental zfs send may miss its change until it is written again; counted as failed"
+const RedoFailedMsg = "rewrite without -P failed after a change during -P: sends may miss it"
 
 // verdict sorts the outcome of a rewrite.
 type verdict int
@@ -1090,7 +1091,7 @@ func (e *Env) judge(p *Plan, c *Candidate, o rewrite.Outcome, res *Result) (verd
 	case o.Op == rewrite.OpOpen && (o.Errno == syscall.ELOOP || o.Errno == syscall.EXDEV):
 		// RESOLVE_NO_SYMLINKS, RESOLVE_NO_XDEV: a directory on the path
 		// became a symlink or a mountpoint since the plan.
-		e.Log.Warn("file skipped: its path now leads through a symlink or another filesystem (a directory was replaced since the plan)",
+		e.Log.Warn("file skipped: path changed since the plan",
 			"dataset", p.Dataset.Name, "path", c.shown(), "err", o.Errno.Error())
 		return verdictChanged, ""
 	case o.Op == rewrite.OpOpen && (o.Errno == syscall.ENOENT || o.Errno == syscall.ENOTDIR):
@@ -1141,7 +1142,7 @@ func (r *Result) moveFailed(u unit) {
 // saw a change. The range is rewritten again after a txg sync without
 // -P: its blocks get a new logical birth time and the next incremental
 // send includes them.
-const UnphysicalMsg = "files changed during zfs rewrite -P were rewritten without -P so incremental sends include the change"
+const UnphysicalMsg = "files changed during -P, rewritten without -P"
 
 // finish counts the skipped files and completes the file list: each file
 // appears once, with its final action. A correction beats a skip (of the
@@ -1210,12 +1211,11 @@ func (e *Env) recordCorrect(res *Result, c *Candidate, a Action, why string) {
 var sendPoll = 10 * time.Second
 
 // SendWaitMsg is the INFO while the mover waits for a zfs send.
-const SendWaitMsg = "a zfs send with properties of the dataset is running: waiting for it before opening a tiering window " +
-	"(the stream would carry special_small_blocks=0 and the window journal)"
+const SendWaitMsg = "zfs send -p of the dataset running: waiting before the next window"
 
 // SendUnverifiedMsg is the WARN when the binary of a process with the
 // command line of a zfs send cannot be read: it is waited for like a send.
-const SendUnverifiedMsg = "cannot tell whether a process is a zfs send (its /proc/PID/exe is not readable): waiting for it as for a zfs send"
+const SendUnverifiedMsg = "cannot verify a process is a zfs send: waiting anyway"
 
 // SendUnverifiedFix is the suggestion for SendUnverifiedMsg.
 const SendUnverifiedFix = scan.SendBlindFix
@@ -1248,7 +1248,7 @@ func (e *Env) waitSends(ctx context.Context, dataset string, deadline time.Time)
 		}
 		if hit == nil {
 			if logged {
-				e.Log.Info("zfs send finished, tiering windows open again", "dataset", dataset)
+				e.Log.Info("zfs send finished, windows open again", "dataset", dataset)
 			}
 			return true
 		}

@@ -21,7 +21,7 @@ var correctBudget = 30 * time.Minute
 
 // ToSSDFullMsg: move --target ssd found the special class above its data
 // limit when it started: its rewrites would land on the HDDs.
-const ToSSDFullMsg = "the special vdev is above its data limit: nothing moved to the SSD (zfs rewrite would write to the HDDs)"
+const ToSSDFullMsg = "SSD above its data limit: nothing moved to the SSD"
 
 // correctRate (bytes per second) bounds a rewrite call of the correction
 // run and of move --target ssd: correctTimeout plus one second per
@@ -397,8 +397,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 			if opt.ToSSD {
 				msg = ToSSDFullMsg
 			}
-			e.Log.Warn(msg, append(append([]any{"dataset", p.Dataset.Name, "files", len(todo)}, sp.Attrs()...),
-				"fix", PinnedFixes[0])...)
+			e.Log.Warn(msg, append([]any{"dataset", p.Dataset.Name, "files", len(todo)}, sp.Attrs()...)...)
 			res.CorrectionSkipped = true
 			todo = nil
 		}
@@ -473,7 +472,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		}
 		if !opt.ToSSD && e.Now().Sub(start) > correctBudget {
 			rest := todo[i:]
-			e.Log.Warn("correction run stopped at its time budget; the rest is corrected at the next start",
+			e.Log.Warn("correction run hit its time budget: rest at the next start",
 				"dataset", p.Dataset.Name, "budget", correctBudget, "files_left", len(rest), "bytes_left", HumanBytes(Bytes(rest)))
 			return false, nil
 		}

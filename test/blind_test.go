@@ -189,7 +189,7 @@ func TestOpenat2Blocked(t *testing.T) {
 		}
 		name := cmdArgs[len(cmdArgs)-1]
 		if code != 1 || !strings.Contains(s, `"level":"ERROR"`) || !strings.Contains(s, scan.Openat2Msg) ||
-			!strings.Contains(s, "ENOSYS") || !strings.Contains(s, "RestrictSUIDSGID") {
+			!strings.Contains(s, "ENOSYS") || !strings.Contains(s, `"fix":"systemctl edit zfs-tierd   # allow openat2"`) {
 			t.Errorf("%s: exit %d (%v):\n%s", name, code, err, s)
 		}
 		if strings.Contains(s, `"msg":"plan"`) || strings.Contains(s, "would move") {

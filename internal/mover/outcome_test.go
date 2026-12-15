@@ -422,7 +422,7 @@ func TestCloseWindowJournalOnly(t *testing.T) {
 	if !errors.Is(err, ErrCloseWindow) || !errors.Is(err, zfs.ErrJournalNotRemoved) {
 		t.Fatalf("err %v", err)
 	}
-	if !strings.Contains(logs.String(), "only its journal could not be removed") {
+	if !strings.Contains(logs.String(), "window closed, but its journal could not be removed") {
 		t.Errorf("log:\n%s", logs.String())
 	}
 }

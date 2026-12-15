@@ -121,7 +121,7 @@ const (
 // Reasons Tracker.Check returns (Result.Enough of the mover).
 const (
 	ReasonReached    = "fill below stop_at"
-	ReasonNoProgress = "no progress: the special vdev fill does not drop"
+	ReasonNoProgress = "no progress: the SSD fill does not drop"
 )
 
 // Tracker follows the fill of the special class during an emergency

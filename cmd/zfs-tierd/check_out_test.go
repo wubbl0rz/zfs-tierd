@@ -25,7 +25,7 @@ func TestPrintCheck(t *testing.T) {
 			{Level: slog.LevelInfo, Scope: "tiertest", Msg: "note: in a RAIDZ pool the special vdev can never be removed again", Note: true},
 			{Level: slog.LevelWarn, Scope: "tiertest/data", Msg: "special_small_blocks is 512K, config says 1M",
 				Fix: []string{"zfs set special_small_blocks=1M tiertest/data"}},
-			{Level: slog.LevelWarn, Scope: "tiertest/enc", Msg: "locked (encryption key not loaded), the mover skips it",
+			{Level: slog.LevelWarn, Scope: "tiertest/enc", Msg: "locked (key not loaded), skipped",
 				Fix: []string{"zfs mount -l tiertest/enc"}},
 		},
 	}
@@ -41,7 +41,7 @@ tiertest/enc   dataset  -        -     1M              -  warning
 tiertest: note: in a RAIDZ pool the special vdev can never be removed again
 tiertest/data: special_small_blocks is 512K, config says 1M
   zfs set special_small_blocks=1M tiertest/data
-tiertest/enc: locked (encryption key not loaded), the mover skips it
+tiertest/enc: locked (key not loaded), skipped
   zfs mount -l tiertest/enc
 
 2 warnings

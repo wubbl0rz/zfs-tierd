@@ -60,6 +60,7 @@ the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
 state directory) has one entry per target, and nightly runs skip it. A
 directory covers files moved into it later. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
+An unreadable keep list is ignored: the nights may move the files back.
 
 What does not fit below the SSD's data limit or the quota is cut, with
 a warning; if nothing fits, move refuses (exit 1).

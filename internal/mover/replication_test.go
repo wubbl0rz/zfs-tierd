@@ -44,13 +44,13 @@ func TestReplicationTarget(t *testing.T) {
 		want  string // substring, "" = not a target
 	}{
 		{"plain", replNode("t/a", "-", "0", ""), nil, ""},
-		{"resume token", replNode("t/a", "1-abc-def", "8192", ""), nil, "receive_resume_token is set"},
-		{"received property, unchanged", replNode("t/a", "-", "0", "acltype"), nil, "property acltype was received"},
+		{"resume token", replNode("t/a", "1-abc-def", "8192", ""), nil, "(resumable zfs receive)"},
+		{"received property, unchanged", replNode("t/a", "-", "0", "acltype"), nil, "(received property acltype)"},
 		{"received property, written since (migrated, in use)", replNode("t/a", "-", "4096", "compression"), nil, ""},
 		// zfs send | zfs receive: the snapshot keeps the creation time of
 		// the source, the filesystem is created at the receive.
 		{"created by receive", replNode("t/a", "-", "0", ""), []zfs.Snapshot{snap("t/a@1", 101, 1990)},
-			"created by zfs receive (snapshot t/a@1 is older than the filesystem)"},
+			"(received snapshot t/a@1)"},
 		{"created by receive, written since", replNode("t/a", "-", "512", ""), []zfs.Snapshot{snap("t/a@1", 101, 1990)}, ""},
 		// Local snapshots are never older than their filesystem.
 		{"local snapshot", replNode("t/a", "-", "0", ""), []zfs.Snapshot{snap("t/a@1", 101, 2000), snap("t/a@2", 150, 2500)}, ""},
@@ -67,7 +67,7 @@ func TestReplicationTarget(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 		sk := MemberSkip(tc.node, sh["t/a"])
-		if tc.want != "" && (sk == nil || sk.Status != ReplicationStatus || sk.Fix != "move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 t/a") {
+		if tc.want != "" && (sk == nil || sk.Status != ReplicationStatus || sk.Fix != "zfs set special_small_blocks=0 t/a   # out of the tree") {
 			t.Errorf("%s: MemberSkip %+v", tc.name, sk)
 		}
 	}
@@ -157,12 +157,12 @@ func TestPlanSkipsReplicationTarget(t *testing.T) {
 	}
 	env.LogPlan(context.Background(), p)
 	for _, m := range []string{"rep", "resume", "stream"} {
-		w := `level=INFO msg="tree member skipped" dataset=tiertest/d member=tiertest/d/` + m + ` reason="replication target: `
+		w := `level=INFO msg="tree member skipped" dataset=tiertest/d member=tiertest/d/` + m + ` reason="replication target (`
 		if !strings.Contains(logs.String(), w) {
 			t.Errorf("log lacks %q:\n%s", w, logs.String())
 		}
 	}
-	if !strings.Contains(logs.String(), `fix="move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 tiertest/d/rep"`) {
+	if !strings.Contains(logs.String(), `fix="zfs set special_small_blocks=0 tiertest/d/rep   # out of the tree"`) {
 		t.Errorf("no fix:\n%s", logs.String())
 	}
 

@@ -125,8 +125,8 @@ func (e *Env) judgeNoEffect(p *Plan, nc *noEffectCheck, now map[int]map[uint64]z
 				dead = map[int]bool{}
 			}
 			dead[m] = true
-			e.Log.Error(fmt.Sprintf("zfs rewrite has no effect on %s: none of %d checked files left the SSD; its other files are skipped tonight (see zfs-tierd check)",
-				p.Members[m].Name, conclusive), "dataset", p.Dataset.Name, "member", p.Members[m].Name, "files", strings.Join(stuck, ","))
+			e.Log.Error(fmt.Sprintf("zfs rewrite has no effect on %s (0 of %d left the SSD): skipped tonight",
+				p.Members[m].Name, conclusive), "fix", "zfs-tierd check", "dataset", p.Dataset.Name, "member", p.Members[m].Name, "files", strings.Join(stuck, ","))
 			continue
 		}
 		e.Log.Warn(fmt.Sprintf("zfs rewrite had no effect on %d of %d checked files", none, conclusive),

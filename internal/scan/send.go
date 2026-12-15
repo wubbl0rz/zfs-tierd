@@ -246,9 +246,9 @@ const (
 	// SendBlindMsg is the warning when the zfs send detection cannot read
 	// which binary a root process runs: a send then counts as one only by
 	// its command line, and the mover waits for it to be safe.
-	SendBlindMsg = "cannot tell which binary root processes run (CAP_SYS_PTRACE is missing): every process with the command line of a zfs send is waited for"
+	SendBlindMsg = "CAP_SYS_PTRACE missing: waits for anything that looks like zfs send"
 	// SendBlindFix is the suggestion for SendBlindMsg.
-	SendBlindFix = "run zfs-tierd with CAP_SYS_PTRACE (the shipped unit keeps it)"
+	SendBlindFix = "systemctl edit zfs-tierd   # keep CAP_SYS_PTRACE"
 )
 
 // capSysPtrace is the bit of CAP_SYS_PTRACE (linux/capability.h).

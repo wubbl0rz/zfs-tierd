@@ -32,7 +32,7 @@ func TestReceivedWindow(t *testing.T) {
 	run(t, "zfs", "inherit", "zfs-tierd:window", ds)
 	cfg := config(t, ds, "")
 
-	const msg = "received a tiering window"
+	const msg = "received an open window"
 	findRecv := func(r result) record {
 		for _, l := range r.logs {
 			if strings.HasPrefix(l.msg(), msg) && l.str("dataset") == cp {
@@ -91,12 +91,11 @@ func TestSendDelaysWindow(t *testing.T) {
 
 	start := time.Now()
 	r := runOnce(t, config(t, ds, "    rules:\n      snapshot_shared: skip\n"))
-	w := r.must(t, "a zfs send with properties of the dataset is running: waiting for it before opening a tiering window "+
-		"(the stream would carry special_small_blocks=0 and the window journal)")
+	w := r.must(t, "zfs send -p of the dataset running: waiting before the next window")
 	if !strings.HasPrefix(w.str("command"), "zfs send -p "+ds+"@s") {
 		t.Errorf("wait: %v", w)
 	}
-	r.must(t, "zfs send finished, tiering windows open again")
+	r.must(t, "zfs send finished, windows open again")
 	if d := time.Since(start); d < 4*time.Second {
 		t.Errorf("run took %v: did not wait", d)
 	}
@@ -132,12 +131,12 @@ func TestSendUnverified(t *testing.T) {
 
 	start := time.Now()
 	r := runOnce(t, config(t, ds, "    rules:\n      snapshot_shared: skip\n"))
-	w := r.must(t, "cannot tell whether a process is a zfs send (its /proc/PID/exe is not readable): waiting for it as for a zfs send")
+	w := r.must(t, "cannot verify a process is a zfs send: waiting anyway")
 	if w.str("level") != "WARN" || !strings.HasPrefix(w.str("command"), "zfs send -p "+ds+"@s") ||
-		w.str("fix") != "run zfs-tierd with CAP_SYS_PTRACE (the shipped unit keeps it)" {
+		w.str("fix") != "systemctl edit zfs-tierd   # keep CAP_SYS_PTRACE" {
 		t.Errorf("wait: %v", w)
 	}
-	r.must(t, "zfs send finished, tiering windows open again")
+	r.must(t, "zfs send finished, windows open again")
 	if d := time.Since(start); d < 4*time.Second {
 		t.Errorf("run took %v: did not wait", d)
 	}
@@ -162,8 +161,7 @@ func TestFakeSendIgnored(t *testing.T) {
 	}
 	t.Cleanup(func() { fake.Process.Kill(); fake.Wait() })
 
-	const wait = "a zfs send with properties of the dataset is running: waiting for it before opening a tiering window " +
-		"(the stream would carry special_small_blocks=0 and the window journal)"
+	const wait = "zfs send -p of the dataset running: waiting before the next window"
 	r := cli(t, func(l record, _ *os.Process) {
 		if l.msg() == wait {
 			fake.Process.Kill() // else the run waits for the end of the window
@@ -201,8 +199,8 @@ func TestLegacyMember(t *testing.T) {
 	expectPlaces(t, placement(t, leg, dir), map[string]place{"l.bin": onHDD})
 
 	c := cli(t, nil, "--config", cfg, "check")
-	l := c.find("tree member " + off + " is mountpoint=legacy and not mounted anywhere, the mover skips it")
-	if l == nil || l.str("level") != "WARN" || !strings.HasPrefix(l.str("fix"), "mount -t zfs "+off+" <dir>") {
+	l := c.find(off + ": mountpoint=legacy and not mounted anywhere, skipped")
+	if l == nil || l.str("level") != "WARN" || l.str("fix") != "mount -t zfs "+off+" DIR" {
 		t.Errorf("check: %v\n%s", l, c.raw)
 	}
 }
@@ -231,7 +229,7 @@ func TestLoopBackingFile(t *testing.T) {
 	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.open_for_writing"), "1 ") {
 		t.Errorf("plan: %v", p)
 	}
-	w := r.must(t, "large files were open for writing at every run for nights and are never moved: likely VM or container disk images on a directory storage")
+	w := r.must(t, "open for writing every night, never moved")
 	if w.str("level") != "WARN" || w.num("files") != 1 {
 		t.Errorf("warning: %v", w)
 	}
@@ -239,7 +237,7 @@ func TestLoopBackingFile(t *testing.T) {
 	c := cli(t, nil, "--config", cfg, "check")
 	found := false
 	for _, l := range c.logs {
-		if strings.HasPrefix(l.msg(), "large files were open for writing") && strings.Contains(l.msg(), "disk.raw (3 nights)") && l.str("level") == "WARN" {
+		if strings.HasPrefix(l.msg(), "open for writing every night") && strings.Contains(l.msg(), "disk.raw (3 nights)") && l.str("level") == "WARN" {
 			found = true
 		}
 	}

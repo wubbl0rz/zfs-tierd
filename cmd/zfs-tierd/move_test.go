@@ -156,7 +156,7 @@ func TestMoveOverview(t *testing.T) {
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	s = buf.String()
-	for _, want := range []string{"move to the SSD", "2.0 MiB, takes under a minute", "min_age of tank/d is 0: nothing keeps the targets on the SSD"} {
+	for _, want := range []string{"move to the SSD", "2.0 MiB, takes under a minute", "min_age of tank/d is 0: the next night moves them back to the HDDs"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("SSD overview lacks %q:\n%s", want, s)
 		}

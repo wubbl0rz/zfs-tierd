@@ -77,19 +77,11 @@ const (
 	// CorrectionFullMsg: the correction run is skipped while the special
 	// class is above its data limit; its rewrites would land on the HDDs
 	// again, every night, each round pinning another copy in snapshots.
-	CorrectionFullMsg = "pinned/window data does not fit on the SSD: the special vdev is above its data limit, " +
-		"correction run skipped (its rewrites would land on the HDDs again)"
+	CorrectionFullMsg = "SSD above its data limit: correction run skipped"
 	// PinnedTooBigMsg: the pinned files alone need more than the data
 	// limit of the special class.
-	PinnedTooBigMsg = "pinned files do not fit on the SSD: they need more than the special vdev holds for data; " +
-		"the correction run cannot keep them there"
+	PinnedTooBigMsg = "pinned files do not fit on the SSD"
 )
-
-// PinnedFixes are the suggestions for PinnedTooBigMsg and
-// CorrectionFullMsg.
-var PinnedFixes = []string{
-	"pin less (rules.pinned), or add SSD space: zpool add <pool> special mirror <ssd1> <ssd2>",
-}
 
 // PinnedFit reports pinned bytes of dataset that do not fit the data
 // limit of the special class: check --full (by file
@@ -99,9 +91,8 @@ func PinnedFit(dataset string, pinned uint64, sp Special) *PatternMsg {
 		return nil
 	}
 	return &PatternMsg{Level: slog.LevelWarn, Msg: PinnedTooBigMsg,
-		Attrs: append([]any{"dataset", dataset, "pinned", HumanBytes(pinned)}, sp.Attrs()...), Fix: PinnedFixes[0],
-		Text: fmt.Sprintf("%s (pinned %s, special vdev %s, %.0f%% of it for data: %s)", PinnedTooBigMsg,
-			HumanBytes(pinned), HumanBytes(sp.Size), 100-sp.ReservePct, HumanBytes(sp.DataLimit()))}
+		Attrs: append([]any{"dataset", dataset, "pinned", HumanBytes(pinned)}, sp.Attrs()...),
+		Text:  fmt.Sprintf("%s (pinned %s, room %s)", PinnedTooBigMsg, HumanBytes(pinned), HumanBytes(sp.DataLimit()))}
 }
 
 // specialFull reads the special class of p's pool now: true if it is
@@ -110,7 +101,7 @@ func PinnedFit(dataset string, pinned uint64, sp Special) *PatternMsg {
 func (e *Env) specialFull(ctx context.Context, p *Plan) (Special, bool) {
 	vs, err := e.ZFS.PoolVdevs(ctx, p.Pool)
 	if err != nil {
-		e.Log.Warn("cannot read the special vdev fill before the correction run", "pool", p.Pool, "err", err)
+		e.Log.Warn("cannot read the SSD fill before the correction run", "pool", p.Pool, "err", err)
 		return Special{}, false
 	}
 	sp := SpecialOf(vs, ReservePct(e.ModuleParam))

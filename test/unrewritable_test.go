@@ -12,11 +12,11 @@ import (
 
 // Messages of the files zfs rewrite can never process.
 const (
-	immutableMsg  = "files with the immutable attribute (chattr +i) are never moved: zfs rewrite can't write them"
-	appendOnlyMsg = "files with the append-only attribute (chattr +a) are never moved: zfs rewrite can't write them"
-	quotaMsg      = "files of users or groups at their quota are never moved: zfs rewrite fails on them (Disk quota exceeded)"
-	refusedQuota  = "zfs rewrite refused files whose user, group or project is at its quota (Disk quota exceeded); they stay where they are"
-	readonlyWhy   = "readonly=on (zfs rewrite can't write there; a replication target must not be rewritten anyway)"
+	immutableMsg  = "immutable files (chattr +i), never moved"
+	appendOnlyMsg = "append-only files (chattr +a), never moved"
+	quotaMsg      = "files of owners at their quota, never moved"
+	refusedQuota  = "files not moved: owner at its quota"
+	readonlyWhy   = "readonly=on"
 )
 
 // Files zfs rewrite can never process – chattr +i, chattr
@@ -95,7 +95,7 @@ func TestUnrewritableFiles(t *testing.T) {
 	if c.find(check.NotScannedMsg) != nil {
 		t.Errorf("check --full: %s", check.NotScannedMsg)
 	}
-	for _, msg := range []string{immutableMsg, appendOnlyMsg, quotaMsg, "tree member " + ro + " is " + readonlyWhy + ", the mover skips it"} {
+	for _, msg := range []string{immutableMsg, appendOnlyMsg, quotaMsg, ro + ": " + readonlyWhy + ", skipped"} {
 		found := false
 		for _, l := range c.logs {
 			if strings.HasPrefix(l.msg(), msg) && l.str("level") == "WARN" {

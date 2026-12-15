@@ -194,7 +194,7 @@ func (r *Resolver) Dataset(ctx context.Context, ds string) (TargetItem, error) {
 			continue
 		}
 		if m.skip != nil {
-			return TargetItem{}, &TargetError{Arg: ds, Msg: "the mover skips this filesystem: " + m.skip.Reason, Hint: m.skip.Fix}
+			return TargetItem{}, &TargetError{Arg: ds, Msg: m.skip.Reason + ", skipped", Hint: m.skip.Fix}
 		}
 		it := TargetItem{Arg: ds, Dataset: m.dataset, Member: ds, Whole: true, IsDir: true}
 		var st unix.Statx_t
@@ -251,11 +251,11 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Hint: r.configured()}
 	}
 	if best.skip != nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s, which the mover skips: %s", best.name, best.skip.Reason), Hint: best.skip.Fix}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s: %s, skipped", best.name, best.skip.Reason), Hint: best.skip.Fix}
 	}
 	if abs == best.mountpoint {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: "is the mountpoint of " + best.name,
-			Hint: "a whole filesystem only with: zfs-tierd move --target <ssd|hdd> --dataset " + shell.Quote(best.name)}
+			Hint: "zfs-tierd move --target ssd|hdd --dataset " + shell.Quote(best.name)}
 	}
 	rel := strings.TrimPrefix(abs, strings.TrimSuffix(best.mountpoint, "/")+"/")
 	root, err := rewrite.OpenDir(best.mountpoint)
@@ -272,8 +272,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		if point, src, fstype, ok, _ := scan.MountUnder(r.MountInfo, abs); ok && point != best.mountpoint {
 			msg = fmt.Sprintf("lies on %s (%s) mounted at %s, not on %s", src, fstype, point, best.name)
 		}
-		return TargetItem{}, &TargetError{Arg: arg, Msg: msg,
-			Hint: "only filesystems of a configured tree are moved; a child with its own special_small_blocks is not part of it"}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: msg}
 	case err != nil:
 		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
 	}
@@ -289,9 +288,9 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		// not part of this target.
 		for _, m := range r.members {
 			if m.dataset == best.dataset && strings.HasPrefix(m.mountpoint, abs+"/") && r.Warn != nil {
-				r.Warn("a filesystem of the tree is mounted inside the target directory: its files are not included",
+				r.Warn(m.name+" is mounted inside the target: not included",
 					"target", arg, "member", m.name, "mountpoint", m.mountpoint,
-					"fix", "zfs-tierd move --target <ssd|hdd> --dataset "+shell.Quote(m.name)+"   # to move it as well")
+					"fix", "zfs-tierd move --target ssd|hdd --dataset "+shell.Quote(m.name))
 			}
 		}
 	default:

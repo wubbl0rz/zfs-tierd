@@ -354,7 +354,7 @@ func TestPendingReguid(t *testing.T) {
 	}
 	run(t, "zpool", "reguid", itPool(t))
 	r = runOnce(t, cfg)
-	if w := r.must(t, "pool GUID changed since the night (zpool reguid?): its datasets are the same, the unfinished night is still corrected"); w.str("level") != "WARN" {
+	if w := r.must(t, "pool GUID changed (zpool reguid?): night still corrected"); w.str("level") != "WARN" {
 		t.Errorf("night reguid: %v", w)
 	}
 	if r.find("night state of another pool with the same name (recreated?), removed") != nil {

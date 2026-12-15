@@ -46,7 +46,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 	}
 	slices.Sort(pools)
 	for _, p := range pools {
-		log.Warn("night state unreadable, removed: blocks written during that night's windows stay on the HDDs",
+		log.Warn("night state unreadable, removed: its window writes stay on the HDDs",
 			"pool", p, "err", bad[p])
 		if err := store.Remove(p); err != nil {
 			log.Warn("cannot remove the night state", "pool", p, "err", err)
@@ -101,7 +101,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 				store.Remove(n.Pool)
 				continue
 			}
-			log.Warn("pool GUID changed since the night (zpool reguid?): its datasets are the same, the unfinished night is still corrected",
+			log.Warn("pool GUID changed (zpool reguid?): night still corrected",
 				append(attrs, "recorded_pool_guid", n.GUID)...)
 			if err := store.Reguid(n, guid); err != nil {
 				log.Warn("cannot update the night state", "pool", n.Pool, "err", err)
@@ -126,7 +126,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 		for _, ds := range n.Pending() {
 			d, ok := configured[ds]
 			if !ok {
-				log.Info("dataset of an unfinished night is no longer configured or disabled; its correction is dropped", "dataset", ds)
+				log.Info("unfinished night of a removed dataset: correction dropped", "dataset", ds)
 				if _, err := store.Corrected(n, ds); err != nil {
 					log.Warn("cannot update the night state", "dataset", ds, "err", err)
 				}
@@ -146,7 +146,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 			switch {
 			case errors.As(err, &ps):
 				g.stopped(n.Pool, ps.Reason)
-				log.Warn("no more work on this pool tonight", "pool", n.Pool, "dataset", ds, "reason", ps.Reason, "err", err)
+				log.Warn("pool skipped tonight", "pool", n.Pool, "dataset", ds, "reason", ps.Reason, "err", err)
 				if ps.Failed {
 					failed++
 				}
@@ -205,12 +205,12 @@ func loadAway(log *slog.Logger, store night.AwayStore, remove bool) (recs []nigh
 		log.Warn(mover.AwayUnreadableMsg, "err", err)
 		if remove {
 			if err := store.Remove(); err != nil {
-				log.Warn("cannot remove the pending correction record", "path", store.Path(), "err", err)
+				log.Warn("cannot remove the correction record", "path", store.Path(), "err", err)
 			}
 		}
 		return nil, true
 	case err != nil:
-		log.Warn("cannot read the pending correction record; markers are not handled this run", "path", store.Path(), "err", err)
+		log.Warn("correction record unreadable: markers not handled this run", "path", store.Path(), "err", err)
 		return nil, false
 	}
 	return recs, true
@@ -246,7 +246,7 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 			break
 		}
 		if err != nil {
-			log.Warn("cannot list pending correction markers", "pool", pool, "err", err)
+			log.Warn("cannot list correction markers", "pool", pool, "err", err)
 			allRead = false
 			continue
 		}
@@ -294,7 +294,7 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		if len(drop) > 0 {
 			if err := store.Drop(drop); err != nil {
-				log.Warn("cannot update the pending correction record", "path", store.Path(), "err", err)
+				log.Warn("cannot update the correction record", "path", store.Path(), "err", err)
 			}
 		}
 		if len(reguid) > 0 {
@@ -306,7 +306,7 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 				err = store.Update(reguid)
 			}
 			if err != nil {
-				log.Warn("cannot update the pending correction record", "path", store.Path(), "err", err)
+				log.Warn("cannot update the correction record", "path", store.Path(), "err", err)
 			}
 		}
 		if len(groups) == 0 && len(clear) == 0 {
@@ -314,14 +314,14 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		// Property writes block on a suspended pool: after the gate.
 		if skip, bad := g.enter(ctx, pool); skip != "" {
-			log.Warn("pending correction markers kept: pool skipped", "pool", pool, "reason", skip)
+			log.Warn("correction markers kept: pool skipped", "pool", pool, "reason", skip)
 			if bad {
 				failed++
 			}
 			continue
 		}
 		if err := c.ClearPending(ctx, clear); err != nil {
-			log.Warn("cannot remove the pending correction markers of another pool", "datasets", clear, "err", err)
+			log.Warn("cannot remove the correction markers of another pool", "datasets", clear, "err", err)
 		}
 		if len(groups) == 0 {
 			continue
@@ -370,7 +370,7 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 			switch {
 			case errors.As(err, &ps):
 				g.stopped(pool, ps.Reason)
-				log.Warn("no more work on this pool tonight", "pool", pool, "dataset", gr.tree, "reason", ps.Reason, "err", err)
+				log.Warn("pool skipped tonight", "pool", pool, "dataset", gr.tree, "reason", ps.Reason, "err", err)
 				if ps.Failed {
 					failed++
 				}
@@ -393,13 +393,13 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		var gone []uint64
 		for _, a := range recs {
 			if !used[a.GUID] && !cfg.Pools()[a.Pool] {
-				log.Warn("pending correction record of a pool that is not in the config, removed: what was written into the member during the windows stays on the HDDs",
+				log.Warn("correction record of a pool not in the config: removed",
 					"pool", a.Pool, "member", a.Dataset)
 				gone = append(gone, a.GUID)
 			}
 		}
 		if err := store.Drop(gone); err != nil {
-			log.Warn("cannot update the pending correction record", "path", store.Path(), "err", err)
+			log.Warn("cannot update the correction record", "path", store.Path(), "err", err)
 		}
 	}
 	if failed > 0 {
@@ -419,7 +419,7 @@ func finishMarked(ctx context.Context, log *slog.Logger, c *zfs.Client, store ni
 		}
 	}
 	if err := store.Drop(guids); err != nil {
-		log.Warn("cannot update the pending correction record; the next run corrects again", "members", done, "path", store.Path(), "err", err)
+		log.Warn("cannot update the correction record: the next run corrects again", "members", done, "path", store.Path(), "err", err)
 		return
 	}
 	log.Info(mover.MarkerDoneMsg, "dataset", tree, "members", done,
@@ -429,7 +429,7 @@ func finishMarked(ctx context.Context, log *slog.Logger, c *zfs.Client, store ni
 		for i, d := range done {
 			fix[i] = zfs.PendingFix(d)
 		}
-		log.Warn("cannot remove the pending correction markers", "members", done, "err", err, "fix", strings.Join(fix, "; "))
+		log.Warn("cannot remove the correction markers", "members", done, "err", err, "fix", strings.Join(fix, "; "))
 	}
 }
 
@@ -451,7 +451,7 @@ func reportMarkers(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *co
 	for _, pool := range slices.Sorted(maps.Keys(cfg.Pools())) {
 		states, err := mover.PoolMarkers(ctx, c, cfg.Datasets, scan.MountInfo, pool, recs)
 		if err != nil {
-			log.Warn("cannot list pending correction markers", "pool", pool, "err", err)
+			log.Warn("cannot list correction markers", "pool", pool, "err", err)
 			continue
 		}
 		for _, s := range states {

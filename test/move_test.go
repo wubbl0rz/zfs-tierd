@@ -157,7 +157,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.kept_on_ssd"), "2 ") {
 		t.Errorf("plan: %v", p)
 	}
-	if k := r.must(t, "kept on the SSD by zfs-tierd move --target ssd: not moved before the entry expires"); k.num("files") != 2 {
+	if k := r.must(t, "kept on the SSD by move --target ssd until the entry expires"); k.num("files") != 2 {
 		t.Errorf("kept: %v", k)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/new.bin": onSSD, "b-out.bin": onHDD})
@@ -183,7 +183,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(state, "keep.json"), []byte("{broken"), 0o600)
 	r = cli(t, nil, append(st, "--config", nightCfg, "dry-run")...)
-	if r.code != 0 || r.find("keep list unreadable, ignored: files moved with zfs-tierd move --target ssd may move to the HDDs again") == nil {
+	if r.code != 0 || r.find("keep list unreadable: ignored") == nil {
 		t.Errorf("corrupt keep list: %d\n%s", r.code, r.raw)
 	}
 }

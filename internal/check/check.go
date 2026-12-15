@@ -85,13 +85,13 @@ type Report struct {
 
 // TemporaryReadonlyMsg: readonly=on with source temporary comes from a
 // read-only pool import or a read-only mount, not from the property.
-const TemporaryReadonlyMsg = "read-only for now (the pool is imported read-only, or the dataset is mounted read-only), the mover skips it"
+const TemporaryReadonlyMsg = "read-only import or mount, skipped"
 
 // Messages while a run holds the mover lock (check and dry-run).
 const (
-	RunningMsg       = "a zfs-tierd run is in progress: its tiering windows and night state are in use, not left by a crash"
-	RunningNightMsg  = "night state of the zfs-tierd run in progress: its correction run follows its windows"
-	RunningWindowMsg = "tiering window of the zfs-tierd run in progress: new writes go to the HDDs until the window closes"
+	RunningMsg       = "a zfs-tierd run is in progress: its windows are not from a crash"
+	RunningNightMsg  = "night state of the run in progress"
+	RunningWindowMsg = "window of the run in progress"
 )
 
 // status is the status word of the findings since index start.
@@ -342,7 +342,7 @@ func checkOtherPoolWindows(ctx context.Context, c *zfs.Client, cfg *config.Confi
 	}
 	ws, err := c.OpenWindows(ctx)
 	if err != nil {
-		r.add(slog.LevelWarn, "", "cannot list open tiering windows", "err", err)
+		r.add(slog.LevelWarn, "", "cannot list open windows", "err", err)
 	}
 	pools := cfg.Pools()
 	for _, w := range ws {
@@ -363,8 +363,7 @@ func Container(c container.Result) *Report {
 }
 
 // NotScannedMsg says that check left out the file scan (no --full).
-const NotScannedMsg = "files not scanned: zfs-tierd check --full also reports files the mover can never move " +
-	"(immutable, append-only, owner or group at its quota); the nightly log reports them anyway"
+const NotScannedMsg = "files not scanned (zfs-tierd check --full)"
 
 func checkVersions(ctx context.Context, c *zfs.Client, r *Report) bool {
 	vs, err := c.Versions(ctx)
@@ -405,7 +404,7 @@ func checkRewrite(cfg *config.Config, r *Report) rewrite.Capabilities {
 	need := fmt.Sprintf("needs ZFS %s or newer (kernel module)", zfs.SkipFlagsRelease)
 	if rf.SkipCloned == "on" && !caps.SkipCloned {
 		f := r.add(slog.LevelError, "", "rewrite_flags.skip_cloned is on, but zfs rewrite -C "+need)
-		f.Fix = []string{"set rewrite_flags.skip_cloned: auto in the config"}
+		f.Fix = []string{"rewrite_flags.skip_cloned: auto   # in the config"}
 	}
 	return caps
 }
@@ -444,7 +443,8 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		return pi
 	}
 	if !exists {
-		r.add(slog.LevelError, pool, "pool not found (not imported?): open tiering windows on it can't be seen or closed until it is imported")
+		f := r.add(slog.LevelError, pool, "pool not imported: its windows are unknown")
+		f.Fix = []string{"zpool import " + shell.Quote(pool)}
 		return pi
 	}
 
@@ -481,8 +481,8 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	row.Special = strings.Join(types, ",")
 	if specials == 0 {
 		row.Special = "none"
-		f := r.add(slog.LevelError, pool, "pool has no special vdev; tiering needs one")
-		f.Fix = []string{fmt.Sprintf("zpool add %s special mirror <ssd1> <ssd2>", shell.Quote(pool))}
+		f := r.add(slog.LevelError, pool, "no special vdev: tiering needs one")
+		f.Fix = []string{fmt.Sprintf("zpool add %s special mirror SSD1 SSD2", shell.Quote(pool))}
 		return pi
 	}
 	r.add(slog.LevelInfo, pool, "special vdev found", "count", specials)
@@ -513,9 +513,8 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		if cfg.RewriteFlags.Physical == "on" {
 			lvl = slog.LevelError
 		}
-		f := r.add(lvl, pool, "feature physical_rewrite is disabled: without -P every move enlarges the next incremental zfs send. "+
-			"Enabling it is IRREVERSIBLE and older ZFS versions may then fail to import the pool. zfs-tierd never enables it itself.")
-		f.Fix = []string{fmt.Sprintf("zpool set feature@physical_rewrite=enabled %s", shell.Quote(pool))}
+		f := r.add(lvl, pool, "feature physical_rewrite disabled: moves enlarge incremental sends")
+		f.Fix = []string{fmt.Sprintf("zpool set feature@physical_rewrite=enabled %s   # irreversible: older ZFS cannot import", shell.Quote(pool))}
 	default:
 		pi.physical = caps.Physical && cfg.RewriteFlags.Physical != "off"
 		r.add(slog.LevelInfo, pool, "feature physical_rewrite ok", "state", state, "use_P", pi.physical)
@@ -561,44 +560,43 @@ func checkHealth(ctx context.Context, c *zfs.Client, pool string, base *zfs.Pool
 		return
 	}
 	if h.State != "ONLINE" {
-		msg := fmt.Sprintf("pool is %s: the mover leaves it alone until it is ONLINE again", h.State)
+		msg := fmt.Sprintf("pool %s: skipped until ONLINE", h.State)
 		if h.State != "DEGRADED" {
 			// zfs get leaves a suspended pool out without an error.
-			msg += "; open tiering windows on it can't be seen, recover closes them once the pool is back"
+			msg += ", its windows are unknown"
 		}
 		f := r.add(slog.LevelWarn, pool, msg, "state", h.State)
 		f.Fix = []string{"zpool status -v " + shell.Quote(pool)}
 	}
 	if h.Scan != "" {
-		f := r.add(slog.LevelWarn, pool, fmt.Sprintf("a %s is running: the mover leaves the pool alone until it is done", h.Scan),
+		f := r.add(slog.LevelWarn, pool, fmt.Sprintf("%s running: pool skipped until done", h.Scan),
 			"scan", h.Scan)
 		f.Fix = health.Fix(pool, health.Verdict{Reason: h.Scan + " running"})
 	}
 	switch {
 	case h.Removing:
-		f := r.add(slog.LevelWarn, pool, "a device removal (zpool remove) is running: the mover leaves the pool alone until it is done",
+		f := r.add(slog.LevelWarn, pool, "device removal running: pool skipped until done",
 			"reason", zfs.RemovalRunning)
 		f.Fix = health.Fix(pool, health.Verdict{Reason: zfs.RemovalRunning})
 	case h.Expanding:
-		f := r.add(slog.LevelWarn, pool, "a RAIDZ expansion is running: the mover leaves the pool alone until it is done",
+		f := r.add(slog.LevelWarn, pool, "RAIDZ expansion running: pool skipped until done",
 			"reason", zfs.ExpansionRunning)
 		f.Fix = health.Fix(pool, health.Verdict{Reason: zfs.ExpansionRunning})
 	}
 	if h.Checkpoint {
 		// With a checkpoint nothing the mover frees on the SSD is freed,
 		// every move only grows the pool.
-		f := r.add(slog.LevelWarn, pool, "pool has a checkpoint: blocks the mover moves stay on the SSD as well until it is "+
-			"discarded, so the mover leaves the pool alone", "reason", zfs.CheckpointExists)
+		f := r.add(slog.LevelWarn, pool, "pool has a checkpoint: skipped until it is discarded", "reason", zfs.CheckpointExists)
 		f.Fix = health.Fix(pool, health.Verdict{Reason: zfs.CheckpointExists})
 	}
 	if errs := h.ErrorList(); len(errs) > 0 {
 		msg := "pool has errors (" + strings.Join(errs, ", ") + ")"
 		fix := []string{"zpool status -v " + shell.Quote(pool)}
 		if v := health.Gate(&zfs.PoolHealth{State: "ONLINE", GUID: h.GUID, DataErrors: h.DataErrors, Vdevs: h.Vdevs}, base); v.Reason != "" {
-			msg += ": they went up since the last run (" + strings.Join(v.Details, ", ") + "), the mover leaves the pool alone"
+			msg += ", up since the last run (" + strings.Join(v.Details, ", ") + "): skipped"
 			fix = health.Fix(pool, v)
 		} else {
-			fix = append(fix, fmt.Sprintf("zpool clear %s   # once the cause is dealt with; resets the counters", shell.Quote(pool)))
+			fix = append(fix, fmt.Sprintf("zpool clear %s   # after fixing the cause", shell.Quote(pool)))
 		}
 		f := r.add(slog.LevelWarn, pool, msg, "errors", strings.Join(errs, ","))
 		f.Fix = fix
@@ -653,11 +651,11 @@ func checkLayout(pool string, vs []zfs.TopVdev, r *Report) {
 		r.add(LayoutLevel, pool, "pool has a RAIDZ vdev: the special vdev can never be removed again")
 	}
 	if all := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(data), special...)))); len(all) > 1 {
-		r.add(LayoutLevel, pool, fmt.Sprintf("ashift differs between vdevs (data %s, special %s): no vdev can ever be removed from this pool",
+		r.add(LayoutLevel, pool, fmt.Sprintf("ashift differs (data %s, special %s): no vdev can be removed",
 			joinUints(data), joinUints(special)), "data_ashift", joinUints(data), "special_ashift", joinUints(special))
 	}
 	for _, a := range lowOrder {
-		r.add(LayoutLevel, pool, fmt.Sprintf("ashift %d is below 12 (4K sectors) on %s; slow on modern disks; only fixable by recreating the vdev",
+		r.add(LayoutLevel, pool, fmt.Sprintf("ashift %d on %s: slow on 4K disks",
 			a, strings.Join(low[a], ", ")), "ashift", a, "vdevs", strings.Join(low[a], ","))
 	}
 }
@@ -683,11 +681,10 @@ func checkFill(env Env, pool string, alloc, size uint64, r *Report) {
 	limit := 100 - mover.ReservePct(env.ModuleParam)
 	attrs := []any{"used_pct", fmt.Sprintf("%.1f", fill), "data_limit_pct", fmt.Sprintf("%.0f", limit)}
 	if fill >= limit {
-		r.add(slog.LevelWarn, pool, fmt.Sprintf("special vdev is %.0f%% full, the limit for data is %.0f%%: "+
-			"new writes already go to the HDDs (SSD too small for the daily write volume?)", fill, limit), attrs...)
+		r.add(slog.LevelWarn, pool, fmt.Sprintf("SSD %.0f%% full (data limit %.0f%%): new writes go to the HDDs", fill, limit), attrs...)
 		return
 	}
-	r.add(slog.LevelInfo, pool, "special vdev fill", attrs...)
+	r.add(slog.LevelInfo, pool, "SSD fill", attrs...)
 }
 
 // DatasetPropNames are the properties EvalDataset needs.
@@ -752,21 +749,21 @@ func checkTree(ctx context.Context, c *zfs.Client, d config.Dataset, ssbSource s
 	if err := mover.OverlapError(name, inner, outer); err != nil {
 		f := r.add(slog.LevelError, name, err.Error())
 		for _, n := range inner {
-			f.Fix = append(f.Fix, fmt.Sprintf("zfs set special_small_blocks=<value> %s   # or remove it from the config", shell.Quote(n)))
+			f.Fix = append(f.Fix, fmt.Sprintf("zfs set special_small_blocks=VALUE %s   # set it locally", shell.Quote(n)))
 		}
 		if len(outer) > 0 {
-			f.Fix = append(f.Fix, fmt.Sprintf("zfs set special_small_blocks=<value> %s   # or remove it from the config", shell.Quote(name)))
+			f.Fix = append(f.Fix, fmt.Sprintf("zfs set special_small_blocks=VALUE %s   # set it locally", shell.Quote(name)))
 		}
 	}
 
 	// The snapshots: shared-block notes and replication targets.
 	shared, err := mover.LoadShared(ctx, c, t, d.Rules)
 	if err != nil {
-		r.add(slog.LevelError, d.Name, "cannot read the snapshots of the tree: the mover skips this dataset", "err", err)
+		r.add(slog.LevelError, d.Name, "cannot read the tree's snapshots: skipped", "err", err)
 	}
 	rootOK := true
 	if rt := mover.ReplicationTarget(t.Filesystems[0], shared[name]); rt != "" {
-		f := r.add(slog.LevelWarn, name, rt+", the mover skips it", "reason", rt, "status", mover.ReplicationStatus)
+		f := r.add(slog.LevelWarn, name, rt+", skipped", "reason", rt, "status", mover.ReplicationStatus)
 		f.Fix = []string{mover.ReplicationFix(name)}
 		f.Short = "replication target (zfs receive)"
 		rootOK = false
@@ -780,15 +777,14 @@ func checkTree(ctx context.Context, c *zfs.Client, d config.Dataset, ssbSource s
 		if sk.Info {
 			lvl = slog.LevelInfo
 		}
-		f := r.add(lvl, name, fmt.Sprintf("tree member %s is %s, the mover skips it", n.Name, sk.Reason),
+		f := r.add(lvl, name, fmt.Sprintf("%s: %s, skipped", n.Name, sk.Reason),
 			"member", n.Name, "reason", sk.Reason, "status", sk.Status)
 		f.Note = sk.Info
 		switch {
 		case sk.Status == "locked":
 			f.Fix = []string{unlockFix(n.Name, n.Props)}
 		case sk.Reason == mover.LegacyReason:
-			f.Fix = []string{fmt.Sprintf("mount -t zfs %s <dir>   # or leave it out of the tree: zfs set special_small_blocks=0 %s",
-				shell.Quote(n.Name), shell.Quote(n.Name))}
+			f.Fix = []string{fmt.Sprintf("mount -t zfs %s DIR", shell.Quote(n.Name))}
 		case sk.Status == "unmounted":
 			f.Fix = []string{mover.MountFix(n.Name)}
 		case sk.Fix != "":
@@ -817,7 +813,9 @@ func checkTree(ctx context.Context, c *zfs.Client, d config.Dataset, ssbSource s
 			msg += "; guests: " + mover.GuestList(g.Guests)
 		}
 		f := r.add(slog.LevelWarn, name, msg, "storage", g.Storage.ID)
-		f.Fix = []string{mover.GuestFix(name, g)}
+		if fix := mover.GuestFix(name, g); fix != "" {
+			f.Fix = []string{fix}
+		}
 	}
 
 	r.Findings = append(r.Findings, RewriteSafety(d, t.Filesystems, pi.safety, pi.physical)...)
@@ -831,8 +829,7 @@ func checkTree(ctx context.Context, c *zfs.Client, d config.Dataset, ssbSource s
 			first = append(first, fmt.Sprintf("%s (%d nights)", l.Path, l.Nights))
 		}
 		attrs := mover.OpenLongAttrs(name, long)
-		f := r.add(slog.LevelWarn, name, fmt.Sprintf("%s: %s", mover.OpenLongMsg, strings.Join(first, ", ")), attrs[:len(attrs)-2]...)
-		f.Fix = []string{mover.OpenLongFix}
+		r.add(slog.LevelWarn, name, fmt.Sprintf("%s: %s", mover.OpenLongMsg, strings.Join(first, ", ")), attrs...)
 	}
 	mps := make([]string, 0, len(t.Filesystems))
 	for _, n := range t.Filesystems {
@@ -842,7 +839,10 @@ func checkTree(ctx context.Context, c *zfs.Client, d config.Dataset, ssbSource s
 	}
 	for _, m := range mover.KernelShareMsgs(name, mps, pi.env.kernelShares) {
 		f := r.add(m.Level, name, m.Text, m.Attrs...)
-		f.Fix, f.Note = []string{m.Fix}, true
+		f.Note = true
+		if m.Fix != "" {
+			f.Fix = []string{m.Fix}
+		}
 	}
 	if pi.safety.Refuse(name, t.Filesystems[0].Props) != nil {
 		rootOK = false
@@ -891,13 +891,13 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 		mp := n.Props["mountpoint"].Value
 		if env.MountInfo != "" {
 			if err := mover.MountCheck(env.MountInfo, n.Name, mp); err != nil {
-				msg := fmt.Sprintf("tree member %s is skipped by the mover: %v", n.Name, err)
+				msg := fmt.Sprintf("%s: %v, skipped", n.Name, err)
 				if n.Name == d.Name {
-					msg = fmt.Sprintf("%v: the mover skips it", err)
+					msg = fmt.Sprintf("%v, skipped", err)
 					rootOK = false
 				}
 				f := r.add(slog.LevelWarn, d.Name, msg, "member", n.Name, "reason", err.Error())
-				f.Fix = []string{"findmnt " + shell.Quote(mp) + "   # unmount what is mounted over it, then: zfs mount " + shell.Quote(n.Name)}
+				f.Fix = []string{"findmnt " + shell.Quote(mp) + "   # what is mounted there"}
 				f.Short = err.Error()
 				continue
 			}
@@ -909,7 +909,7 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 		m.Fold = mover.Fold(n.Props)
 		var err error
 		if m.Tree, err = scan.Walk(mp); err != nil {
-			r.add(slog.LevelWarn, d.Name, "directory scan failed: the mover skips this tree member", "member", n.Name, "err", err)
+			r.add(slog.LevelWarn, d.Name, "directory scan failed, member skipped", "member", n.Name, "err", err)
 			continue
 		}
 		scanned = append(scanned, m)
@@ -922,7 +922,9 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 		}
 		for _, u := range m.Unmovable(d.Rules) {
 			f := r.add(slog.LevelWarn, d.Name, u.Text(m), u.Attrs(d.Name, m)...)
-			f.Fix = []string{u.Fix}
+			if u.Fix != "" {
+				f.Fix = []string{u.Fix}
+			}
 		}
 	}
 	if env.ScanFiles {
@@ -952,9 +954,8 @@ func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.
 		add(*m)
 	}
 	if future > 0 {
-		f := r.add(slog.LevelWarn, d.Name, fmt.Sprintf("%s: %d files (%s)", mover.FutureCtimeMsg, future, strings.Join(first, ", ")),
+		r.add(slog.LevelWarn, d.Name, fmt.Sprintf("%s: %d files (%s)", mover.FutureCtimeMsg, future, strings.Join(first, ", ")),
 			"files", future, "first", first)
-		f.Fix = []string{mover.FutureCtimeFix}
 	}
 }
 
@@ -981,8 +982,7 @@ func RewriteSafety(d config.Dataset, nodes []zfs.TreeNode, s mover.Safety, physi
 		}
 	}
 	if len(noP) > 0 {
-		f := r.add(slog.LevelInfo, d.Name, fmt.Sprintf("encrypted, moved without -P: %s. %s; without -P, "+
-			"replicas fed by incremental zfs send receive the moved data again", strings.Join(noP, ", "), mover.EncryptedPhysicalMsg),
+		f := r.add(slog.LevelInfo, d.Name, "encrypted, moved without -P (sends grow): "+strings.Join(noP, ", "),
 			"members", strings.Join(noP, ","))
 		f.Note = true
 	}
@@ -1006,7 +1006,7 @@ func EvalDataset(d config.Dataset, props map[string]zfs.Prop) []Finding {
 func checkWindows(ctx context.Context, c *zfs.Client, cfg *config.Config, pool string, r *Report) {
 	ws, err := c.OpenWindows(ctx)
 	if err != nil {
-		r.add(slog.LevelError, pool, "cannot list open tiering windows", "err", err)
+		r.add(slog.LevelError, pool, "cannot list open windows", "err", err)
 		if len(ws) == 0 {
 			return
 		}
@@ -1028,7 +1028,7 @@ func checkWindows(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 	// Journals that came with zfs receive.
 	rws, err := c.ReceivedWindows(ctx)
 	if err != nil {
-		r.add(slog.LevelWarn, pool, "cannot list received tiering window journals", "err", err)
+		r.add(slog.LevelWarn, pool, "cannot list received window journals", "err", err)
 		return
 	}
 	for _, w := range rws {
@@ -1056,7 +1056,7 @@ func checkMarkers(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 	}
 	states, err := mover.PoolMarkers(ctx, c, cfg.Datasets, scan.MountInfo, pool, recs)
 	if err != nil {
-		r.add(slog.LevelWarn, pool, "cannot list pending correction markers", "err", err)
+		r.add(slog.LevelWarn, pool, "cannot list correction markers", "err", err)
 		return
 	}
 	for _, s := range states {
@@ -1074,15 +1074,14 @@ func checkMarkers(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 // fix if the journal is unreadable.
 func windowFinding(dataset, journal string, r *Report) *Finding {
 	if _, err := zfs.ParseJournal(journal); err != nil {
-		f := r.add(slog.LevelError, dataset, "tiering window journal is unreadable: zfs-tierd recover cannot close the window "+
-			"and the dataset is not moved until it is fixed by hand; new writes may go to the HDDs", "journal", journal)
+		f := r.add(slog.LevelError, dataset, "window journal unreadable: fix it by hand, dataset skipped", "journal", journal)
 		f.Fix = zfs.Unclosed{OpenWindow: zfs.OpenWindow{Dataset: dataset, Raw: journal}, Invalid: true}.Fix()
 		return f
 	}
 	if r.running != 0 {
 		return r.add(slog.LevelInfo, dataset, RunningWindowMsg, "journal", journal, "pid", r.running)
 	}
-	f := r.add(slog.LevelWarn, dataset, "tiering window is open (crash?), new writes go to the HDDs", "journal", journal)
+	f := r.add(slog.LevelWarn, dataset, "window open (crash?): new writes go to the HDDs", "journal", journal)
 	f.Fix = []string{"zfs-tierd recover"}
 	return f
 }
@@ -1093,13 +1092,13 @@ func windowFinding(dataset, journal string, r *Report) *Finding {
 func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Report) (usable bool) {
 	name := d.Name
 	if t := props["type"].Value; t != "filesystem" {
-		f := r.add(slog.LevelError, name, fmt.Sprintf("is a %s, only filesystems are supported (zfs rewrite works on files)", t), "type", t)
+		f := r.add(slog.LevelError, name, "is a "+t+", not a filesystem", "type", t)
 		f.Short = "is a " + t + ", not a filesystem"
 		return false
 	}
 	if w := props[zfs.PropWindow]; w.Source == "local" {
 		f := windowFinding(name, w.Value, r)
-		f.Short = "tiering window is open (crash?)"
+		f.Short = "window open (crash?)"
 		if r.running != 0 && f.Level == slog.LevelInfo {
 			f.Short = "window of the run in progress"
 		}
@@ -1107,16 +1106,16 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 
 	usable = true
 	if props["keyformat"].Value == "passphrase" {
-		f := r.add(slog.LevelInfo, name, "the passphrase must be entered after every reboot; until then the mover skips this dataset")
+		f := r.add(slog.LevelInfo, name, "passphrase key: skipped after a reboot until loaded")
 		f.Note = true
 	}
 	if props["keystatus"].Value == "unavailable" {
-		f := r.add(slog.LevelWarn, name, "locked (encryption key not loaded), the mover skips it")
+		f := r.add(slog.LevelWarn, name, "locked (key not loaded), skipped")
 		f.Fix = []string{unlockFix(name, props)}
 		f.Short = "locked, load the key first"
 		usable = false
 	} else if props["mounted"].Value != "yes" {
-		f := r.add(slog.LevelWarn, name, "not mounted, the mover skips it")
+		f := r.add(slog.LevelWarn, name, "not mounted, skipped")
 		f.Fix = []string{mover.MountFix(name)}
 		f.Short = "not mounted"
 		usable = false
@@ -1125,14 +1124,14 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 		// cannot change it.
 		pool := shell.Quote(zfs.PoolOf(name))
 		f := r.add(slog.LevelWarn, name, TemporaryReadonlyMsg)
-		f.Fix = []string{"zpool export " + pool + " && zpool import " + pool + "   # if zpool get readonly " + pool + " says on: import it read-write",
-			"zfs unmount " + shell.Quote(name) + " && zfs mount " + shell.Quote(name) + "   # if only the mount is read-only"}
+		f.Fix = []string{"zpool export " + pool + " && zpool import " + pool + "   # if a read-only import",
+			"zfs unmount " + shell.Quote(name) + " && zfs mount " + shell.Quote(name) + "   # if a read-only mount"}
 		f.Short = "read-only import or mount"
 		usable = false
 	} else if props["readonly"].Value == "on" {
 		// zfs rewrite can't write there.
-		f := r.add(slog.LevelWarn, name, mover.ReadonlyReason+", the mover skips it")
-		f.Fix = []string{"zfs set readonly=off " + shell.Quote(name) + "   # only if it is not a replication target; or remove it from the config"}
+		f := r.add(slog.LevelWarn, name, mover.ReadonlyReason+", skipped")
+		f.Fix = []string{"zfs set readonly=off " + shell.Quote(name) + "   # unless a replication target"}
 		f.Short = "readonly=on"
 		usable = false
 	}
@@ -1162,7 +1161,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	}
 	recordsizeFindings(d, name, rs, r)
 	if rs < 1<<20 {
-		f := r.add(slog.LevelInfo, name, fmt.Sprintf("recordsize is %s: smaller records make the inventory slower (more blocks per file)",
+		f := r.add(slog.LevelInfo, name, fmt.Sprintf("recordsize %s: slower inventory",
 			config.Size(rs).ZFS()), "recordsize", config.Size(rs).String())
 		f.Note = true
 	}
@@ -1177,7 +1176,7 @@ func recordsizeFindings(d config.Dataset, name string, rs uint64, r *Report) {
 	if rs <= want {
 		return
 	}
-	f := r.add(slog.LevelWarn, d.Name, fmt.Sprintf("recordsize %s of %s is above ssd_value %s: its larger blocks go straight to the HDDs",
+	f := r.add(slog.LevelWarn, d.Name, fmt.Sprintf("recordsize %s of %s above ssd_value %s: its blocks go to the HDDs",
 		config.Size(rs).ZFS(), name, d.SSDValue.ZFS()),
 		"member", name, "recordsize", config.Size(rs).String(), "ssd_value", d.SSDValue.String())
 	f.Short = fmt.Sprintf("recordsize %s of %s is above special_small_blocks %s", config.Size(rs).ZFS(), name, d.SSDValue.ZFS())
@@ -1185,7 +1184,7 @@ func recordsizeFindings(d config.Dataset, name string, rs uint64, r *Report) {
 		f.Short = fmt.Sprintf("recordsize %s is above special_small_blocks %s", config.Size(rs).ZFS(), d.SSDValue.ZFS())
 	}
 	f.Fix = []string{
-		fmt.Sprintf("zfs set special_small_blocks=%s %s   # and ssd_value: %s in the config", config.Size(rs).ZFS(), shell.Quote(d.Name), config.Size(rs).ZFS()),
+		fmt.Sprintf("zfs set special_small_blocks=%s %s   # and ssd_value in the config", config.Size(rs).ZFS(), shell.Quote(d.Name)),
 	}
 }
 
@@ -1216,9 +1215,9 @@ func probe(ctx context.Context, c *zfs.Client, pool string, special map[uint64]b
 		r.add(slog.LevelInfo, pool, "zdb inventory probe ok", "block_lines", res.Lines, "file_blocks", res.FileBlocks, "ssd_blocks", res.SSDBlocks)
 	case killed(err, pool, r):
 	case errors.As(err, &fe):
-		r.add(slog.LevelError, pool, "zdb output format not understood: the mover skips the datasets of this pool (the inventory is its only source of where the blocks of a file are)", "err", err)
+		r.add(slog.LevelError, pool, "zdb output not understood: pool skipped", "err", err)
 	default:
-		r.add(slog.LevelError, pool, "zdb inventory failed: the mover skips the datasets of this pool", "err", err)
+		r.add(slog.LevelError, pool, "zdb inventory failed: pool skipped", "err", err)
 	}
 }
 
@@ -1227,7 +1226,7 @@ func probe(ctx context.Context, c *zfs.Client, pool string, special map[uint64]b
 func killed(err error, pool string, r *Report) bool {
 	msg, _, ok := zfs.Killed(err)
 	if ok {
-		f := r.add(slog.LevelError, pool, msg+": the mover skips the datasets of this pool; "+zfs.OOMHint)
+		f := r.add(slog.LevelError, pool, msg+", pool skipped", "hint", zfs.OOMHint)
 		f.Fix = zfs.OOMFix
 	}
 	return ok

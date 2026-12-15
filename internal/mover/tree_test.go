@@ -216,7 +216,7 @@ func TestTreePlanAndMove(t *testing.T) {
 
 	// Overlap: a configured child inside the tree is refused.
 	if _, err := env.MakePlan(context.Background(), d, []string{ds, ds + "/away"}); err == nil ||
-		!strings.Contains(err.Error(), "overlapping datasets: configured dataset(s) tiertest/d/away inherit") {
+		!strings.Contains(err.Error(), "overlapping datasets: tiertest/d/away in the tree of tiertest/d") {
 		t.Fatalf("overlap: %v", err)
 	}
 	// A child with its own special_small_blocks is not part of the tree.
@@ -240,7 +240,7 @@ func TestTreePlanAndMove(t *testing.T) {
 		// The scan of one member failed: only it is left out.
 		ds + "/gone: directory scan failed: stat " + filepath.Join(rootDir, "gone") + ": no such file or directory",
 		ds + "/legacy: " + LegacyReason, // mounted nowhere (no mount table in unit tests)
-		ds + "/locked: locked (encryption key not loaded)",
+		ds + "/locked: locked (key not loaded)",
 		ds + "/org: not mounted (canmount=off)",
 		ds + "/shadow: mountpoint " + filepath.Join(rootDir, "shadow") + " shows the files of " + ds,
 	}
@@ -268,8 +268,8 @@ func TestTreePlanAndMove(t *testing.T) {
 
 	env.LogPlan(context.Background(), p)
 	for _, w := range []string{`msg=plan dataset=tiertest/d members=2`, `level=WARN msg="tree member skipped" dataset=tiertest/d member=tiertest/d/locked`,
-		`level=WARN msg="zvols inherit special_small_blocks and stay on the SSD (zfs rewrite moves files only)" dataset=tiertest/d count=1 zvols=tiertest/d/vm-100-disk-0 fix=`,
-		`level=WARN msg="` + GuestStorageMsg + `" dataset=tiertest/d storage=ct type=zfspool pool=tiertest/d fix=`} {
+		`level=WARN msg="zvols stay on the SSD" dataset=tiertest/d count=1 zvols=tiertest/d/vm-100-disk-0 fix=`,
+		`level=WARN msg="` + GuestStorageMsg + `" dataset=tiertest/d storage=ct type=zfspool pool=tiertest/d` + "\n"} {
 		if !strings.Contains(logs.String(), w) {
 			t.Errorf("log lacks %q:\n%s", w, logs.String())
 		}

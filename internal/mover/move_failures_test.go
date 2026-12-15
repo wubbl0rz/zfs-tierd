@@ -118,8 +118,8 @@ func TestMoveChildKilled(t *testing.T) {
 	}
 	l := logs.String()
 	for _, want := range []string{
-		`level=ERROR msg="the rewrite child was killed by SIGKILL from outside (not the OOM killer`,
-		`level=WARN msg="zfs rewrite failed" dataset=tank/d files=1 first="[f1.bin: not finished: the rewrite child was killed by SIGKILL from outside`,
+		`level=ERROR msg="the rewrite child was killed by SIGKILL (not the OOM killer`,
+		`level=WARN msg="zfs rewrite failed" dataset=tank/d files=1 first="[f1.bin: not finished: the rewrite child was killed by SIGKILL (not the OOM killer)`,
 		`msg="mover done" dataset=tank/d moved.files=1 `,
 	} {
 		if !strings.Contains(l, want) {
@@ -153,7 +153,7 @@ func TestMoveNoSpaceStopsPool(t *testing.T) {
 	if res.MoveFailed.Files != 1 || res.FailedFiles() != 1 || res.Moved.Files != 0 || res.Corrected.Files != 0 {
 		t.Fatalf("failed %+v moved %+v", res.MoveFailed, res.Moved)
 	}
-	if !strings.Contains(logs.String(), `level=ERROR msg="the pool is full (zfs rewrite: no space left on device), no more work on this pool tonight" dataset=tank/d err="f0.bin: no space left on device"`) {
+	if !strings.Contains(logs.String(), `level=ERROR msg="pool full: skipped tonight" dataset=tank/d err="f0.bin: no space left on device"`) {
 		t.Errorf("log:\n%s", logs.String())
 	}
 	if last := r.calls[len(r.calls)-1]; last != "zfs inherit zfs-tierd:window tank/d" {
@@ -202,7 +202,7 @@ func TestMoveChildKilledWhileStopping(t *testing.T) {
 	if res.ChildFailed != 1 || res.FailedFiles() != 1 {
 		t.Errorf("child failed %d, failed files %d", res.ChildFailed, res.FailedFiles())
 	}
-	if !strings.Contains(logs.String(), `level=ERROR msg="the rewrite child was killed by the OOM killer`) {
+	if !strings.Contains(logs.String(), `level=ERROR msg="the rewrite child was killed: out of memory`) {
 		t.Errorf("log:\n%s", logs.String())
 	}
 }

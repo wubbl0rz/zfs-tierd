@@ -260,9 +260,9 @@ func TestDatasetProblems(t *testing.T) {
 		fix   string
 	}{
 		{"locked", slog.LevelWarn, "zfs mount -l tiertest/data   # asks for the passphrase of tiertest/secure"},
-		{"passphrase must be entered after every reboot", slog.LevelInfo, ""},
+		{"passphrase key: skipped after a reboot", slog.LevelInfo, ""},
 		{"special_small_blocks is 64K, config says 1M", slog.LevelWarn, "zfs set special_small_blocks=1M tiertest/data"},
-		{"recordsize is 128K: smaller records make the inventory slower", slog.LevelInfo, ""},
+		{"recordsize 128K: slower inventory", slog.LevelInfo, ""},
 		{"does not exist", slog.LevelError, ""},
 	} {
 		fd := find(r, want.msg)
@@ -287,7 +287,7 @@ func TestOpenWindowSuppressesValueWarning(t *testing.T) {
 	onProps(f, "tiertest/data", props("1048576", "0", "-", "1048576,local"))
 	onTree(f, "tiertest/data")
 	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	if fd := find(r, "window is open"); fd == nil || fd.Fix[0] != "zfs-tierd recover" {
+	if fd := find(r, "window open"); fd == nil || fd.Fix[0] != "zfs-tierd recover" {
 		t.Fatalf("%s", dump(r))
 	}
 	if find(r, "special_small_blocks is") != nil {
@@ -351,7 +351,7 @@ func TestRunInProgress(t *testing.T) {
 	// Without a run the same state is a crash.
 	e.Running = func() (int, bool) { return 0, false }
 	r = Run(context.Background(), &zfs.Client{R: setup()}, c, e)
-	if fd := find(r, "window is open (crash?)"); fd == nil || fd.Level != slog.LevelWarn || find(r, "unfinished night") == nil {
+	if fd := find(r, "window open (crash?)"); fd == nil || fd.Level != slog.LevelWarn || find(r, "unfinished night") == nil {
 		t.Fatalf("crash not reported:\n%s", dump(r))
 	}
 }
@@ -364,12 +364,12 @@ func TestPoolProblems(t *testing.T) {
 	st = strings.Replace(st, `"class":"special","state":"ONLINE"`, `"class":"special","state":"DEGRADED"`, 1)
 	f.On("zpool status -j --json-int tiertest", st)
 	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	if fd := find(r, "NO redundancy"); fd == nil || fd.Level != slog.LevelError ||
-		fd.Fix[0] != "zpool attach tiertest /var/tmp/tiertest/ssd1.img <new-ssd>" {
+	if fd := find(r, "no redundancy"); fd == nil || fd.Level != slog.LevelError ||
+		fd.Fix[0] != "zpool attach tiertest /var/tmp/tiertest/ssd1.img NEW_SSD" {
 		t.Errorf("redundancy:\n%s", dump(r))
 	}
-	if fd := find(r, "physical_rewrite is disabled"); fd == nil || fd.Level != slog.LevelWarn ||
-		fd.Fix[0] != "zpool set feature@physical_rewrite=enabled tiertest" {
+	if fd := find(r, "physical_rewrite disabled"); fd == nil || fd.Level != slog.LevelWarn ||
+		fd.Fix[0] != "zpool set feature@physical_rewrite=enabled tiertest   # irreversible: older ZFS cannot import" {
 		t.Errorf("feature:\n%s", dump(r))
 	}
 	if !strings.Contains(st, `"DEGRADED"`) || strings.Contains(st, `"vdev_type":"mirror"`) {
@@ -384,7 +384,7 @@ func TestPhysicalOnButDisabledIsError(t *testing.T) {
 	f := healthy(t)
 	f.On("zpool get -H -o value feature@physical_rewrite tiertest", "disabled\n")
 	r := run(t, f, cfg(t, "rewrite_flags:\n  physical: on\ndatasets:\n  - name: tiertest/data\n"))
-	if fd := find(r, "physical_rewrite is disabled"); fd == nil || fd.Level != slog.LevelError {
+	if fd := find(r, "physical_rewrite disabled"); fd == nil || fd.Level != slog.LevelError {
 		t.Fatalf("%s", dump(r))
 	}
 }
@@ -416,7 +416,7 @@ func TestZdbFormatError(t *testing.T) {
 	f := healthy(t)
 	f.On("zdb -bbbbb -L tiertest", "\nTraversing all blocks ...\n\nobjset 54 object 2 level 0 offset 0x0 [L0 ZFS plain file] what is this\n")
 	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	if fd := find(r, "format not understood"); fd == nil || fd.Level != slog.LevelError {
+	if fd := find(r, "output not understood"); fd == nil || fd.Level != slog.LevelError {
 		t.Fatalf("%s", dump(r))
 	}
 }
@@ -427,12 +427,12 @@ func TestLayoutWarnings(t *testing.T) {
 		want          []string
 	}{
 		{12, 12, nil},
-		{12, 13, []string{"ashift differs between vdevs (data 12, special 13): no vdev can ever be removed from this pool"}},
+		{12, 13, []string{"ashift differs (data 12, special 13): no vdev can be removed"}},
 		{12, 9, []string{
-			"ashift differs between vdevs (data 12, special 9): no vdev can ever be removed from this pool",
-			"ashift 9 is below 12 (4K sectors) on mirror-1; slow on modern disks; only fixable by recreating the vdev",
+			"ashift differs (data 12, special 9): no vdev can be removed",
+			"ashift 9 on mirror-1: slow on 4K disks",
 		}},
-		{9, 9, []string{"ashift 9 is below 12 (4K sectors) on /var/tmp/tiertest/hdd1.img, mirror-1; slow on modern disks; only fixable by recreating the vdev"}},
+		{9, 9, []string{"ashift 9 on /var/tmp/tiertest/hdd1.img, mirror-1: slow on 4K disks"}},
 	} {
 		f := healthy(t)
 		f.On("zdb -C tiertest", zdbConf(t, tc.data, tc.special))
@@ -490,7 +490,7 @@ func TestEvalDataset(t *testing.T) {
 	}
 	want = []string{
 		"locked, load the key first | zfs mount -l tank/media",
-		"recordsize 16M is above special_small_blocks 1M | zfs set special_small_blocks=16M tank/media   # and ssd_value: 16M in the config",
+		"recordsize 16M is above special_small_blocks 1M | zfs set special_small_blocks=16M tank/media   # and ssd_value in the config",
 	}
 	if got := short(EvalDataset(d, m("16777216", "1048576", "unavailable"))); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
@@ -499,8 +499,8 @@ func TestEvalDataset(t *testing.T) {
 	// set readonly=off cannot help, a read-write import does.
 	p := m("1048576", "1048576", "-")
 	p["readonly"] = zfs.Prop{Value: "on", Source: "temporary"}
-	want = []string{"read-only import or mount | zpool export tank && zpool import tank   # if zpool get readonly tank says on: import it read-write;" +
-		"zfs unmount tank/media && zfs mount tank/media   # if only the mount is read-only"}
+	want = []string{"read-only import or mount | zpool export tank && zpool import tank   # if a read-only import;" +
+		"zfs unmount tank/media && zfs mount tank/media   # if a read-only mount"}
 	if got := short(EvalDataset(d, p)); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
@@ -545,11 +545,11 @@ func TestTree(t *testing.T) {
 	if r.Errors() != 0 || r.Warnings() != 2 {
 		t.Fatalf("want 2 warnings:\n%s", dump(r))
 	}
-	lk := find(r, "tree member tiertest/data/locked is locked (encryption key not loaded), the mover skips it")
+	lk := find(r, "tiertest/data/locked: locked (key not loaded), skipped")
 	if lk == nil || len(lk.Fix) != 1 || lk.Fix[0] != "zfs mount -l tiertest/data/locked" {
 		t.Errorf("locked member: %+v\n%s", lk, dump(r))
 	}
-	zv := find(r, "zvols inherit special_small_blocks and stay on the SSD (zfs rewrite moves files only): tiertest/data/vm")
+	zv := find(r, "zvols stay on the SSD: tiertest/data/vm")
 	if zv == nil || len(zv.Fix) != 1 || !strings.HasPrefix(zv.Fix[0], "zfs set special_small_blocks=0 tiertest/data/vm ") {
 		t.Errorf("zvol: %+v\n%s", zv, dump(r))
 	}
@@ -571,10 +571,9 @@ func TestTreeReplicationTarget(t *testing.T) {
 		treeNode{"tiertest/data/rep", "filesystem", "1048576", "inherited from tiertest/data", "yes", "-"},
 	)
 	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	rep := find(r, "tree member tiertest/data/rep is replication target: property acltype was received with zfs receive and nothing changed since its newest snapshot; "+
-		"zfs rewrite would break the next incremental receive, the mover skips it")
+	rep := find(r, "tiertest/data/rep: replication target (received property acltype), skipped")
 	if rep == nil || rep.Level != slog.LevelInfo || !rep.Note || len(rep.Fix) != 1 ||
-		rep.Fix[0] != "move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 tiertest/data/rep" {
+		rep.Fix[0] != "zfs set special_small_blocks=0 tiertest/data/rep   # out of the tree" {
 		t.Errorf("replication target: %+v\n%s", rep, dump(r))
 	}
 
@@ -582,7 +581,7 @@ func TestTreeReplicationTarget(t *testing.T) {
 	f = healthy(t)
 	onTree(f, "tiertest/data")
 	r = run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	root := find(r, "replication target: an interrupted zfs receive can be resumed (receive_resume_token is set); zfs rewrite would break the resume, the mover skips it")
+	root := find(r, "replication target (resumable zfs receive), skipped")
 	if root == nil || root.Short != "replication target (zfs receive)" || r.Rows[1].Status != "warning" {
 		t.Errorf("root: %+v\n%s", root, dump(r))
 	}
@@ -610,8 +609,7 @@ func TestTreeOverlap(t *testing.T) {
 			t.Errorf("%s: %s", row.Name, row.Status)
 		}
 	}
-	if !strings.Contains(dump(r), "configured dataset(s) tiertest/data/a inherit special_small_blocks from tiertest/data") ||
-		!strings.Contains(dump(r), "tiertest/data/a inherits special_small_blocks from configured dataset(s) tiertest/data") {
+	if strings.Count(dump(r), "overlapping datasets: tiertest/data/a in the tree of tiertest/data") != 2 {
 		t.Errorf("messages:\n%s", dump(r))
 	}
 }
@@ -628,8 +626,8 @@ func TestTreeRecordsize(t *testing.T) {
 		node("tank/data/vol", "-"),
 	})
 	if len(fs) != 1 || fs[0].Level != slog.LevelWarn ||
-		fs[0].Msg != "recordsize 2M of tank/data/b is above ssd_value 1M: its larger blocks go straight to the HDDs" ||
-		fs[0].Fix[0] != "zfs set special_small_blocks=2M tank/data   # and ssd_value: 2M in the config" {
+		fs[0].Msg != "recordsize 2M of tank/data/b above ssd_value 1M: its blocks go to the HDDs" ||
+		fs[0].Fix[0] != "zfs set special_small_blocks=2M tank/data   # and ssd_value in the config" {
 		t.Fatalf("%+v", fs)
 	}
 }
@@ -665,9 +663,9 @@ func TestZdbExtraNote(t *testing.T) {
 	}{
 		{0, 0, ""},
 		{300000, 0, ""}, // 381 MiB
-		{500000, 0, "zdb needs about 634.7 MiB more RAM for the nightly inventory because of dedup in tiertest (datasets outside the tree count too)"},
-		{0, 4000000, "zdb needs about 648.5 MiB more RAM for the nightly inventory because of block cloning in tiertest"},
-		{300000, 1000000, "because of dedup and block cloning in tiertest"},
+		{500000, 0, "zdb needs about 634.7 MiB more RAM (dedup in tiertest)"},
+		{0, 4000000, "zdb needs about 648.5 MiB more RAM (block cloning in tiertest)"},
+		{300000, 1000000, "(dedup and block cloning in tiertest)"},
 	} {
 		f := healthy(t)
 		f.On(dedupCmd+"tiertest", dedup(tc.dedup))
@@ -676,7 +674,7 @@ func TestZdbExtraNote(t *testing.T) {
 			f.On("zdb -P -TT tiertest", fmt.Sprintf("BRT: used 4294967296; saved 4294967296; ratio 2.00x\nBRT: vdev 0: refcnt %d; used 4294967296; saved 4294967296\nBRT: vdev 1: empty\n", tc.cloned))
 		}
 		r := run(t, f, c)
-		got := find(r, "more RAM for the nightly inventory")
+		got := find(r, "more RAM (")
 		switch {
 		case tc.want == "" && got != nil:
 			t.Errorf("%d/%d: unexpected %s", tc.dedup, tc.cloned, got.Msg)
@@ -836,18 +834,18 @@ func TestMarkerFindings(t *testing.T) {
 		}
 	}
 	want := []string{
-		"INFO tiertest/data/gone pending correction r",
-		"INFO tiertest/data/na tree member was away",
-		"INFO tiertest/data/nop tree member was away",
-		"INFO tiertest/data/nop pending correction m",
-		"INFO tiertest/data/rg tree member was away",
-		"INFO tiertest/data/rg pending correction m",
-		"WARN tiertest/data/rg pool GUID changed si",
-		"INFO tiertest/old pending correction m zfs inherit zfs-tierd:pending tiertest/old",
-		"INFO tiertest/data/rc pending correction m",
-		"WARN tiertest/data/forged pending correction m zfs inherit zfs-tierd:pending tiertest/data/forged",
-		"WARN tiertest/data/bad invalid pending corr zfs inherit zfs-tierd:pending tiertest/data/bad",
-		"INFO tiertest/rx pending correction m zfs inherit zfs-tierd:pending tiertest/rx",
+		"INFO tiertest/data/gone correction record of",
+		"INFO tiertest/data/na member away during a",
+		"INFO tiertest/data/nop member away during a",
+		"INFO tiertest/data/nop correction marker re",
+		"INFO tiertest/data/rg member away during a",
+		"INFO tiertest/data/rg correction marker re",
+		"WARN tiertest/data/rg pool GUID changed (z",
+		"INFO tiertest/old correction marker ou zfs inherit zfs-tierd:pending tiertest/old",
+		"INFO tiertest/data/rc correction marker of",
+		"WARN tiertest/data/forged correction marker no zfs inherit zfs-tierd:pending tiertest/data/forged",
+		"WARN tiertest/data/bad invalid correction m zfs inherit zfs-tierd:pending tiertest/data/bad",
+		"INFO tiertest/rx correction marker of zfs inherit zfs-tierd:pending tiertest/rx",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q\n%s", got, dump(r))
@@ -858,7 +856,7 @@ func TestMarkerFindings(t *testing.T) {
 	}
 }
 
-// Proxmox guest storage in a tree is a warning with the fix, read from
+// Proxmox guest storage in a tree is a warning (here the root: no fix), read from
 // Proxmox's config only; without /etc/pve nothing.
 func TestGuestStorage(t *testing.T) {
 	e := env
@@ -880,8 +878,7 @@ func TestGuestStorage(t *testing.T) {
 	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, c, e)
 	f := find(r, mover.GuestStorageMsg)
 	if f == nil || f.Level != slog.LevelWarn || f.Scope != "tiertest/data" ||
-		!strings.HasSuffix(f.Msg, ": storage tank-ct (zfspool, pool tiertest/data)") || len(f.Fix) != 1 ||
-		!strings.HasPrefix(f.Fix[0], "move guest storage to an untiered dataset (zfs create -o special_small_blocks=0 'tiertest/<name>'") {
+		!strings.HasSuffix(f.Msg, ": storage tank-ct (zfspool, pool tiertest/data)") || len(f.Fix) != 0 {
 		t.Errorf("%+v\n%s", f, dump(r))
 	}
 }

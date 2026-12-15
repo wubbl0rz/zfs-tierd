@@ -2,7 +2,8 @@
 
 zfs-tierd is one static binary for amd64 and arm64. It needs OpenZFS
 2.4.1 or newer (userland and kernel module), a pool with a special
-vdev, and root, on the host that imports the pool (not in a container).
+vdev, and root, on the host that imports the pool (not in a container:
+it needs `/dev/zfs`, every disk of the pool and the host's processes).
 
 - The Debian package (Debian 13, Ubuntu 26.04 LTS, Proxmox VE 9):
   updates come with `apt upgrade`.

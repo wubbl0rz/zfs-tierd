@@ -127,10 +127,9 @@ func TestReplicationTargetInTree(t *testing.T) {
 
 	cfg := writeConfig(t, "name: "+tier)
 	c := cli(t, nil, "--config", cfg, "check")
-	msg := "tree member " + rep + " is replication target: created by zfs receive (snapshot " + rep + "@1 is older than the filesystem) and nothing changed since its newest snapshot; " +
-		"zfs rewrite would break the next incremental receive, the mover skips it"
+	msg := rep + ": replication target (received snapshot " + rep + "@1), skipped"
 	w := c.must(t, msg)
-	if w.str("level") != "INFO" || w.str("fix") != "move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 "+rep {
+	if w.str("level") != "INFO" || w.str("fix") != "zfs set special_small_blocks=0 "+rep+"   # out of the tree" {
 		t.Errorf("check: %v", w)
 	}
 	h := human(t, "--config", cfg, "check")
@@ -145,8 +144,8 @@ func TestReplicationTargetInTree(t *testing.T) {
 			skipped = l
 		}
 	}
-	if skipped == nil || skipped.str("level") != "INFO" || !strings.HasPrefix(skipped.str("reason"), "replication target: created by zfs receive") ||
-		skipped.str("fix") != "move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 "+rep {
+	if skipped == nil || skipped.str("level") != "INFO" || !strings.HasPrefix(skipped.str("reason"), "replication target (received snapshot") ||
+		skipped.str("fix") != "zfs set special_small_blocks=0 "+rep+"   # out of the tree" {
 		t.Errorf("run-once: %v\n%s", skipped, r.raw)
 	}
 	expectPlaces(t, placementPool(t, pool, tier, tierMp), map[string]place{"own.bin": onHDD})

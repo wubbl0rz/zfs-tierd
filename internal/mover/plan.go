@@ -349,9 +349,9 @@ type Unmovable struct {
 
 // Messages of Unmovable.
 const (
-	ImmutableMsg  = "files with the immutable attribute (chattr +i) are never moved: zfs rewrite can't write them"
-	AppendOnlyMsg = "files with the append-only attribute (chattr +a) are never moved: zfs rewrite can't write them"
-	QuotaMsg      = "files of users or groups at their quota are never moved: zfs rewrite fails on them (Disk quota exceeded)"
+	ImmutableMsg  = "immutable files (chattr +i), never moved"
+	AppendOnlyMsg = "append-only files (chattr +a), never moved"
+	QuotaMsg      = "files of owners at their quota, never moved"
 )
 
 // Unmovable lists the files of the member's tree that zfs rewrite can
@@ -387,16 +387,15 @@ func (m *Member) Unmovable(rules config.Rules) []Unmovable {
 		u := Unmovable{Reason: r, Files: files}
 		switch r {
 		case SkipImmutable:
-			u.Msg, u.Fix = ImmutableMsg, "chattr -i <file>   # or pin it: pinned files stay on the SSD without a warning"
+			u.Msg, u.Fix = ImmutableMsg, "chattr -i FILE"
 		case SkipAppendOnly:
-			u.Msg, u.Fix = AppendOnlyMsg, "chattr -a <file>   # or pin it: pinned files stay on the SSD without a warning"
+			u.Msg, u.Fix = AppendOnlyMsg, "chattr -a FILE"
 		case SkipQuota:
 			over := make([]string, len(m.OverQuota))
 			for i, q := range m.OverQuota {
 				over[i] = q.String()
 			}
 			u.Msg, u.Detail = QuotaMsg, []any{"over_quota", strings.Join(over, ", ")}
-			u.Fix = "zfs set userquota@<uid>=<more> " + shell.Quote(m.Name) + "   # or groupquota@<gid>; or free space"
 		}
 		out = append(out, u)
 	}
@@ -542,7 +541,7 @@ var planProps = []string{"type", zfs.PropSpecialSmallBlocks, "mountpoint", zfs.P
 
 // UnparseableMsg is the warning about files with a block line zdb
 // printed that the inventory did not understand.
-const UnparseableMsg = "zdb printed block lines the inventory does not understand (zdb format changed?); those files stay where they are"
+const UnparseableMsg = "zdb block lines not understood: those files stay where they are"
 
 // MemberSkip says why a filesystem of the tree cannot be processed, nil
 // if it can. sh (nil: unknown) are its snapshots, for the replication
@@ -556,7 +555,7 @@ func MemberSkip(n zfs.TreeNode, sh *Shared) *SkippedMember {
 		if r := ReplicationTarget(n, sh); r != "" {
 			return &SkippedMember{Name: n.Name, Status: ReplicationStatus, Reason: r, Fix: ReplicationFix(n.Name), Info: true}
 		}
-		return &SkippedMember{Name: n.Name, Status: "locked", Reason: "locked (encryption key not loaded)"}
+		return &SkippedMember{Name: n.Name, Status: "locked", Reason: "locked (key not loaded)"}
 	case p["mountpoint"].Value == "legacy":
 		// Mounted ones got their path from ResolveLegacy.
 		return &SkippedMember{Name: n.Name, Status: "unmounted", Reason: LegacyReason}
@@ -583,7 +582,7 @@ func MemberSkip(n zfs.TreeNode, sh *Shared) *SkippedMember {
 }
 
 // HeldReason: a member with a pending marker correction is not moved.
-const HeldReason = "pending marker correction (it was away during a night): not moved until that correction finished"
+const HeldReason = "waits for its correction (away during a night)"
 
 // NodeGUID is the dataset GUID of n, 0 if unknown.
 func NodeGUID(n zfs.TreeNode) uint64 {
@@ -596,7 +595,7 @@ func NodeGUID(n zfs.TreeNode) uint64 {
 func (e *Env) held() map[uint64]bool {
 	as, err := night.AwayStore{Dir: e.StateDir}.Load()
 	if err != nil {
-		e.Log.Debug("cannot read the pending correction record", "err", err)
+		e.Log.Debug("cannot read the correction record", "err", err)
 	}
 	m := map[uint64]bool{}
 	for _, a := range as {
@@ -609,7 +608,7 @@ func (e *Env) held() map[uint64]bool {
 // of a `zpool export` refused as busy (a tiering window was open and the
 // mover held the member roots), which leaves datasets unmounted and unshared.
 func MountFix(name string) string {
-	return "zfs mount " + shell.Quote(name) + "   # several unmounted after a refused `zpool export`: zfs mount -a && zfs share -a"
+	return "zfs mount " + shell.Quote(name)
 }
 
 // LegacyReason is why a mountpoint=legacy member that is mounted nowhere
@@ -649,25 +648,22 @@ func ResolveLegacy(mountinfo string, t *zfs.Tree) error {
 // zfs rewrite can't open its files for writing, and a replication target
 // (zfs receive) must not be rewritten anyway: the next incremental
 // receive would fail.
-const ReadonlyReason = "readonly=on (zfs rewrite can't write there; a replication target must not be rewritten anyway)"
+const ReadonlyReason = "readonly=on"
 
 // OverlapError lists configured datasets whose trees overlap with the
 // planned one; the mover refuses such a dataset.
 func OverlapError(name string, inner, outer []string) error {
 	var parts []string
 	if len(inner) > 0 {
-		parts = append(parts, fmt.Sprintf("configured dataset(s) %s inherit special_small_blocks from %s and are part of its tree",
-			strings.Join(inner, ", "), name))
+		parts = append(parts, fmt.Sprintf("%s in the tree of %s", strings.Join(inner, ", "), name))
 	}
 	if len(outer) > 0 {
-		parts = append(parts, fmt.Sprintf("%s inherits special_small_blocks from configured dataset(s) %s and is part of its tree",
-			name, strings.Join(outer, ", ")))
+		parts = append(parts, fmt.Sprintf("%s in the tree of %s", name, strings.Join(outer, ", ")))
 	}
 	if len(parts) == 0 {
 		return nil
 	}
-	return fmt.Errorf("overlapping datasets: %s; remove one from the config or set special_small_blocks locally on the inner one",
-		strings.Join(parts, "; "))
+	return fmt.Errorf("overlapping datasets: %s", strings.Join(parts, "; "))
 }
 
 // MakePlan runs the directory scan and the inventory (zdb) for one
@@ -824,7 +820,7 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 	}
 	if len(p.Members) == 0 {
 		if rootSkip != nil && d.Name == tree.Root && tree.Filesystems[0].Props["mountpoint"].Value == "legacy" {
-			rootSkip.Fix = "mount -t zfs " + shell.Quote(d.Name) + " <dir>   # or give it a mountpoint: zfs set mountpoint=<dir> " + shell.Quote(d.Name)
+			rootSkip.Fix = "mount -t zfs " + shell.Quote(d.Name) + " DIR"
 		}
 		if rootSkip != nil {
 			return nil, &SkipError{rootSkip.Status, rootSkip.Reason, rootSkip.Fix}
@@ -911,7 +907,7 @@ func (e *Env) markMembers(p *Plan) {
 		e.keepRead = true
 		var err error
 		if e.keep, err = LoadKeep(e.StateDir); err != nil {
-			e.Log.Warn(KeepUnreadableMsg, "err", err, "fix", "rm "+filepath.Join(e.StateDir, KeepFile)+"   # and move them again")
+			e.Log.Warn(KeepUnreadableMsg, "err", err, "fix", "rm "+filepath.Join(e.StateDir, KeepFile)+"   # drops all keep entries")
 		}
 	}
 	for _, m := range p.Members {
@@ -965,7 +961,7 @@ func (e *Env) planInventory(ctx context.Context, plans []*Plan) []error {
 	pl := plans[0].placement()
 	var used, saved uint64
 	if pl.Cloned, used, saved, err = e.ZFS.ClonedBlocks(ctx, pool); err != nil {
-		e.Log.Warn("cannot read the block reference table (block cloning): cloned blocks count as plain blocks tonight",
+		e.Log.Warn("block reference table unreadable: cloned blocks count as plain tonight",
 			"pool", pool, "err", err)
 	}
 	for _, p := range plans {
@@ -1096,7 +1092,7 @@ func (e *Env) planSelect(p *Plan) error {
 
 // ZvolMsg is the warning about zvols of a tree with special_small_blocks
 // > 0: they live on the SSD and the mover can never move them.
-const ZvolMsg = "zvols inherit special_small_blocks and stay on the SSD (zfs rewrite moves files only)"
+const ZvolMsg = "zvols stay on the SSD"
 
 // MaxZvolFixes caps the fix commands listed for zvols.
 const MaxZvolFixes = 5
@@ -1121,7 +1117,7 @@ func ZvolFixes(zvols []string) []string {
 			fix = append(fix, fmt.Sprintf("... and %d more zvols", len(zvols)-i))
 			break
 		}
-		fix = append(fix, "zfs set special_small_blocks=0 "+shell.Quote(z)+"   # only affects blocks written afterwards")
+		fix = append(fix, "zfs set special_small_blocks=0 "+shell.Quote(z)+"   # new writes only")
 	}
 	return fix
 }
@@ -1258,8 +1254,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 		e.logMsg(ctx, *m)
 	}
 	if s.FutureCtime > 0 {
-		e.Log.Warn(FutureCtimeMsg, "dataset", p.Dataset.Name, "files", s.FutureCtime, "first", s.FutureFirst,
-			"fix", FutureCtimeFix)
+		e.Log.Warn(FutureCtimeMsg, "dataset", p.Dataset.Name, "files", s.FutureCtime, "first", s.FutureFirst)
 	}
 	for _, sk := range p.SkippedMembers {
 		lvl := slog.LevelWarn
@@ -1279,7 +1274,11 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	for _, m := range p.Members {
 		for _, u := range m.Unmovable(p.Dataset.Rules) {
-			e.Log.Warn(u.Msg, append(u.Attrs(p.Dataset.Name, m), "fix", u.Fix)...)
+			attrs := u.Attrs(p.Dataset.Name, m)
+			if u.Fix != "" {
+				attrs = append(attrs, "fix", u.Fix)
+			}
+			e.Log.Warn(u.Msg, attrs...)
 		}
 	}
 	for _, m := range p.Members {
@@ -1302,13 +1301,12 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 
 // Messages about block-cloned data and removed vdevs.
 const (
-	BcloneMsg = "pool has block-cloned data (cp --reflink=auto is the default of coreutils 9): zfs rewrite without -C copies " +
-		"clones in tiered datasets apart; a copy into an untiered dataset keeps its blocks on the SSD for good, the mover never moves it"
-	IndirectPoolMsg = "pool has removed (indirect) vdevs whose allocation class could not be read: files with blocks that were on them are never moved"
-	ClonedPlanMsg   = "block-cloned data will be copied apart: zfs rewrite without -C stores each clone separately on the HDDs"
-	ClonedMovedMsg  = "block-cloned data were copied apart (now stored separately on the HDDs)"
-	IndirectMsg     = "files with blocks on a removed vdev (zpool remove) of unknown allocation class are never moved: whether they are on the SSD is not known"
-	IndirectFix     = "zfs rewrite <file>   # by hand, once: the rewritten blocks get a new location the inventory can read"
+	BcloneMsg       = "block clones in the pool: zfs rewrite without -C copies them apart"
+	IndirectPoolMsg = "removed vdevs of unknown class: their files are never moved"
+	ClonedPlanMsg   = "block clones will be copied apart"
+	ClonedMovedMsg  = "block clones copied apart"
+	IndirectMsg     = "files on a removed vdev of unknown class, never moved"
+	IndirectFix     = "zfs rewrite FILE   # once, by hand"
 )
 
 // Extra memory of the nightly inventory per dedup table entry and per
@@ -1348,8 +1346,7 @@ func ZdbExtraNote(pool string, dedupEntries, clonedBlocks uint64) (msg string, a
 	default:
 		why = "block cloning"
 	}
-	msg = fmt.Sprintf("zdb needs about %s more RAM for the nightly inventory because of %s in %s (datasets outside the tree count too)",
-		HumanBytes(extra), why, pool)
+	msg = fmt.Sprintf("zdb needs about %s more RAM (%s in %s)", HumanBytes(extra), why, pool)
 	return msg, []any{"dedup_entries", dedupEntries, "cloned_blocks", clonedBlocks,
 		"hint", "add it to MemoryMax= if the unit sets one (systemctl edit zfs-tierd)"}, true
 }

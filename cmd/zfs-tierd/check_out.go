@@ -85,7 +85,7 @@ func printCheck(out *ui.Out, r *check.Report) {
 	}
 	out.Println(strings.Join(sum, ", "))
 	if !r.FilesScanned && len(r.Rows) > 0 {
-		out.Println(out.Dim("files not scanned (zfs-tierd check --full)"))
+		out.Println(out.Dim(check.NotScannedMsg))
 	}
 }
 

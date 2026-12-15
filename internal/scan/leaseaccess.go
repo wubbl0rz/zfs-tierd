@@ -14,9 +14,9 @@ const (
 	// BlindMsg is the error when the mover cannot probe files for other
 	// openers: their writers would be invisible and their files moved
 	// while they write.
-	BlindMsg = "cannot probe files for other openers (file leases are not available): nothing is moved"
+	BlindMsg = "file leases unavailable: nothing moved"
 	// BlindFix is the suggestion for BlindMsg.
-	BlindFix = "run zfs-tierd as root with CAP_LEASE (the shipped unit keeps it) and leases enabled: sysctl fs.leases-enable=1"
+	BlindFix = "sysctl fs.leases-enable=1   # and keep CAP_LEASE"
 )
 
 // BlindError says that open files cannot be probed.

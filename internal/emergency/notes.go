@@ -29,29 +29,22 @@ const (
 
 // Messages of the notes.
 const (
-	FrequentMsg = "frequent emergency runs: the SSD filled up during the day again and again " +
-		"(SSD too small for the daily writes, or the night too short, or min_age too long)"
-	NoProgressMsg = "the last emergency run could not lower the special vdev fill: moving does not free SSD space " +
-		"while snapshots or clones still hold the moved blocks"
-	FillDayMsg = "at the current write rate the SSD reaches its data limit before the next night: " +
-		"new writes then go to the HDDs (or start an emergency run)"
-	FillDaysMsg  = "special vdev room after the nightly run"
-	FillTrendMsg = "the special vdev fill left after the nightly run keeps growing: " +
-		"soon the SSD stays full after the night (pinned files, snapshots holding moved data, files younger than min_age)"
+	FrequentMsg   = "frequent emergency runs: the SSD fills up during the day"
+	NoProgressMsg = "last emergency run freed no SSD space (snapshots?)"
+	FillDayMsg    = "SSD reaches its data limit before the next night"
+	FillDaysMsg   = "SSD room after the nightly run"
+	FillTrendMsg  = "SSD fill after the nightly run keeps growing"
 )
 
 // SSDFix is the suggestion to add SSD space to pool.
 func SSDFix(pool string) string {
-	return "zpool add " + shell.Quote(pool) + " special mirror <ssd1> <ssd2>   # more SSD space"
+	return "zpool add " + shell.Quote(pool) + " special mirror SSD1 SSD2   # more SSD space"
 }
 
-// NoProgressFixes are the suggestions when moving does not free SSD
-// space (snapshots, clones).
-func NoProgressFixes(dataset string) []string {
-	return []string{
-		"zfs list -t snapshot -o name,used,creation -s creation -r " + shell.Quote(dataset) + "   # destroy old snapshots (zfs destroy <snapshot>)",
-		"rules.snapshot_shared: skip   # in the config, for datasets with long-lived snapshots: their data is not moved",
-	}
+// NoProgressFix lists the snapshots of dataset, which hold moved blocks
+// on the SSD.
+func NoProgressFix(dataset string) string {
+	return "zfs list -t snapshot -o name,used,creation -s creation -r " + shell.Quote(dataset) + "   # old snapshots"
 }
 
 // Notes returns the findings of the state about pool at now: frequent
@@ -66,17 +59,14 @@ func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
 		out = append(out, Note{Level: slog.LevelWarn, Msg: FrequentMsg,
 			Attrs: []any{"pool", pool, "runs", len(recent), "days", int(FrequentWindow.Hours() / 24),
 				"last", last.Started.Format(logx.Minute)},
-			Fix: []string{SSDFix(pool),
-				"rules.min_age: <shorter>   # in the config: the SSD holds about min_age plus a day of writes",
-				"schedule: <longer window>   # in the config, if the nightly run ends before it moved everything"}})
+			Fix: []string{SSDFix(pool)}})
 	}
 	if len(recent) > 0 && recent[len(recent)-1].Outcome == OutcomeNoProgress {
 		r := recent[len(recent)-1]
 		var fix []string
 		for _, d := range datasets {
-			fix = append(fix, NoProgressFixes(d)[0])
+			fix = append(fix, NoProgressFix(d))
 		}
-		fix = append(fix, NoProgressFixes("")[1])
 		out = append(out, Note{Level: slog.LevelWarn, Msg: NoProgressMsg,
 			Attrs: []any{"pool", pool, "started", r.Started.Format(logx.Minute), "moved", mover.HumanBytes(r.Moved),
 				"fill_before", pct(r.FillBefore), "fill_after", pct(r.FillAfter)},
@@ -133,8 +123,7 @@ func (s *State) trend(pool string, now time.Time) []Note {
 		if hours < 24 {
 			out = append(out, Note{Level: slog.LevelWarn, Msg: FillDayMsg,
 				Attrs: append(attrs, "full_after", fmt.Sprintf("%.0fh", hours)),
-				Fix: []string{SSDFix(pool),
-					"rules.min_age: <shorter>   # in the config: less of each day's writes stays on the SSD"}})
+				Fix:   []string{SSDFix(pool)}})
 		} else {
 			out = append(out, Note{Level: slog.LevelInfo, Msg: FillDaysMsg,
 				Attrs: append(attrs, "days_of_writes", fmt.Sprintf("%.1f", hours/24))})
@@ -151,9 +140,7 @@ func (s *State) trend(pool string, now time.Time) []Note {
 					"full_in_days", fmt.Sprintf("%.0f", full), "nights", len(afters)}}
 			if full < TrendWarnDays {
 				n.Level = slog.LevelWarn
-				n.Fix = []string{SSDFix(pool),
-					"zfs list -o name,usedbysnapshots -r " + shell.Quote(pool) + "   # snapshots holding moved data",
-					"rules.pinned: <fewer patterns>   # in the config"}
+				n.Fix = []string{SSDFix(pool)}
 			}
 			out = append(out, n)
 		}

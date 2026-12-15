@@ -73,9 +73,9 @@ func TestTree(t *testing.T) {
 	}
 	expectRows(t, tableRows(t, h.stdout, "NAME "), itPool(t)+" pool mirror * - - ok", ds+" dataset - - 1M 4 warning")
 	for _, re := range []string{
-		`(?m)^` + regexp.QuoteMeta(ds) + `: tree member ` + regexp.QuoteMeta(enc) + ` is locked \(encryption key not loaded\), the mover skips it\n  zfs mount -l ` + regexp.QuoteMeta(enc) + `$`,
-		`(?m)^` + regexp.QuoteMeta(ds) + `: zvols inherit special_small_blocks and stay on the SSD \(zfs rewrite moves files only\): ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") +
-			`\n  zfs set special_small_blocks=0 ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") + `   # only affects blocks written afterwards$`,
+		`(?m)^` + regexp.QuoteMeta(ds) + `: ` + regexp.QuoteMeta(enc) + `: locked \(key not loaded\), skipped\n  zfs mount -l ` + regexp.QuoteMeta(enc) + `$`,
+		`(?m)^` + regexp.QuoteMeta(ds) + `: zvols stay on the SSD: ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") +
+			`\n  zfs set special_small_blocks=0 ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") + `   # new writes only$`,
 	} {
 		if !regexp.MustCompile(re).MatchString(h.stdout) {
 			t.Errorf("check output does not match %s:\n%s", re, h.stdout)
@@ -98,12 +98,12 @@ func TestTree(t *testing.T) {
 		"move "+elsewhere+":e.bin 4.0 MiB 4.0 MiB -",
 		"skip below/keep/pinned-below.bin 1.0 MiB 1.0 MiB pinned", "skip keep/pinned.bin 1.0 MiB 1.0 MiB pinned",
 		"skip "+elsewhere+":keep/pinned-away.bin 1.0 MiB 1.0 MiB pinned")
-	for _, want := range []string{"member " + enc + " skipped: locked (encryption key not loaded)"} {
+	for _, want := range []string{"member " + enc + " skipped: locked (key not loaded)"} {
 		if !strings.Contains(h.stdout, want) {
 			t.Errorf("dry-run lacks %q:\n%s", want, h.stdout)
 		}
 	}
-	for _, want := range []string{"zvols inherit special_small_blocks and stay on the SSD", "zfs set special_small_blocks=0 " + ds + "/vm-100-disk-0",
+	for _, want := range []string{"zvols stay on the SSD", "zfs set special_small_blocks=0 " + ds + "/vm-100-disk-0",
 		"tree member skipped", enc} {
 		if !strings.Contains(h.stderr, want) {
 			t.Errorf("dry-run stderr lacks %q:\n%s", want, h.stderr)
@@ -114,7 +114,7 @@ func TestTree(t *testing.T) {
 	if p := r.must(t, "plan"); p.num("members") != 4 || p.num("move.files") != 4 {
 		t.Errorf("plan: %v", p)
 	}
-	if z := r.must(t, "zvols inherit special_small_blocks and stay on the SSD (zfs rewrite moves files only)"); z.str("level") != "WARN" || z.str("zvols") != ds+"/vm-100-disk-0" {
+	if z := r.must(t, "zvols stay on the SSD"); z.str("level") != "WARN" || z.str("zvols") != ds+"/vm-100-disk-0" {
 		t.Errorf("zvol record: %v", z)
 	}
 	if s := r.must(t, "tree member skipped"); s.str("member") != enc || !strings.Contains(s.str("reason"), "locked") {
@@ -219,8 +219,8 @@ func TestTreeOverlap(t *testing.T) {
 	cfg := config(t, ds, "  - name: "+inner+"\n")
 
 	h := human(t, "--config", cfg, "check")
-	if h.code != 1 || !strings.Contains(h.stdout, "overlapping datasets: configured dataset(s) "+inner+" inherit special_small_blocks from "+ds) ||
-		!strings.Contains(h.stdout, inner+": overlapping datasets: "+inner+" inherits special_small_blocks from configured dataset(s) "+ds) {
+	if h.code != 1 || !strings.Contains(h.stdout, ds+": overlapping datasets: "+inner+" in the tree of "+ds) ||
+		!strings.Contains(h.stdout, inner+": overlapping datasets: "+inner+" in the tree of "+ds) {
 		t.Errorf("check: %s", h)
 	}
 	r := cli(t, nil, "--config", cfg, "--now", "run-once")

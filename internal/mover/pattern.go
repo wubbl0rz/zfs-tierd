@@ -165,7 +165,7 @@ type PatternMsg struct {
 // Messages of PinnedReport.
 const (
 	PinnedCountsMsg = "pinned patterns: files matched per pattern"
-	PinnedNoneMsg   = "pinned pattern matches no file: check its spelling; patterns are relative to the dataset's mountpoint"
+	PinnedNoneMsg   = "pinned pattern matches no file"
 )
 
 // PinnedReport is what check --full and every plan (dry-run, run-once,
@@ -190,7 +190,7 @@ func PinnedReport(dataset, mountpoint string, patterns []string, counts []int) [
 		if counts[i] > 0 || !strings.Contains(p, "/") {
 			continue
 		}
-		fix := "zfs-tierd dry-run -v   # lists the files and their paths as the patterns see them"
+		fix := "zfs-tierd dry-run -v   # lists the files"
 		// The literal part of the pattern: does it exist?
 		var lit []string
 		for _, c := range strings.Split(strings.TrimSuffix(p, "/"), "/") {
@@ -200,11 +200,11 @@ func PinnedReport(dataset, mountpoint string, patterns []string, counts []int) [
 			lit = append(lit, c)
 		}
 		if len(lit) > 0 {
-			fix = "ls -d " + shell.Quote(path.Join(mountpoint, path.Join(lit...))) + "   # does it exist? patterns are relative to the mountpoint"
+			fix = "ls -d " + shell.Quote(path.Join(mountpoint, path.Join(lit...))) + "   # does it exist?"
 		}
 		out = append(out, PatternMsg{Level: slog.LevelWarn, Msg: PinnedNoneMsg,
 			Attrs: []any{"dataset", dataset, "pattern", p}, Fix: fix,
-			Text: fmt.Sprintf("pinned pattern %q matches no file: check its spelling; patterns are relative to the dataset's mountpoint", p)})
+			Text: fmt.Sprintf("pinned pattern %q matches no file", p)})
 	}
 	return out
 }
@@ -231,9 +231,7 @@ func pinnedHDD(cs []Candidate) uint64 {
 
 // Messages about files with a ctime in the future.
 const (
-	FutureCtimeMsg = "files have a ctime in the future (the clock went back, or received from a host with a fast clock): " +
-		"treated as unchanged, moved and corrected like old files"
-	FutureCtimeFix = "touch -a <file>   # any change sets the ctime to now; or wait until the clock passes it"
+	FutureCtimeMsg = "files with a ctime in the future: treated as old"
 )
 
 // ScanTotals sums, over the scanned members, the size of the pinned

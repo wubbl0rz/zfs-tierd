@@ -12,8 +12,8 @@ import (
 // an I/O error on a damaged pool): check, every plan and the correction
 // run report it. The rest of the dataset is moved.
 const (
-	UnreadableMsg     = "cannot read a directory or file, skipped with everything below it: nothing there is moved or corrected"
-	UnreadableMoreMsg = "more unreadable directories or files skipped"
+	UnreadableMsg     = "unreadable, skipped with everything below"
+	UnreadableMoreMsg = "more unreadable paths skipped"
 )
 
 // maxUnreadable is how many unreadable paths of a member are reported
@@ -22,7 +22,7 @@ const maxUnreadable = 10
 
 // unreadableFix is the fix of UnreadableMsg on pool.
 func unreadableFix(pool string) string {
-	return "zpool status -v " + shell.Quote(pool) + "   # lists damaged files; restore them from a backup"
+	return "zpool status -v " + shell.Quote(pool) + "   # damaged files"
 }
 
 // UnreadableReport reports the unreadable paths us of member m of

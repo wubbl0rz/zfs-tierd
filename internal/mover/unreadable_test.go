@@ -57,9 +57,9 @@ func TestLogPlanUnreadable(t *testing.T) {
 	env.LogPlan(context.Background(), p)
 	l := logs.String()
 	for _, w := range []string{
-		`level=WARN msg="cannot read a directory or file, skipped with everything below it: nothing there is moved or corrected" dataset=tank/d member=tank/d path=` + dir + `/d00 err="input/output error" fix="zpool status -v tank   # lists damaged files; restore them from a backup"`,
+		`level=WARN msg="unreadable, skipped with everything below" dataset=tank/d member=tank/d path=` + dir + `/d00 err="input/output error" fix="zpool status -v tank   # damaged files"`,
 		`path=` + dir + `/d09 `,
-		`level=WARN msg="more unreadable directories or files skipped" dataset=tank/d member=tank/d count=2 `,
+		`level=WARN msg="more unreadable paths skipped" dataset=tank/d member=tank/d count=2 `,
 		` skipped.unreadable=12 `,
 	} {
 		if !strings.Contains(l, w) {

@@ -141,7 +141,7 @@ func TestGuardCheck(t *testing.T) {
 	if skip, _ := g.enter(ctx, "tiertest-scrub"); skip != "slow command" {
 		t.Fatalf("next dataset: %q", skip)
 	}
-	if !strings.Contains(logs.String(), "zpool sync tiertest-scrub took 40s (limit 30s; dying disk?): no more work on pool tiertest-scrub tonight") {
+	if !strings.Contains(logs.String(), "zpool sync tiertest-scrub took 40s (limit 30s): pool tiertest-scrub skipped tonight") {
 		t.Fatalf("log %s", logs.String())
 	}
 }

@@ -12,14 +12,13 @@ const (
 	// without are missing: no window could be opened (CAP_SYS_ADMIN) or
 	// files of other users would be skipped every night
 	// (CAP_DAC_OVERRIDE).
-	CapsMsg = "zfs-tierd lacks capabilities it cannot work without: nothing is moved"
+	CapsMsg = "missing capabilities: nothing moved"
 	// CapsFix is the suggestion for CapsMsg.
-	CapsFix = "run zfs-tierd as root with CAP_SYS_ADMIN and CAP_DAC_OVERRIDE (the shipped unit keeps them; " +
-		"an override of CapabilityBoundingSet= must keep them too)"
+	CapsFix = "systemctl edit zfs-tierd   # keep CAP_SYS_ADMIN, CAP_DAC_OVERRIDE"
 	// FownerMsg is the warning without CAP_FOWNER.
-	FownerMsg = "CAP_FOWNER is missing: moving a file of another user updates its access time"
+	FownerMsg = "CAP_FOWNER missing: moves update the access time of other users' files"
 	// FownerFix is the suggestion for FownerMsg.
-	FownerFix = "run zfs-tierd as root with CAP_FOWNER (the shipped unit keeps it)"
+	FownerFix = "systemctl edit zfs-tierd   # keep CAP_FOWNER"
 )
 
 // CapsError names the missing capabilities.

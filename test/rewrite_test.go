@@ -142,7 +142,7 @@ esac
 	if took := time.Since(start); took > time.Minute {
 		t.Errorf("run took %v (blocked on the FIFO?)", took)
 	}
-	w := r.must(t, "file skipped: its path now leads through a symlink or another filesystem (a directory was replaced since the plan)")
+	w := r.must(t, "file skipped: path changed since the plan")
 	if w.str("level") != "WARN" || w.str("path") != "d/f.bin" {
 		t.Errorf("warning %v", w)
 	}
@@ -246,7 +246,7 @@ func TestRewriteChildKilledFromOutside(t *testing.T) {
 	if killed == nil || killed.str("level") != "ERROR" {
 		t.Fatalf("no ERROR about the kill:\n%s", r.raw)
 	}
-	if strings.Contains(r.raw, "no child processes") || strings.Contains(r.raw, "most likely out of memory") || strings.Contains(r.raw, "OOM killer (signal 9)") {
+	if strings.Contains(r.raw, "no child processes") || strings.Contains(r.raw, "most likely out of memory") || strings.Contains(r.raw, "killed: out of memory") {
 		t.Errorf("misleading cause:\n%s", r.raw)
 	}
 	if f := r.must(t, "zfs rewrite failed"); f.num("files") != 1 || !strings.Contains(r.raw, "not finished: the rewrite child was killed by SIGKILL") {

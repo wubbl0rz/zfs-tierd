@@ -162,12 +162,10 @@ func LoadShared(ctx context.Context, c *zfs.Client, t *zfs.Tree, rules config.Ru
 
 // Messages of the shared-block notes (check and the nightly log).
 const (
-	CloneOriginMsg = "tree member is a clone: blocks it still shares with its origin snapshot are never moved " +
-		"(they would be stored twice for as long as the clone exists)"
-	CloneSnapsMsg = "snapshots of a tree member have clones: blocks shared with them are never moved " +
-		"(they would be stored twice for as long as the clones exist)"
-	SnapshotsMsg = "snapshots hold space: blocks moved after a snapshot stay on the SSD as well until the last snapshot holding them is destroyed"
-	SnapSkipMsg  = "snapshot_shared is skip: blocks born before the newest snapshot of a tree member stay on the SSD"
+	CloneOriginMsg = "clone: blocks shared with its origin are never moved"
+	CloneSnapsMsg  = "snapshots with clones: shared blocks are never moved"
+	SnapshotsMsg   = "snapshots: moved blocks stay on the SSD until they are gone"
+	SnapSkipMsg    = "snapshot_shared: skip: blocks older than the newest snapshot stay on the SSD"
 )
 
 // Note is an informational finding about a tree member, the same in

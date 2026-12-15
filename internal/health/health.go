@@ -120,13 +120,13 @@ func Fix(pool string, v Verdict) []string {
 		return nil
 	case v.Reason == zfs.CheckpointExists:
 		// While it exists, nothing moved frees SSD space.
-		return []string{fmt.Sprintf("zpool checkpoint -d %s   # discard it (often forgotten after an upgrade); the mover skips the pool until then", shell.Quote(pool))}
+		return []string{fmt.Sprintf("zpool checkpoint -d %s   # irreversible: no rewind after it", shell.Quote(pool))}
 	case strings.HasSuffix(v.Reason, " running"):
-		return []string{fmt.Sprintf("zpool status %s   # the mover waits for the next night after it is done", shell.Quote(pool))}
+		return []string{"zpool status " + shell.Quote(pool)}
 	case v.Reason == NewErrorsReason:
 		return []string{
 			"zpool status -v " + shell.Quote(pool),
-			fmt.Sprintf("zpool clear %s   # once the cause is dealt with; resets the counters, the next run goes on", shell.Quote(pool)),
+			fmt.Sprintf("zpool clear %s   # after fixing the cause", shell.Quote(pool)),
 		}
 	}
 	return []string{"zpool status -v " + shell.Quote(pool)}

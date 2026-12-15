@@ -81,18 +81,16 @@ func runHook(h, pool, dataset string) {
 // right after a window closed. The likely cause: a `zpool export` that
 // failed busy on the held member roots (holdRoots) has unmounted and
 // unshared the datasets before the busy one in its unmount order.
-const UnmountedInWindowMsg = "tree member was unmounted while a tiering window was open " +
-	"(e.g. a `zpool export` refused as busy: it unmounts and unshares datasets before it fails); skipped for the rest of the run"
+const UnmountedInWindowMsg = "member unmounted during a window: skipped for this run"
 
 // UnmountedInWindowFix restores what a refused export unmounted and
 // unshared.
-const UnmountedInWindowFix = "zfs mount -a && zfs share -a   # then retry the export after the run: the member roots are held only while a window is open"
+const UnmountedInWindowFix = "zfs mount -a && zfs share -a"
 
 // PoolGoneMsg is the WARN when the pool of a window that could not be
 // closed is no longer imported: exported (or destroyed) with the window
 // open, it carries special_small_blocks=0 and the journal away.
-const PoolGoneMsg = "pool was exported while a tiering window was open: it keeps special_small_blocks=0 and the window journal " +
-	"until `zfs-tierd recover` runs where it is imported (a zfs-tierd daemon there does it by itself)"
+const PoolGoneMsg = "pool exported during a window: recover closes it after the import"
 
 // afterWindow looks for signs that a `zpool export` hit the window that
 // just closed:

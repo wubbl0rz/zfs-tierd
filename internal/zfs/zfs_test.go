@@ -316,7 +316,7 @@ func TestRecoverScope(t *testing.T) {
 	buf.Reset()
 	LogUnclosed(log, res.Unclosed[:1], nil)
 	want := `level=WARN msg="` + ForeignWindowMsg + `" dataset=tank/foreign journal=16777216,local ` +
-		`fix="zfs get special_small_blocks tank/foreign   # restore the value it had before the window, if zfs-tierd opened it:" ` +
+		`fix="zfs get special_small_blocks tank/foreign   # restore the value before the window:" ` +
 		`fix="zfs set special_small_blocks=16777216 tank/foreign" fix="zfs inherit zfs-tierd:window tank/foreign"`
 	if !strings.Contains(buf.String(), want) {
 		t.Errorf("log:\n%s\nwant %s", buf.String(), want)

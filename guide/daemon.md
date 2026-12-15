@@ -52,6 +52,10 @@ With a broken or missing config, or `datasets: []` (the package
 default), the daemon only closes crashed windows. Fix the config or
 run `zfs-tierd config add DATASET`, then `systemctl reload zfs-tierd`.
 
+Killed for lack of memory: zfs-tierd needs about 0.3 GB RAM per million
+files (0.55 GB the first night), `zdb` 0.6 GB plus up to 1.3 GB per
+million dedup'd blocks; raise `MemoryMax=` (`systemctl edit zfs-tierd`).
+
 ## Hardening
 
 The unit has no network; zfs-tierd drops every capability it does not

@@ -30,12 +30,7 @@ const OpenStateFile = "open-files.json"
 const OpenNights = 3
 
 // OpenLongMsg is the warning about such files.
-const OpenLongMsg = "large files were open for writing at every run for nights and are never moved: " +
-	"likely VM or container disk images on a directory storage"
-
-// OpenLongFix is the suggestion for OpenLongMsg.
-const OpenLongFix = "keep guest disks out of the tiered tree: a zvol (Proxmox: a ZFS storage instead of a directory storage) " +
-	"or an untiered dataset; or pin them (rules.pinned) to silence this"
+const OpenLongMsg = "open for writing every night, never moved"
 
 // openState is the content of OpenStateFile: per dataset, per file
 // ("<member>:<inode>").
@@ -101,7 +96,7 @@ func OpenLongAttrs(dataset string, files []OpenLong) []any {
 	for _, f := range files[:min(len(files), 5)] {
 		first = append(first, fmt.Sprintf("%s (%s, %d nights)", f.Path, HumanBytes(uint64(f.Size)), f.Nights))
 	}
-	return []any{"dataset", dataset, "files", len(files), "first", first, "fix", OpenLongFix}
+	return []any{"dataset", dataset, "files", len(files), "first", first}
 }
 
 // trackOpen updates the nights of the large files of p skipped as open

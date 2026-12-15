@@ -156,25 +156,22 @@ type Cut struct {
 
 // SpaceCutMsg is the warning about a cut by the room of a member: data
 // shared with snapshots or block clones grows the dataset.
-const SpaceCutMsg = "not enough space to move everything: moving data shared with snapshots or block clones stores it a " +
-	"second time (the old copy stays until the snapshots are destroyed); files that do not fit stay on the SSD tonight"
+const SpaceCutMsg = "not enough space: files stay on the SSD tonight"
 
 // HDDCutMsg is the warning about a cut by the free HDD space alone.
-const HDDCutMsg = "not enough free space on the HDDs to move everything: files that do not fit stay on the SSD tonight"
+const HDDCutMsg = "HDDs too full: files stay on the SSD tonight"
 
 // SpaceCutFix returns the suggested commands for a cut of dataset.
 func SpaceCutFix(dataset string) []string {
 	return []string{
-		"zfs list -t snapshot -o name,used,creation -s creation -r " + shell.Quote(dataset) + "   # destroy old snapshots (zfs destroy <snapshot>)",
-		"zfs set quota=<more> <dataset>   # or raise the quota that is reached",
-		"rules.snapshot_shared: skip   # in the config: leave data shared with snapshots on the SSD",
+		"zfs list -t snapshot -o name,used,creation -s creation -r " + shell.Quote(dataset) + "   # old snapshots",
 	}
 }
 
 // HDDCutFix returns the suggested command for a cut by the HDD space of
 // pool.
 func HDDCutFix(pool string) string {
-	return "zpool list -v " + shell.Quote(pool) + "   # free space on the HDDs: delete data or old snapshots, or add HDDs"
+	return "zpool list -v " + shell.Quote(pool)
 }
 
 // guardSpace cuts p.Selection.Move to what fits (see above).
@@ -281,8 +278,7 @@ const minSSDMargin = 16 << 20
 // SSDCutMsg is the warning when move --target ssd does not fit:
 // above the data limit of the special class the rewrites
 // would land on the HDDs again.
-const SSDCutMsg = "not enough room on the SSD for everything: above the special vdev's data limit zfs rewrite writes to the HDDs; " +
-	"files that do not fit are not moved"
+const SSDCutMsg = "not enough room on the SSD: files not moved"
 
 // guardSSD cuts the candidates of move --target ssd (Selection.Correct,
 // Why WhyToSSD) to what fits: below the data limit of the
@@ -304,7 +300,7 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 		room = max(room, 0)
 		m := margin(uint64(room), minSSDMargin)
 		ssdLeft = room - int64(m)
-		ssdWhy = fmt.Sprintf("special vdev of pool %s: %s used of %s, data limit %s (%s=%g), %s kept free", p.Pool,
+		ssdWhy = fmt.Sprintf("SSD of pool %s: %s used of %s, data limit %s (%s=%g), %s kept free", p.Pool,
 			HumanBytes(sp.Alloc), HumanBytes(sp.Size), HumanBytes(sp.DataLimit()), ReserveParam, sp.ReservePct, HumanBytes(m))
 	}
 	budgets := make([]int64, len(p.Members))
@@ -406,7 +402,7 @@ func (e *Env) logCut(p *Plan) {
 	}
 	if c.ToSSD {
 		e.Log.Warn(SSDCutMsg, "dataset", p.Dataset.Name, "files", c.Files, "hdd_bytes", HumanBytes(c.Bytes),
-			"limits", strings.Join(c.Limits, "; "), "fix", PinnedFixes[0])
+			"limits", strings.Join(c.Limits, "; "))
 		return
 	}
 	// The message and the fixes follow the limits reached: the HDD space
@@ -431,8 +427,7 @@ func (e *Env) logCut(p *Plan) {
 
 // SpaceNoteMsg is the note of check and the plan about a member with
 // snapshots and little room.
-const SpaceNoteMsg = "space guard: moving data shared with snapshots stores it a second time, and this tree member has " +
-	"less room than it references; the mover moves only what fits and warns when it leaves files on the SSD"
+const SpaceNoteMsg = "little room: data shared with snapshots is stored twice when moved"
 
 // SpaceNote returns the note about member m of a tree if it has
 // snapshots and its room (less the margin) is below what it references

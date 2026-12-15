@@ -39,25 +39,23 @@ const ReplicationStatus = "replication_target"
 func ReplicationTarget(n zfs.TreeNode, sh *Shared) string {
 	p := n.Props
 	if t := p["receive_resume_token"].Value; t != "" && t != "-" {
-		return "replication target: an interrupted zfs receive can be resumed (receive_resume_token is set); zfs rewrite would break the resume"
+		return "replication target (resumable zfs receive)"
 	}
 	if p["written"].Value != "0" {
 		return ""
 	}
 	for _, name := range zfs.TreePropNames {
 		if p[name].Source == "received" {
-			return fmt.Sprintf("replication target: property %s was received with zfs receive and nothing changed since its newest snapshot; "+
-				"zfs rewrite would break the next incremental receive", name)
+			return fmt.Sprintf("replication target (received property %s)", name)
 		}
 	}
 	if sh != nil && sh.Received != "" {
-		return fmt.Sprintf("replication target: created by zfs receive (snapshot %s is older than the filesystem) and nothing changed since its newest snapshot; "+
-			"zfs rewrite would break the next incremental receive", sh.Received)
+		return fmt.Sprintf("replication target (received snapshot %s)", sh.Received)
 	}
 	return ""
 }
 
 // ReplicationFix is the fix for a replication target in the tree.
 func ReplicationFix(member string) string {
-	return "move the replication target outside the tiered tree, or: zfs set special_small_blocks=0 " + shell.Quote(member)
+	return "zfs set special_small_blocks=0 " + shell.Quote(member) + "   # out of the tree"
 }

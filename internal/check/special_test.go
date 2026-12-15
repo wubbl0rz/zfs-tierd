@@ -27,7 +27,7 @@ func TestSpecialRedundancy(t *testing.T) {
 		want string // "LEVEL msg-part", "" for nothing
 	}{
 		{"single disk", []zfs.TopVdev{top("/dev/sdb", "disk", "normal", 0), top("nvme0n1", "disk", "special", 0, "/dev/nvme0n1")},
-			"ERROR NO redundancy"},
+			"ERROR no redundancy"},
 		{"raidz2 with a 2-way mirror", []zfs.TopVdev{raidz2, top("mirror-1", "mirror", "special", 2, "/dev/a", "/dev/b")},
 			"WARN " + WeakSpecialMsg},
 		{"raidz2 with a 3-way mirror", []zfs.TopVdev{raidz2, top("mirror-1", "mirror", "special", 3, "/dev/a", "/dev/b", "/dev/c")}, ""},
@@ -51,7 +51,7 @@ func TestSpecialRedundancy(t *testing.T) {
 	}
 	r := &Report{}
 	redundancy("tank", []zfs.TopVdev{raidz2, top("mirror-1", "mirror", "special", 2, "/dev/disk/by-id/nvme-a")}, r)
-	if f := r.Findings[0]; !strings.HasPrefix(f.Fix[0], "zpool attach tank /dev/disk/by-id/nvme-a <new-ssd>") {
+	if f := r.Findings[0]; !strings.HasPrefix(f.Fix[0], "zpool attach tank /dev/disk/by-id/nvme-a NEW_SSD") {
 		t.Errorf("fix %q", f.Fix)
 	}
 }

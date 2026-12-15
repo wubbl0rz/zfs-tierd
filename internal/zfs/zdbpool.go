@@ -194,7 +194,7 @@ type LeafMissingError struct {
 }
 
 func (e *LeafMissingError) Error() string {
-	return fmt.Sprintf("leaf vdev paths of pool %s are gone (device renamed after the import?): %s: %v",
+	return fmt.Sprintf("vdev paths of pool %s gone since the import: %s: %v",
 		e.Pool, strings.Join(e.Missing, ", "), e.Err)
 }
 
@@ -204,15 +204,15 @@ func (e *LeafMissingError) Unwrap() error { return e.Err }
 // for a moment).
 func LeafFix(pool string) string {
 	p := shell.Quote(pool)
-	return "zpool export " + p + " && zpool import -d " + ByIDDir + " " + p + "   # file vdevs: -d <their dir>"
+	return "zpool export " + p + " && zpool import -d " + ByIDDir + " " + p
 }
 
 // LeafMissingMsg is the warning when zdb opened the pool only with the
 // devices udev recorded for the missing leaves.
-const LeafMissingMsg = "leaf vdev paths of the pool are gone (device renamed after the import?); zdb opened the pool with the devices udev records for their vdev GUIDs"
+const LeafMissingMsg = "vdev paths changed since the import: zdb used the udev paths"
 
 // ErrLayoutChanged: the pool got new leaf vdevs while zdb read it twice.
-var ErrLayoutChanged = errors.New("pool layout changed while zdb read it (zpool add, attach or replace?); the next run reads it again")
+var ErrLayoutChanged = errors.New("pool layout changed while zdb read it: the next run reads it again")
 
 // leafWarned limits LeafMissingMsg to one per pool and leaf set an hour.
 var leafWarned sync.Map

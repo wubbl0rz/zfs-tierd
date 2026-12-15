@@ -40,20 +40,20 @@ func TestKilledByOOM(t *testing.T) {
 	ctx := context.Background()
 	f := fakeOOM(t)
 	_, err := ExecRunner{}.Run(ctx, "sh", "-c", "echo 1 > "+f+"; kill -9 $$")
-	checkKilled(t, err, "sh was killed by the OOM killer (signal 9): out of memory (OOM killer or MemoryMax)", true)
+	checkKilled(t, err, "sh was killed: out of memory", true)
 
 	err = ExecRunner{}.Stream(ctx, func(r io.Reader) error {
 		_, err := io.Copy(io.Discard, r)
 		return err
 	}, "sh", "-c", "echo x; echo 2 > "+f+"; kill -9 $$")
-	checkKilled(t, err, "sh was killed by the OOM killer", true)
+	checkKilled(t, err, "sh was killed: out of memory", true)
 
 	// fn fails on the cut output: the kill is still the reported cause.
 	err = ExecRunner{}.Stream(ctx, func(r io.Reader) error {
 		_, _ = io.Copy(io.Discard, r)
 		return errors.New("unexpected end of output")
 	}, "sh", "-c", "echo 3 > "+f+"; kill -9 $$")
-	checkKilled(t, err, "sh was killed by the OOM killer", true)
+	checkKilled(t, err, "sh was killed: out of memory", true)
 
 	// Other failures stay as they are.
 	_, err = ExecRunner{}.Run(ctx, "sh", "-c", "exit 3")
@@ -73,11 +73,11 @@ func TestKilledByOOM(t *testing.T) {
 func TestKilledExternally(t *testing.T) {
 	fakeOOM(t)
 	_, err := ExecRunner{}.Run(context.Background(), "sh", "-c", "kill -9 $$")
-	checkKilled(t, err, "sh was killed by SIGKILL from outside (not the OOM killer", false)
+	checkKilled(t, err, "sh was killed by SIGKILL (not the OOM killer", false)
 
 	oomKills = func() (uint64, bool) { return 0, false }
 	_, err = ExecRunner{}.Run(context.Background(), "sh", "-c", "kill -9 $$")
-	checkKilled(t, err, "sh was killed by SIGKILL (out of memory or killed externally)", true)
+	checkKilled(t, err, "sh was killed by SIGKILL (out of memory?)", true)
 }
 
 // The counter is read from memory.events of the cgroup v2 in
@@ -135,7 +135,7 @@ func TestKilledAfterCancel(t *testing.T) {
 	}
 	k := &killClock{}
 	k.at.Store(time.Now().UnixNano())
-	checkKilled(t, k.wrap("zdb", ke.Err), "zdb was killed by SIGKILL (out of memory or killed externally)", true)
+	checkKilled(t, k.wrap("zdb", ke.Err), "zdb was killed by SIGKILL (out of memory?)", true)
 	k.at.Store(time.Now().Add(-KillDelay - time.Second).UnixNano())
 	if _, _, ok := Killed(k.wrap("zdb", ke.Err)); ok {
 		t.Error("SIGKILL KillDelay after the cancellation taken as OOM")

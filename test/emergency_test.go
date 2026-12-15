@@ -131,7 +131,7 @@ func TestEmergencyDaemon(t *testing.T) {
 	cfg := emgConfig(t, ds, "  start_at: 90%\n  stop_at: 75%\n  min_age: 0\n  cooldown: 1h")
 
 	d := startDaemon(t, []string{"ZFS_TIERD_TEST_EMERGENCY_INTERVAL=1s"}, "--config", cfg)
-	start := d.waitFor(t, "emergency run started: the special vdev is filling up", "", time.Minute)
+	start := d.waitFor(t, "emergency run started: the SSD is filling up", "", time.Minute)
 	if start.str("pool") != pool || start.str("level") != "WARN" || start.str("start_at") != "90%" || start.str("stop_at") != "75%" {
 		t.Errorf("start: %v", start)
 	}
@@ -192,15 +192,14 @@ func TestEmergencyNoProgress(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("run-once --emergency exit %d:\n%s", r.code, r.raw)
 	}
-	w := r.must(t, "emergency run stopped: moving does not lower the special vdev fill (snapshots or clones hold the moved "+
-		"blocks, or other programs write faster than the run moves)")
+	w := r.must(t, "emergency run stopped: the SSD fill does not drop")
 	if w.str("level") != "WARN" || !strings.Contains(w.str("usedbysnapshots"), ds+": ") || w.str("snapshot_shared") != ds+": move" {
 		t.Errorf("no progress: %v", w)
 	}
 	if done := r.must(t, "emergency run done"); done.str("outcome") != "no_progress" {
 		t.Errorf("done: %v", done)
 	}
-	if md := r.must(t, "mover done"); md.str("enough") != "no progress: the special vdev fill does not drop" {
+	if md := r.must(t, "mover done"); md.str("enough") != "no progress: the SSD fill does not drop" {
 		t.Errorf("mover done: %v", md)
 	}
 	t.Logf("no progress: %v", w)
@@ -211,8 +210,7 @@ func TestEmergencyNoProgress(t *testing.T) {
 		t.Errorf("state: %v", runs)
 	}
 	c := cli(t, nil, "--config", cfg, "check")
-	rec := c.find("the last emergency run could not lower the special vdev fill: moving does not free SSD space while " +
-		"snapshots or clones still hold the moved blocks")
+	rec := c.find("last emergency run freed no SSD space (snapshots?)")
 	if rec == nil || rec.str("level") != "WARN" || rec.str("scope") != pool {
 		t.Errorf("check:\n%s", c.raw)
 	}
@@ -224,8 +222,8 @@ func TestEmergencyNoProgress(t *testing.T) {
 		t.Fatalf("run-once exit %d:\n%s", r.code, r.raw)
 	}
 	r = cli(t, nil, "--config", cfg, "run-once", "--emergency")
-	if r.code != 0 || r.find("special vdev fill is below emergency.stop_at: an emergency run moves nothing") == nil ||
-		r.find("emergency run started: the special vdev is filling up") != nil {
+	if r.code != 0 || r.find("SSD fill below emergency.stop_at: nothing to do") == nil ||
+		r.find("emergency run started: the SSD is filling up") != nil {
 		t.Errorf("below stop_at: exit %d\n%s", r.code, r.raw)
 	}
 }

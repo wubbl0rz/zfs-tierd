@@ -24,7 +24,7 @@ func slowRewrite(t *testing.T) string {
 	return rewriteHook(t, "sleep 3\n")
 }
 
-const keptMsg = "special_small_blocks was changed while a tiering window was open; kept it instead of restoring the value from before the window"
+const keptMsg = "special_small_blocks changed during the window: kept"
 
 // A special_small_blocks set by hand while a window is open survives the
 // window's close; so does one set while a crashed
@@ -133,7 +133,7 @@ func TestWindowJournalInjection(t *testing.T) {
 			}
 			found := false
 			for _, l := range r.logs {
-				if strings.HasPrefix(l.msg(), "tiering window journal on a dataset outside the configured trees") &&
+				if strings.HasPrefix(l.msg(), "window journal outside the configured trees") &&
 					l.str("dataset") == d && l.str("journal") == want && l.str("level") == "WARN" {
 					found = true
 				}

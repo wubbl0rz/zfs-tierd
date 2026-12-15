@@ -16,7 +16,7 @@ import (
 )
 
 // NightSaveMsg warns that the night state cannot be written.
-const NightSaveMsg = "cannot save the night state: after a crash before the correction run, blocks written during the windows stay on the HDDs"
+const NightSaveMsg = "cannot save the night state: a crash now leaves window writes on the HDDs"
 
 // recordBatch keeps the night state before a batch's window opens: at the
 // first window of the dataset it reads the night start txg and creates (or
@@ -90,8 +90,7 @@ func (e *Env) nightTxg(p *Plan) (uint64, error) {
 		if err == nil && ok {
 			return txg, nil
 		}
-		e.Log.Warn("cannot read the pool's txg history, using the newest block of the inventory as the night start",
-			"pool", p.Pool, "err", err, "fix", "keep the zfs module parameter zfs_txg_history above 0 (default 100)")
+		e.Log.Warn("txg history unreadable: night start taken from the inventory", "pool", p.Pool, "err", err)
 	}
 	return max(p.MaxBirth, 1), nil
 }
@@ -151,10 +150,10 @@ func awayNames(as []awayMember) []string {
 
 // MarkedAwayMsg: members away at the end of a night got a pending
 // marker.
-const MarkedAwayMsg = "tree members were away during the night: their files written during the windows are corrected when they are back"
+const MarkedAwayMsg = "members away during the night: corrected when back"
 
 // MarkPropMsg warns that the visible marker could not be set.
-const MarkPropMsg = "cannot set the pending correction marker property; the state directory records the members, they are corrected all the same"
+const MarkPropMsg = "cannot set the correction marker: members still corrected"
 
 // markAway records every member of p that is away for night n in the
 // state directory of store, before the night is closed: they flipped
@@ -211,12 +210,12 @@ func (e *Env) nightCorrected(ctx context.Context, opt Options, dataset string, p
 		return
 	}
 	if err := e.markAway(ctx, opt.Night, p, res, res.nightState, nr); err != nil {
-		e.Log.Warn("cannot mark the tree members that are away; the night stays unfinished and the next start tries again",
+		e.Log.Warn("cannot mark the away members: the next start tries again",
 			"dataset", dataset, "members", awayNames(p.away(res, nil)), "err", err)
 		return
 	}
 	if _, err := opt.Night.Corrected(res.nightState, dataset); err != nil {
-		e.Log.Warn("cannot update the night state; the correction run repeats at the next start", "dataset", dataset, "err", err)
+		e.Log.Warn("cannot update the night state: correction repeats at the next start", "dataset", dataset, "err", err)
 	}
 }
 
@@ -238,7 +237,7 @@ func (p *Plan) movedKeys(n *night.Night) map[key]bool {
 
 // PendingMsg is the warning when a night's correction run did not
 // finish (crash, stop, budget) and runs before anything else.
-const PendingMsg = "unfinished night (crash or stop before its correction run finished): correction run first"
+const PendingMsg = "unfinished night: correcting it first"
 
 // CorrectPending runs the correction of an unfinished night n for
 // dataset d without opening any window: the tree is scanned,
@@ -279,7 +278,7 @@ func (e *Env) CorrectPending(ctx context.Context, d config.Dataset, configured [
 
 // UnfinishedMsg is what check and dry-run report about an unfinished
 // night (the same as the run logs when it corrects it).
-const UnfinishedMsg = "unfinished night (crash or stop before its correction run finished): the next run-once or daemon start corrects its window blocks first"
+const UnfinishedMsg = "unfinished night: the next run corrects it first"
 
 // Unfinished is one unfinished night or unreadable night state, for
 // check and dry-run.
@@ -301,7 +300,7 @@ func UnfinishedNights(stateDir string) []Unfinished {
 			"night_started", n.Started.Local().Format(logx.Second), "night_txg", n.Txg}})
 	}
 	for p, err := range bad {
-		out = append(out, Unfinished{p, "night state unreadable: the next run removes it, blocks written during that night's windows stay on the HDDs",
+		out = append(out, Unfinished{p, "night state unreadable: its window writes stay on the HDDs",
 			[]any{"pool", p, "err", err}})
 	}
 	return out

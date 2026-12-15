@@ -14,6 +14,10 @@
   prints the `zfs inherit` that undoes the SSD setting. The Debian
   package installs the commented template with `datasets: []` as its
   default config.
+- Messages are shorter: one line with the fact first (`not mounted,
+  skipped`, `pool full: skipped tonight`), "SSD" for where data is, no
+  uppercase window errors, fix lines only for the obvious next step; the
+  background moved to the guide (`check` has a Findings section).
 - Guide pages are about a fifth shorter (prose by a third): lists over
   prose, details linked instead of repeated.
 - Shorter config template: a few header lines and a one-line comment per

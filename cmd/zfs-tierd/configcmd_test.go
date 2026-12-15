@@ -243,7 +243,7 @@ func TestScanCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sc.pool) != 1 || !strings.HasPrefix(sc.pool[0].Msg, "ashift 9 is below 12") {
+	if len(sc.pool) != 1 || !strings.HasPrefix(sc.pool[0].Msg, "ashift 9 on ") {
 		t.Errorf("pool findings %+v", sc.pool)
 	}
 	var got []string
@@ -272,8 +272,7 @@ DATASET         ENABLED  SSD_VALUE  MIN_AGE  SIZE  PINNED  SNAPSHOTS  TREE
 tiertest/media  yes      16M        7d       any   -       move       1 filesystem
 tiertest/gone   yes      16M        24h      any   -       move       missing
 
-tiertest: ashift 9 is below 12: every block on the SSD may take more space than needed
-  zpool create -o ashift=12 ...   # ashift is fixed per vdev
+tiertest: ashift 9 on /var/tmp/tiertest/hdd1.img, mirror-1: slow on 4K disks
 `
 	if rc != 0 || !strings.HasPrefix(stdout, want[:strings.Index(want, "tiertest: ashift")]) {
 		t.Errorf("rc %d stderr %s\ngot\n%s\nwant prefix\n%s", rc, stderr, stdout, want)
@@ -287,7 +286,7 @@ tiertest: ashift 9 is below 12: every block on the SSD may take more space than 
 
 change: zfs-tierd config add|remove DATASET
 `
-	if !strings.HasSuffix(stdout, tail) || !strings.Contains(stdout, "\ntiertest: ashift 9 is below 12") {
+	if !strings.HasSuffix(stdout, tail) || !strings.Contains(stdout, "\ntiertest: ashift 9 on ") {
 		t.Errorf("got\n%s\nwant suffix\n%s", stdout, tail)
 	}
 	if b, _ := os.ReadFile(path); string(b) != existing {
@@ -382,7 +381,7 @@ func TestConfigOverviewLog(t *testing.T) {
 			`"max_size":"0","pinned":"","snapshot_shared":"move","filesystems":1}`,
 		`"msg":"configured dataset","dataset":"tiertest/gone",`,
 		`"tree":"missing"}`,
-		`"level":"WARN","msg":"ashift 9 is below 12`,
+		`"level":"WARN","msg":"ashift 9 on `,
 		`"msg":"dataset can be added","dataset":"tiertest/data","filesystems":3}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/nossb","reason":"special_small_blocks not set","fix":"zfs-tierd config add tiertest/nossb"}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/enc","reason":"locked, load the key first","fix":"zfs mount -l tiertest/enc"}`,
@@ -534,8 +533,8 @@ func TestConfigAddSSB(t *testing.T) {
 		plan := "config add will run:\n  zfs set special_small_blocks=16M tiertest/nossb\n" +
 			"tiertest/nossb: 1 child filesystem joins its tree:\n" +
 			"    tiertest/nossb/child\n" +
-			"WARNING: 1 zvol below tiertest/nossb would inherit special_small_blocks=16M; " +
-			"their writes stay on the SSD for good. To exclude them first:\n" +
+			"warning: 1 zvol below tiertest/nossb would inherit special_small_blocks=16M " +
+			"and stay on the SSD. To exclude them first:\n" +
 			"    zfs set special_small_blocks=0 tiertest/nossb/vm-1-disk-0\n"
 		if tc.flag == "" {
 			plan += "Continue? [y/N] "
@@ -625,9 +624,9 @@ func TestConfigHidesNoEffect(t *testing.T) {
 	_, stdout, _ := runConfig(t, poolFake(t), filepath.Join(t.TempDir(), "c.yaml"), "")
 	for _, w := range []string{
 		"  tiertest/data   tiertest/data/subvol-102-disk-0: dedup=on: zfs rewrite has no effect\n",
-		"                  zfs set dedup=off tiertest/data/subvol-102-disk-0   # affects only blocks written afterwards",
+		"                  zfs set dedup=off tiertest/data/subvol-102-disk-0   # moved files lose dedup",
 		"  tiertest/media  checksum=sha256 with compression: zfs rewrite has no effect (nopwrite)\n",
-		"                  zfs set checksum=on tiertest/media   # affects only blocks written afterwards; zfs rewrite counts",
+		"                  zfs set checksum=on tiertest/media\n",
 	} {
 		if !strings.Contains(stdout, w) {
 			t.Errorf("lacks %q:\n%s", w, stdout)
@@ -665,7 +664,7 @@ func TestConfigPoolVanishes(t *testing.T) {
 	// checks' findings on it are dropped.
 	r = &vanishRunner{Fake: poolFake(t), pool: "tiertest", trigger: propsCmd + "tiertest"}
 	rc, log = run(r, "tiertest/media")
-	for _, w := range []string{poolGoneMsg, `tiertest/media: not ready for tiering, not added  reason="pool tiertest was exported or destroyed while it was read"`} {
+	for _, w := range []string{poolGoneMsg, `tiertest/media: not ready for tiering, not added  reason="pool tiertest gone while it was read"`} {
 		if rc != 1 || !strings.Contains(log, w) {
 			t.Errorf("rc %d, missing %q in\n%s", rc, w, log)
 		}

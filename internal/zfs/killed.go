@@ -2,7 +2,6 @@ package zfs
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,11 +37,11 @@ const (
 func (e *KilledError) Error() string {
 	switch e.OOM {
 	case OOMYes:
-		return fmt.Sprintf("%s was killed by the OOM killer (signal 9): out of memory (OOM killer or MemoryMax)", e.Tool)
+		return e.Tool + " was killed: out of memory"
 	case OOMNo:
-		return fmt.Sprintf("%s was killed by SIGKILL from outside (not the OOM killer: the cgroup's oom_kill count did not change)", e.Tool)
+		return e.Tool + " was killed by SIGKILL (not the OOM killer)"
 	}
-	return fmt.Sprintf("%s was killed by SIGKILL (out of memory or killed externally)", e.Tool)
+	return e.Tool + " was killed by SIGKILL (out of memory?)"
 }
 
 func (e *KilledError) Unwrap() error { return e.Err }
@@ -124,7 +123,7 @@ const OOMHint = "zfs-tierd needs about 0.3 GB RAM per million files of the plann
 
 // OOMFix are the suggested remedies.
 var OOMFix = []string{
-	"systemctl edit zfs-tierd   # raise or remove MemoryMax= (e.g. MemoryMax=8G), or add Environment=GOGC=50",
+	"systemctl edit zfs-tierd   # raise MemoryMax=",
 }
 
 // Killed reports whether err wraps a *KilledError and returns the

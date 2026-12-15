@@ -190,7 +190,7 @@ func TestParseUnreachable(t *testing.T) {
 	if _, err := ParseUnreachable([]byte("garbage"), nil); err == nil {
 		t.Fatal("garbage accepted")
 	}
-	if m := (UnreachablePool{"susp", "SUSPENDED"}).Msg(); m != "pool susp is SUSPENDED: can't check it for open windows; recover runs again after the pool is back" {
+	if m := (UnreachablePool{"susp", "SUSPENDED"}).Msg(); m != "pool susp is SUSPENDED: its windows are closed once it is back" {
 		t.Errorf("msg %q", m)
 	}
 	if m := (UnreachablePool{"gone", NotImported}).Msg(); !strings.HasPrefix(m, "pool gone is not imported: ") {

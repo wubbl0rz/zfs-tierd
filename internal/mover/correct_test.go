@@ -275,7 +275,7 @@ func TestCorrectRecheck(t *testing.T) {
 	if err != nil || finished {
 		t.Fatal(finished, err)
 	}
-	if len(r.cmds("zfs rewrite")) != 0 || !strings.Contains(logs.String(), "correction run stopped at its time budget") ||
+	if len(r.cmds("zfs rewrite")) != 0 || !strings.Contains(logs.String(), "correction run hit its time budget") ||
 		!strings.Contains(logs.String(), "files_left=4") {
 		t.Errorf("budget: rewrites %q\n%s", r.cmds("zfs rewrite"), logs)
 	}

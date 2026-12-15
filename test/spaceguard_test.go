@@ -29,8 +29,7 @@ func TestSpaceGuardQuota(t *testing.T) {
 	if strings.Contains(r.raw, "quota exceeded") {
 		t.Errorf("quota exceeded:\n%s", r.raw)
 	}
-	cut := r.must(t, "not enough space to move everything: moving data shared with snapshots or block clones stores it a "+
-		"second time (the old copy stays until the snapshots are destroyed); files that do not fit stay on the SSD tonight")
+	cut := r.must(t, "not enough space: files stay on the SSD tonight")
 	if cut.str("level") != "WARN" || cut.num("files") != 1 || !strings.Contains(cut.str("limits"), "quota of "+ds) {
 		t.Errorf("cut: %v", cut)
 	}
@@ -41,8 +40,7 @@ func TestSpaceGuardQuota(t *testing.T) {
 
 	// check notes the tight room (no inventory needed).
 	c := cli(t, nil, "--config", cfg, "check")
-	if !hasPrefixRecord(c, "space guard: moving data shared with snapshots stores it a second time, and this tree member has "+
-		"less room than it references; the mover moves only what fits and warns when it leaves files on the SSD") {
+	if !hasPrefixRecord(c, "little room: data shared with snapshots is stored twice when moved") {
 		t.Errorf("check: no space note:\n%s", c.raw)
 	}
 
@@ -81,8 +79,8 @@ func TestCheckpointAndRemoval(t *testing.T) {
 		t.Errorf("run-once with checkpoint: %s", h)
 	}
 	r := cli(t, nil, "--config", cfg, "check")
-	expectRecord(t, r, "pool has a checkpoint: blocks the mover moves stay on the SSD as well until it is discarded, so the mover leaves the pool alone",
-		"WARN", pool, "zpool checkpoint -d "+pool+"   # discard it (often forgotten after an upgrade); the mover skips the pool until then")
+	expectRecord(t, r, "pool has a checkpoint: skipped until it is discarded",
+		"WARN", pool, "zpool checkpoint -d "+pool+"   # irreversible: no rewind after it")
 	run(t, "zpool", "checkpoint", "-d", "-w", pool)
 
 	// Removal of one special vdev, held by the tunable.
@@ -97,8 +95,7 @@ func TestCheckpointAndRemoval(t *testing.T) {
 		t.Errorf("dry-run during removal: %s", h)
 	}
 	r = cli(t, nil, "--config", cfg, "check")
-	expectRecord(t, r, "a device removal (zpool remove) is running: the mover leaves the pool alone until it is done",
-		"WARN", pool, "zpool status "+pool+"   # the mover waits for the next night after it is done")
+	expectRecord(t, r, "device removal running: pool skipped until done", "WARN", pool, "zpool status "+pool)
 	os.WriteFile(suspend, []byte("0"), 0o644)
 	run(t, "zpool", "wait", "-t", "remove", pool)
 
@@ -132,15 +129,14 @@ func TestBlockCloned(t *testing.T) {
 	cfg := config(t, ds, "rewrite_flags:\n  skip_cloned: off\n")
 
 	c := cli(t, nil, "--config", cfg, "check")
-	if !hasPrefixRecord(c, "pool has block-cloned data (cp --reflink=auto is the default of coreutils 9): zfs rewrite without -C copies "+
-		"clones in tiered datasets apart; a copy into an untiered dataset keeps its blocks on the SSD for good, the mover never moves it") {
+	if !hasPrefixRecord(c, "block clones in the pool: zfs rewrite without -C copies them apart") {
 		t.Errorf("check: no bclone note:\n%s", c.raw)
 	}
 	r := runOnce(t, cfg)
-	if p := r.must(t, "block-cloned data will be copied apart: zfs rewrite without -C stores each clone separately on the HDDs"); p.str("bytes") != "16.0 MiB" {
+	if p := r.must(t, "block clones will be copied apart"); p.str("bytes") != "16.0 MiB" {
 		t.Errorf("plan: %v", p)
 	}
-	if m := r.must(t, "block-cloned data were copied apart (now stored separately on the HDDs)"); m.str("bytes") != "16.0 MiB" {
+	if m := r.must(t, "block clones copied apart"); m.str("bytes") != "16.0 MiB" {
 		t.Errorf("moved: %v", m)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onHDD, "b.bin": onHDD})

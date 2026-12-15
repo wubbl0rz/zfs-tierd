@@ -326,7 +326,7 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		if out != nil {
 			out.Println("mover is running, nothing to do")
 		}
-		log.Info("mover is running, its windows are legitimate; nothing to do")
+		log.Info("a run is active: its windows are not from a crash")
 		return 0
 	}
 	if err != nil {
@@ -388,7 +388,7 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 func reportReceived(ctx context.Context, log *slog.Logger, c *zfs.Client, pools map[string]bool) {
 	ws, err := c.ReceivedWindows(ctx)
 	if err != nil {
-		log.Warn("cannot list received tiering window journals", "err", err)
+		log.Warn("cannot list received window journals", "err", err)
 		return
 	}
 	for _, w := range ws {
@@ -414,7 +414,7 @@ func reportReceived(ctx context.Context, log *slog.Logger, c *zfs.Client, pools 
 func reportUnclosed(ctx context.Context, log *slog.Logger, c *zfs.Client, sc *zfs.Scope, otherPools bool) {
 	ws, err := c.OpenWindows(ctx)
 	if err != nil {
-		log.Warn("cannot list open tiering windows", "err", err)
+		log.Warn("cannot list open windows", "err", err)
 	}
 	pools := sc.Pools()
 	var us []zfs.Unclosed

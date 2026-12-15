@@ -66,18 +66,17 @@ type MarkerState struct {
 
 // Messages about pending markers (check, dry-run and the runs).
 const (
-	MarkerPendingMsg    = "tree member was away during a night: its files written during the windows are corrected when it is back"
-	MarkerForeignMsg    = "pending correction marker of another pool (received with zfs send, or copied): the runs remove it"
-	MarkerForeignOutMsg = "pending correction marker of another pool on a filesystem outside every configured tree: left alone"
-	MarkerInvalidMsg    = "invalid pending correction marker: zfs-tierd leaves it alone"
-	MarkerUnrecordedMsg = "pending correction marker that zfs-tierd did not record (set by hand or by someone allowed to set user properties): " +
-		"not trusted, nothing is corrected"
-	MarkerOrphanMsg   = "pending correction marker on a filesystem outside every configured tree: nothing corrects it; removing the property drops it"
-	MarkerDroppedMsg  = "pending correction record dropped: the filesystem is outside every configured tree and its marker property was removed"
-	MarkerGoneMsg     = "pending correction record of a filesystem that no longer exists (destroyed, or the pool was recreated): dropped"
-	MarkerPropGoneMsg = "pending correction marker property removed, but the state directory records the member: it is still corrected"
-	MarkerReguidMsg   = "pool GUID changed since a tree member was marked (zpool reguid?): the dataset GUID matches, the member is still corrected"
-	MarkerDoneMsg     = "files a tree member got during the windows while it was away are corrected, marker removed"
+	MarkerPendingMsg    = "member away during a night: corrected when back"
+	MarkerForeignMsg    = "correction marker of another pool: the next run removes it"
+	MarkerForeignOutMsg = "correction marker of another pool outside the trees: ignored"
+	MarkerInvalidMsg    = "invalid correction marker: ignored"
+	MarkerUnrecordedMsg = "correction marker not set by zfs-tierd: ignored"
+	MarkerOrphanMsg     = "correction marker outside the trees: nothing corrects it"
+	MarkerDroppedMsg    = "correction record dropped: outside the trees"
+	MarkerGoneMsg       = "correction record of a missing filesystem: dropped"
+	MarkerPropGoneMsg   = "correction marker removed by hand: still corrected"
+	MarkerReguidMsg     = "pool GUID changed (zpool reguid?): member still corrected"
+	MarkerDoneMsg       = "away members corrected, marker removed"
 )
 
 // PoolMarkers lists the pending markers of pool: the properties (one
@@ -243,8 +242,8 @@ func (s MarkerState) Drop() bool {
 }
 
 // AwayUnreadableMsg: the record of the away members cannot be parsed.
-const AwayUnreadableMsg = "pending correction record unreadable: members away during earlier nights are not corrected; the next run removes it"
+const AwayUnreadableMsg = "correction record unreadable: away members not corrected"
 
 // MarkerKeptMsg: a recorded member that is back was left out of its
 // marker correction by the plan; the record stays.
-const MarkerKeptMsg = "pending marker correction of a tree member waits: the member is skipped"
+const MarkerKeptMsg = "member skipped: its correction is pending"

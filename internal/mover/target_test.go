@@ -305,7 +305,7 @@ func TestGuardSSD(t *testing.T) {
 	p.guardSSD(&spaceUse{}, false)
 	s := &p.Selection
 	if len(s.Correct) != 2 || s.Correct[1].Bytes != 10*M || s.Cut == nil || !s.Cut.ToSSD || s.Cut.Files != 1 ||
-		!strings.Contains(s.Cut.Limits[0], "special vdev of pool tank: 700.0 MiB used of 1000.0 MiB, data limit 750.0 MiB") {
+		!strings.Contains(s.Cut.Limits[0], "SSD of pool tank: 700.0 MiB used of 1000.0 MiB, data limit 750.0 MiB") {
 		t.Fatalf("cut: %+v %+v", s.Correct, s.Cut)
 	}
 	if tt := s.Targets[0]; tt.NoSpace != 1 || tt.Move.Files != 2 || tt.Move.Bytes != 30*M {
@@ -349,7 +349,7 @@ func TestResolveTargets(t *testing.T) {
 		filepath.Join(root, "link/sub/f"): "leads through the symlink " + filepath.Join(root, "link"),
 		filepath.Join(root, "flink"):      "is a symlink",
 		filepath.Join(outside, "x"):       "not inside a configured, enabled dataset tree (configured: tank/d)",
-		root:                              "is the mountpoint of tank/d (a whole filesystem only with: zfs-tierd move --target <ssd|hdd> --dataset tank/d)",
+		root:                              "is the mountpoint of tank/d (zfs-tierd move --target ssd|hdd --dataset tank/d)",
 		filepath.Join(root, "nope"):       "no such file or directory",
 	} {
 		_, err := res.Path(ctx, arg)
@@ -361,7 +361,7 @@ func TestResolveTargets(t *testing.T) {
 	// A skipped member's files are refused with its reason.
 	os.MkdirAll(filepath.Join(root, "locked"), 0o755)
 	write(t, filepath.Join(root, "locked/y"), 1)
-	if _, err := res.Path(ctx, filepath.Join(root, "locked/y")); err == nil || !strings.Contains(err.Error(), "which the mover skips: locked") {
+	if _, err := res.Path(ctx, filepath.Join(root, "locked/y")); err == nil || !strings.Contains(err.Error(), "lies on tank/d/locked: locked") {
 		t.Errorf("locked member: %v", err)
 	}
 
@@ -372,7 +372,7 @@ func TestResolveTargets(t *testing.T) {
 	for arg, want := range map[string]string{
 		"tank/off":     "disabled",
 		"tank/other":   "not a configured dataset or a filesystem of a configured tree",
-		ds + "/locked": "the mover skips this filesystem: locked",
+		ds + "/locked": "locked (key not loaded), skipped",
 	} {
 		if _, err := res.Dataset(ctx, arg); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("--dataset %s: %v, want %q", arg, err, want)

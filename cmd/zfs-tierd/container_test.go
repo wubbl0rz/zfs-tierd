@@ -24,7 +24,7 @@ func TestRefuseContainer(t *testing.T) {
 		log := slog.New(slog.NewTextHandler(&logs, nil))
 		code, refused := refuseContainer(log, nil, cmd, lxc)
 		if code != 2 || !refused || !strings.Contains(logs.String(), "level=ERROR") ||
-			!strings.Contains(logs.String(), "running inside a container (lxc, detected by systemd-detect-virt --container) is not supported") ||
+			!strings.Contains(logs.String(), "running inside a container (lxc, detected by systemd-detect-virt --container): not supported") ||
 			!strings.Contains(logs.String(), "fix=\"run zfs-tierd on the host") {
 			t.Errorf("%s: code %d refused %v\n%s", cmd, code, refused, logs.String())
 		}

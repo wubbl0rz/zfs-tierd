@@ -11,10 +11,7 @@ import (
 // Messages about kernel file servers, whose writers the open-file check
 // may not see.
 const (
-	KernelNFSMsg = "the kernel NFS server exports files of this dataset with NFSv3 enabled: files written over NFSv3 are seen " +
-		"as open only while nfsd keeps them open (about 2 s after a write; NFSv4 opens are seen) and may be moved while written; the data is safe (concurrent writes win) and a file " +
-		"changed during a zfs rewrite -P is rewritten without -P (incremental sends stay complete)"
-	KernelNFSFix = "NFSv4 only: set vers3=n in the [nfsd] section of /etc/nfs.conf, then systemctl restart nfs-server   # optional"
+	KernelNFSMsg = "NFSv3 export: files written over NFSv3 may be moved while open (data safe)"
 )
 
 // KernelShareMsgs are the INFO records about the kernel file servers
@@ -30,14 +27,14 @@ func KernelShareMsgs(dataset string, mountpoints []string, shares []scan.KernelS
 		by[s.Server] = append(by[s.Server], p)
 	}
 	var out []PatternMsg
-	for _, x := range []struct{ server, msg, fix string }{
-		{scan.ServerNFSv3, KernelNFSMsg, KernelNFSFix},
+	for _, x := range []struct{ server, msg string }{
+		{scan.ServerNFSv3, KernelNFSMsg},
 	} {
 		paths := by[x.server]
 		if len(paths) == 0 {
 			continue
 		}
-		out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: x.msg, Fix: x.fix,
+		out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: x.msg,
 			Attrs: []any{"dataset", dataset, "exports", strings.Join(paths, ", ")},
 			Text:  fmt.Sprintf("%s: %s", x.msg, strings.Join(paths, ", "))})
 	}

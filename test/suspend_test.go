@@ -89,8 +89,8 @@ func TestSuspendedPool(t *testing.T) {
 		t.Errorf("recover on a suspended pool: exit %d\n%s", r.code, r.raw)
 	}
 	for _, msg := range []string{
-		"pool " + pool + " is SUSPENDED: can't check it for open windows; recover runs again after the pool is back",
-		"pool " + throwawayPrefix + "notimported is not imported: can't check it for open windows; recover runs again after the pool is back",
+		"pool " + pool + " is SUSPENDED: its windows are closed once it is back",
+		"pool " + throwawayPrefix + "notimported is not imported: its windows are closed once it is back",
 	} {
 		if l := r.find(msg); l == nil || l.str("level") != "WARN" {
 			t.Errorf("no warning %q:\n%s", msg, r.raw)
@@ -102,10 +102,10 @@ func TestSuspendedPool(t *testing.T) {
 	}
 
 	r = cli(t, nil, "--config", cfg, "check")
-	if l := r.find("pool is SUSPENDED: the mover leaves it alone until it is ONLINE again; open tiering windows on it can't be seen, recover closes them once the pool is back"); l == nil {
+	if l := r.find("pool SUSPENDED: skipped until ONLINE, its windows are unknown"); l == nil {
 		t.Errorf("check:\n%s", r.raw)
 	}
-	if r.find("pool not found (not imported?): open tiering windows on it can't be seen or closed until it is imported") == nil {
+	if r.find("pool not imported: its windows are unknown") == nil {
 		t.Errorf("check, missing pool:\n%s", r.raw)
 	}
 
@@ -119,8 +119,8 @@ func TestSuspendedPool(t *testing.T) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	r = cli(t, nil, "--config", cfg, "recover")
-	if r.code != 0 || r.find("closed window left open by a crash") == nil || r.find("pool "+pool+" is SUSPENDED: can't check it for open windows; recover runs again after the pool is back") != nil ||
-		r.find("pool "+throwawayPrefix+"notimported is not imported: can't check it for open windows; recover runs again after the pool is back") == nil {
+	if r.code != 0 || r.find("closed window left open by a crash") == nil || r.find("pool "+pool+" is SUSPENDED: its windows are closed once it is back") != nil ||
+		r.find("pool "+throwawayPrefix+"notimported is not imported: its windows are closed once it is back") == nil {
 		t.Errorf("recover after resume: exit %d\n%s", r.code, r.raw)
 	}
 	if v := strings.TrimSpace(run(t, "zfs", "get", "-H", "-o", "value,source", "special_small_blocks", ds)); v != "1048576\tlocal" && v != "1M\tlocal" {

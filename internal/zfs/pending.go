@@ -41,20 +41,20 @@ func (p Pending) String() string {
 func ParsePending(s string) (Pending, error) {
 	f := strings.Split(s, ",")
 	if len(f) != 3 {
-		return Pending{}, fmt.Errorf("invalid pending marker %q", s)
+		return Pending{}, fmt.Errorf("invalid correction marker %q", s)
 	}
 	var n [3]uint64
 	for i, v := range f {
 		if v == "" || len(v) > 20 || (len(v) > 1 && v[0] == '0') || strings.Trim(v, "0123456789") != "" {
-			return Pending{}, fmt.Errorf("invalid pending marker %q", s)
+			return Pending{}, fmt.Errorf("invalid correction marker %q", s)
 		}
 		var err error
 		if n[i], err = strconv.ParseUint(v, 10, 64); err != nil {
-			return Pending{}, fmt.Errorf("invalid pending marker %q: %w", s, err)
+			return Pending{}, fmt.Errorf("invalid correction marker %q: %w", s, err)
 		}
 	}
 	if n[0] == 0 || n[1] == 0 || n[2] == 0 || n[2] > 1<<40 {
-		return Pending{}, fmt.Errorf("invalid pending marker %q: value out of range", s)
+		return Pending{}, fmt.Errorf("invalid correction marker %q: value out of range", s)
 	}
 	return Pending{GUID: n[0], Txg: n[1], Start: time.Unix(int64(n[2]), 0)}, nil
 }

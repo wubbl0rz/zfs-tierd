@@ -104,7 +104,7 @@ func (sc *poolScan) notRoot(name string) string {
 		return "pool has no special vdev"
 	}
 	if sc.vanished[pool] {
-		return "pool " + pool + " was exported or destroyed while it was read"
+		return "pool " + pool + " gone while it was read"
 	}
 	return "missing"
 }
@@ -240,7 +240,7 @@ func withSSB(props map[string]zfs.Prop, v config.Size) map[string]zfs.Prop {
 }
 
 // poolGoneMsg: a pool vanished during the scan.
-const poolGoneMsg = "pool gone while it was read (exported or destroyed?), skipped"
+const poolGoneMsg = "pool gone while it was read, skipped"
 
 // addSSB is the special_small_blocks config add sets on a dataset that
 // is not ready: 16M, the maximum, covers every recordsize.

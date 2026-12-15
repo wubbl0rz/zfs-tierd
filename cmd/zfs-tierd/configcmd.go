@@ -59,7 +59,7 @@ func openConfigFile(log *slog.Logger, path string) (*configFile, bool) {
 		return nil, false
 	}
 	if f.configured, err = config.DatasetNames(f.old); err != nil {
-		log.Error("cannot read the datasets of the config; fix it", "path", p, "err", err)
+		log.Error("cannot read the datasets of the config", "path", p, "err", err)
 		return nil, false
 	}
 	return f, true
@@ -610,17 +610,17 @@ func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		if len(t.Volumes) == 0 {
 			continue
 		}
-		warn := "WARNING:"
+		warn := "warning:"
 		if out != nil {
 			warn = out.Red(warn)
 		}
-		p("%s %s below %s would inherit %s=%s; their writes stay on the SSD for good. To exclude them first:\n",
+		p("%s %s below %s would inherit %s=%s and stay on the SSD. To exclude them first:\n",
 			warn, ui.Plural(len(t.Volumes), "zvol"), shell.Quote(d.name), zfs.PropSpecialSmallBlocks, v)
 		for _, z := range t.Volumes {
 			fix := fmt.Sprintf("zfs set %s=0 %s", zfs.PropSpecialSmallBlocks, shell.Quote(z.Name))
 			p("    %s\n", fix)
 			if out == nil {
-				log.Warn("zvol would inherit special_small_blocks; its writes stay on the SSD for good",
+				log.Warn("zvol would inherit special_small_blocks and stay on the SSD",
 					"dataset", d.name, "zvol", z.Name, "fix", fix)
 			}
 		}

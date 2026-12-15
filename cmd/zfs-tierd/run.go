@@ -144,7 +144,7 @@ func runWindows(ctx context.Context, log *slog.Logger, c *zfs.Client, lockPath s
 	busy := map[string]string{}
 	ws, err := c.OpenWindows(ctx)
 	if err != nil {
-		log.Warn("cannot list open tiering windows", "err", err)
+		log.Warn("cannot list open windows", "err", err)
 	}
 	for _, w := range ws {
 		busy[w.Dataset] = w.Raw
@@ -168,7 +168,7 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		if out != nil {
 			out.Println("another zfs-tierd run is active, not starting")
 		} else {
-			log.Warn("another zfs-tierd run is active; not starting")
+			log.Warn("another zfs-tierd run is active, not starting")
 		}
 		return 0
 	}
@@ -626,7 +626,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		// failed a rewrite, which makes the exit code 1.
 		showProgress(out, "")
 		r.g.stopped(d.Pool(), ps.Reason)
-		log.Warn("no more work on this pool tonight", "pool", d.Pool(), "dataset", d.Name, "reason", ps.Reason, "err", err)
+		log.Warn("pool skipped tonight", "pool", d.Pool(), "dataset", d.Name, "reason", ps.Reason, "err", err)
 	case err != nil:
 		showProgress(out, "")
 		log.Error("mover stopped for dataset", "dataset", d.Name, "err", err)
@@ -741,9 +741,9 @@ func logStopped(log *slog.Logger, dataset string, err error) {
 // journal).
 func abortMsg(err error) string {
 	if errors.Is(err, zfs.ErrJournalNotRemoved) {
-		return "aborting run: a tiering window is closed but its journal could not be removed"
+		return "run aborted: window closed, but its journal could not be removed"
 	}
-	return "aborting run: a tiering window could not be closed"
+	return "run aborted: a window could not be closed"
 }
 
 // logPlanError logs a failed plan: as out of memory with the sizing

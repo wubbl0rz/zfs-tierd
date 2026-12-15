@@ -89,11 +89,8 @@ func TestDetectNoProc(t *testing.T) {
 
 func TestMsg(t *testing.T) {
 	m := Result{Name: "lxc", By: "systemd-detect-virt --container"}.Msg()
-	for _, want := range []string{"running inside a container (lxc, detected by systemd-detect-virt --container) is not supported",
-		"/dev/zfs", "zdb reads the vdevs directly", "PID namespace", "privileged root"} {
-		if !strings.Contains(m, want) {
-			t.Errorf("message lacks %q: %s", want, m)
-		}
+	if want := "running inside a container (lxc, detected by systemd-detect-virt --container): not supported"; m != want {
+		t.Errorf("message %q, want %q", m, want)
 	}
 }
 

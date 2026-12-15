@@ -188,8 +188,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 func takeMoveLock(log *slog.Logger, lockPath string) (*lock.Lock, error) {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
-		log.Error("another zfs-tierd run holds the lock (the daemon's nightly run, run-once or another move): not starting",
-			"lock", lockPath, "fix", "try again when it is done: journalctl -u zfs-tierd -f")
+		log.Error("another zfs-tierd run is active, not starting", "lock", lockPath)
 		return nil, err
 	}
 	if err != nil {
@@ -232,7 +231,7 @@ func refuseMove(log *slog.Logger, plans []*planned) (code int, done bool) {
 		return 1, true
 	}
 	if ssdFull(plans) {
-		log.Error("refused: nothing fits on the SSD (see the warning above for the numbers)")
+		log.Error("nothing fits on the SSD: nothing moved")
 		return 1, true
 	}
 	return 0, false
@@ -245,8 +244,7 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 	if a.dryRun || a.yes || tty {
 		return 0, true
 	}
-	msg := "move shows an overview and asks before it starts, but stdin is not a terminal: pass --yes to start without asking"
-	log.Error(msg, "fix", "zfs-tierd move --dry-run ...   # to see the overview only")
+	log.Error("stdin is not a terminal: pass --yes to start without asking")
 	return 2, false
 }
 
@@ -484,8 +482,8 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			for _, c := range pd.p.Selection.Correct {
 				add += c.Bytes
 			}
-			note("special vdev of pool %s: %s used of %s, data limit %s; after the move about %s",
-				pd.p.Pool, mover.HumanBytes(sp.Alloc), mover.HumanBytes(sp.Size), mover.HumanBytes(sp.DataLimit()), mover.HumanBytes(sp.Alloc+add))
+			note("SSD of %s: %s used, about %s after the move (limit %s)",
+				pd.p.Pool, mover.HumanBytes(sp.Alloc), mover.HumanBytes(sp.Alloc+add), mover.HumanBytes(sp.DataLimit()))
 		}
 	}
 	var warns []string
@@ -493,11 +491,11 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		for _, pd := range plans {
 			age := time.Duration(pd.d.Rules.MinAge)
 			if age == 0 {
-				warns = append(warns, fmt.Sprintf("min_age of %s is 0: nothing keeps the targets on the SSD, the next night moves them to the HDDs again", pd.d.Name))
+				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
 				continue
 			}
-			note("kept on the SSD for min_age (%s) of %s: the nights leave them alone until %s",
-				age, pd.d.Name, time.Now().Add(age).Format(logx.Minute))
+			note("stays on the SSD until %s (min_age %s of %s)",
+				time.Now().Add(age).Format(logx.Minute), age, pd.d.Name)
 		}
 	}
 
@@ -611,7 +609,7 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 		log.Warn(mover.KeepUnreadableMsg+"; replaced", "err", corrupt)
 	}
 	if err != nil {
-		log.Warn("cannot save the keep list: the next night may move the targets to the HDDs again", "err", err)
+		log.Warn("cannot save the keep list: the next night may move them back", "err", err)
 		return
 	}
 	for _, e := range add {

@@ -72,7 +72,7 @@ func (p propJSON) source() (string, error) {
 }
 
 // errTruncated explains a zfs get -j output that is not complete JSON.
-var errTruncated = errors.New("zfs get -j output is not valid JSON (zfs ends it early at a property value that is not valid UTF-8)")
+var errTruncated = errors.New("zfs get -j output is not valid JSON (a property value not valid UTF-8?)")
 
 // parseGetJSON parses `zfs get -j -p` into the datasets in output order
 // (zfs's order: parents before children) and their properties in the

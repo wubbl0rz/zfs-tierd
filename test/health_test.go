@@ -106,8 +106,8 @@ func TestHealthGate(t *testing.T) {
 		t.Error("a skipped run saved the baseline")
 	}
 	r := cli(t, nil, "--config", cfg, "check")
-	expectRecord(t, r, "a scrub is running: the mover leaves the pool alone until it is done", "WARN", pool,
-		"zpool status "+pool+"   # the mover waits for the next night after it is done")
+	expectRecord(t, r, "scrub running: pool skipped until done", "WARN", pool,
+		"zpool status "+pool)
 	expectPlaces(t, placementPool(t, pool, ds, mp), onSSDAll)
 	// A paused scrub does no I/O: the pool is fine.
 	run(t, "zpool", "scrub", "-p", pool)
@@ -128,7 +128,7 @@ func TestHealthGate(t *testing.T) {
 		t.Errorf("run-once degraded: %s", h)
 	}
 	r = cli(t, nil, "--config", cfg, "check")
-	expectRecord(t, r, "pool is DEGRADED: the mover leaves it alone until it is ONLINE again", "WARN", pool, "zpool status -v "+pool)
+	expectRecord(t, r, "pool DEGRADED: skipped until ONLINE", "WARN", pool, "zpool status -v "+pool)
 	expectPlaces(t, placementPool(t, pool, ds, mp), onSSDAll)
 
 	// Resilver running after zpool online (held by the tunable).
@@ -179,7 +179,7 @@ func TestHealthGate(t *testing.T) {
 	r = cli(t, nil, "--config", cfg, "check")
 	found := false
 	for _, rec := range r.logs {
-		if strings.HasPrefix(rec.msg(), "pool has errors (mirror-0/h2 checksum") && strings.Contains(rec.msg(), "they went up since the last run") &&
+		if strings.HasPrefix(rec.msg(), "pool has errors (mirror-0/h2 checksum") && strings.Contains(rec.msg(), "up since the last run") &&
 			rec.str("level") == "WARN" {
 			found = true
 		}
@@ -225,14 +225,11 @@ func TestRewriteSafety(t *testing.T) {
 	if r.code != 1 {
 		t.Errorf("check exit %d", r.code)
 	}
-	expectRecord(t, r, "zfs rewrite has no effect on "+nop+": checksum=sha256 with compression=lz4 lets ZFS skip unchanged blocks "+
-		"(nopwrite, OpenZFS #19372); the mover cannot move its files", "ERROR", nop,
-		"zfs set checksum=on "+nop+"   # affects only blocks written afterwards; zfs rewrite counts, so the mover moves the existing files then")
-	expectRecord(t, r, "zfs rewrite has no effect on "+tree+"/dd: with dedup=on rewritten blocks stay where they are "+
-		"(OpenZFS PR #19389); the mover cannot move its files", "ERROR", tree,
-		"zfs set dedup=off "+tree+"/dd   # affects only blocks written afterwards; zfs rewrite counts, so the mover moves the existing files then (they lose deduplication)")
-	note := r.find("encrypted, moved without -P: " + tree + "/enc. zfs rewrite -P on an encrypted dataset breaks raw incremental sends on this ZFS " +
-		"(the replica cannot be mounted, OpenZFS #19366, fixed in no release yet); without -P, replicas fed by incremental zfs send receive the moved data again")
+	expectRecord(t, r, nop+": checksum=sha256 with compression=lz4, zfs rewrite has no effect: skipped", "ERROR", nop,
+		"zfs set checksum=on "+nop)
+	expectRecord(t, r, tree+"/dd: dedup=on, zfs rewrite has no effect: skipped", "ERROR", tree,
+		"zfs set dedup=off "+tree+"/dd   # moved files lose dedup")
+	note := r.find("encrypted, moved without -P (sends grow): " + tree + "/enc")
 	if note == nil || note.str("level") != "INFO" {
 		t.Errorf("no encryption note:\n%s", r.raw)
 	}
@@ -254,9 +251,8 @@ func TestRewriteSafety(t *testing.T) {
 	b, _ := os.ReadFile(cfg)
 	os.WriteFile(on, []byte(strings.Replace(string(b), "datasets:\n", "rewrite_flags:\n  physical: on\ndatasets:\n", 1)), 0o644)
 	r = cli(t, nil, "--config", on, "check")
-	expectRecord(t, r, tree+"/enc is encrypted and rewrite_flags.physical is on: zfs rewrite -P on an encrypted dataset breaks raw incremental "+
-		"sends on this ZFS (the replica cannot be mounted, OpenZFS #19366, fixed in no release yet), so the mover refuses it", "ERROR", tree,
-		"set rewrite_flags.physical: auto in the config   # encrypted datasets are then moved without -P")
+	expectRecord(t, r, tree+"/enc: encrypted and rewrite_flags.physical is on: skipped", "ERROR", tree,
+		"rewrite_flags.physical: auto   # in the config")
 	r = cli(t, nil, "--config", on, "--now", "run-once")
 	skipped := false
 	for _, rec := range r.logs {

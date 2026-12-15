@@ -41,21 +41,17 @@ func (s Safety) NoEffect(name string, props map[string]zfs.Prop) *Refusal {
 	dedup := props["dedup"].Value
 	if dedup != "" && dedup != "off" && !s.Kmod.Has(zfs.FixDedup) {
 		return &Refusal{Member: name,
-			Msg: fmt.Sprintf("zfs rewrite has no effect on %s: with dedup=%s rewritten blocks stay where they are "+
-				"(OpenZFS PR #19389); the mover cannot move its files", name, dedup),
+			Msg:   fmt.Sprintf("%s: dedup=%s, zfs rewrite has no effect: skipped", name, dedup),
 			Short: "dedup=" + dedup + ": zfs rewrite has no effect",
-			Fix: []string{fmt.Sprintf("zfs set dedup=off %s   # affects only blocks written afterwards; zfs rewrite counts, "+
-				"so the mover moves the existing files then (they lose deduplication)", shell.Quote(name))},
+			Fix:   []string{fmt.Sprintf("zfs set dedup=off %s   # moved files lose dedup", shell.Quote(name))},
 		}
 	}
 	ck, comp := props["checksum"].Value, props["compression"].Value
 	if nopwriteChecksums[ck] && comp != "" && comp != "off" && !s.Kmod.Has(zfs.FixNopwrite) {
 		return &Refusal{Member: name,
-			Msg: fmt.Sprintf("zfs rewrite has no effect on %s: checksum=%s with compression=%s lets ZFS skip "+
-				"unchanged blocks (nopwrite, OpenZFS #19372); the mover cannot move its files", name, ck, comp),
+			Msg:   fmt.Sprintf("%s: checksum=%s with compression=%s, zfs rewrite has no effect: skipped", name, ck, comp),
 			Short: fmt.Sprintf("checksum=%s with compression: zfs rewrite has no effect (nopwrite)", ck),
-			Fix: []string{fmt.Sprintf("zfs set checksum=on %s   # affects only blocks written afterwards; zfs rewrite counts, "+
-				"so the mover moves the existing files then", shell.Quote(name))},
+			Fix:   []string{"zfs set checksum=on " + shell.Quote(name)},
 		}
 	}
 	return nil
@@ -76,10 +72,6 @@ func (s Safety) NoPhysical(props map[string]zfs.Prop) bool {
 	return Encrypted(props) && !s.Kmod.Has(zfs.FixEncryptedPhysical)
 }
 
-// EncryptedPhysicalMsg explains why encrypted datasets never get -P.
-const EncryptedPhysicalMsg = "zfs rewrite -P on an encrypted dataset breaks raw incremental sends on this ZFS " +
-	"(the replica cannot be mounted, OpenZFS #19366, fixed in no release yet)"
-
 // Refuse returns why the mover must not rewrite filesystem name at all,
 // nil if it may: rewrite has no effect there, or rewrite_flags.physical
 // is on and the filesystem is encrypted (-P is never used there, and on
@@ -90,10 +82,9 @@ func (s Safety) Refuse(name string, props map[string]zfs.Prop) *Refusal {
 	}
 	if s.Physical == "on" && s.NoPhysical(props) {
 		return &Refusal{Member: name,
-			Msg: fmt.Sprintf("%s is encrypted and rewrite_flags.physical is on: %s, so the mover refuses it",
-				name, EncryptedPhysicalMsg),
+			Msg:   name + ": encrypted and rewrite_flags.physical is on: skipped",
 			Short: "encrypted, and rewrite_flags.physical is on",
-			Fix:   []string{"set rewrite_flags.physical: auto in the config   # encrypted datasets are then moved without -P"},
+			Fix:   []string{"rewrite_flags.physical: auto   # in the config"},
 		}
 	}
 	return nil

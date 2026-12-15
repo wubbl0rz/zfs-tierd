@@ -64,7 +64,7 @@ func (g *guard) slow(cmd string, took time.Duration) {
 		return
 	}
 	ps.slow = cmd
-	g.log.Warn(fmt.Sprintf("%s took %s (limit %s; dying disk?): no more work on pool %s tonight",
+	g.log.Warn(fmt.Sprintf("%s took %s (limit %s): pool %s skipped tonight",
 		cmd, took.Round(time.Second), zfs.SlowCommand, g.cur), "pool", g.cur, "command", cmd, "took", took.Round(time.Millisecond))
 }
 
@@ -105,7 +105,7 @@ func (g *guard) enter(ctx context.Context, pool string) (skip string, failed boo
 		return "interrupted", false
 	}
 	if err != nil {
-		g.log.Error("cannot read pool health; pool skipped", "pool", pool, "err", err)
+		g.log.Error("cannot read pool health: pool skipped", "pool", pool, "err", err)
 		ps.skip = "pool health unknown"
 		return ps.skip, true
 	}
@@ -177,7 +177,7 @@ func (g *guard) check(pool string) func(ctx context.Context) error {
 			// the start (enter) the run fails, so it is no
 			// *PoolStopError (those are warnings, exit 0).
 			// The pool still gets no more work tonight.
-			err = fmt.Errorf("cannot read pool health of %s, no more work on this pool tonight: %w", pool, err)
+			err = fmt.Errorf("cannot read pool health of %s, pool skipped tonight: %w", pool, err)
 			g.mu.Lock()
 			ps.failed = err
 			g.mu.Unlock()

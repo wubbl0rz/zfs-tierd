@@ -44,6 +44,44 @@ files the mover can never move (immutable, append-only, owner at its
 quota), `pinned` patterns that match nothing or pin more than fits on
 the SSD, and change times in the future.
 
+## Findings
+
+What some short findings mean, and what to do:
+
+- `feature physical_rewrite disabled`: without `-P` every move enlarges
+  the next incremental `zfs send`. Enabling the feature is irreversible
+  (older ZFS cannot import the pool); zfs-tierd never enables it.
+- `pool has a checkpoint`: moved blocks stay on the SSD until the
+  checkpoint is discarded, so the pool is skipped.
+- `ashift 9 on ...`: only a new vdev fixes it.
+- `special vdev survives fewer disk failures`: add one more SSD to the
+  mirror per disk the data vdevs survive.
+- `SSD wears out soon`: plan a replacement with a higher endurance
+  rating, or shorten `min_age`. SSDs with power-loss protection are
+  recommended for the special vdev.
+- `dedup=on` or a `sha256`-like checksum with compression: `zfs rewrite`
+  leaves the blocks where they are. After `zfs set dedup=off` (moved files
+  lose dedup) or `checksum=on` the existing files are moved.
+- `encrypted, moved without -P`: `-P` breaks raw incremental sends of
+  encrypted datasets on this ZFS; without it replicas receive the moved
+  data again.
+- `replication target`: `zfs rewrite` would break its next incremental
+  receive. Keep targets outside the tiered tree.
+- `snapshots`, `clone`: blocks a snapshot holds stay on the SSD until the
+  snapshot is gone; blocks shared with a clone are never moved.
+- `NFSv3 export`: nfsd hides its writers, so a file written over NFSv3
+  may be moved while open; the data is safe. NFSv4 only
+  (`vers3=n` in `/etc/nfs.conf`) avoids it.
+- `open for writing every night`: likely guest disk images; keep them
+  out of the tree (a zvol or an untiered dataset) or pin them.
+- `files with a ctime in the future`: the clock went back. They count
+  as old until the clock passes their ctime or they change.
+- `immutable`, `append-only`, `owners at their quota`: `chattr -i`/`-a`,
+  pin them, or raise the quota.
+- `pinned files do not fit`, `SSD reaches its data limit`, `frequent
+  emergency runs`: pin less, shorten `min_age`, lengthen the schedule
+  window, or add SSD space.
+
 ## Examples
 
 ```

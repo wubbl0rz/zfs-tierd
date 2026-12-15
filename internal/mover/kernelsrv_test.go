@@ -22,7 +22,7 @@ func TestKernelShareMsgs(t *testing.T) {
 	if len(ms) != 1 || ms[0].Msg != KernelNFSMsg {
 		t.Fatalf("msgs = %+v", ms)
 	}
-	if ms[0].Level != slog.LevelInfo || ms[0].Text != KernelNFSMsg+": /tank/data/nfs, /tank" || ms[0].Fix != KernelNFSFix {
+	if ms[0].Level != slog.LevelInfo || ms[0].Text != KernelNFSMsg+": /tank/data/nfs, /tank" || ms[0].Fix != "" {
 		t.Errorf("nfs = %+v", ms[0])
 	}
 	if len(KernelShareMsgs("tank/data", []string{"/tank/data"}, shares[2:3])) != 0 {

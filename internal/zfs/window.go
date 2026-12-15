@@ -215,7 +215,7 @@ func (j Journal) restored(v, src string) bool {
 
 // KeptMsg is the warning when CloseWindow kept a value someone set while
 // the window was open.
-const KeptMsg = "special_small_blocks was changed while a tiering window was open; kept it instead of restoring the value from before the window"
+const KeptMsg = "special_small_blocks changed during the window: kept"
 
 // OpenWindow is a dataset with a locally set journal.
 type OpenWindow struct {
@@ -323,8 +323,7 @@ func (c *Client) ReceivedWindows(ctx context.Context) ([]ReceivedWindow, error) 
 }
 
 // ReceivedMsg is the warning about a received journal.
-const ReceivedMsg = "received a tiering window: a zfs send -p/-R taken while a window was open carried its journal " +
-	"and special_small_blocks=0; new writes to this copy go to the HDDs"
+const ReceivedMsg = "received an open window (zfs send -p/-R): new writes go to the HDDs"
 
 // Fix returns the commands that undo a received window: `zfs inherit`
 // hides a received value (measured 2026-12-05, ZFS 2.4.4: `zfs inherit`
@@ -436,11 +435,9 @@ func (u Unclosed) Msg() string {
 
 // Messages of Unclosed.
 const (
-	InvalidJournalMsg = "cannot recover window: journal unreadable, fix by hand"
-	ForeignWindowMsg  = "tiering window journal on a dataset outside the configured trees: not closed " +
-		"(zfs-tierd opens windows only on the configured datasets; anyone allowed to set user properties can set this one)"
-	OtherPoolWindowMsg = "tiering window open on a pool that is not in the config (imported under another name after a crash?): " +
-		"not closed, new writes of the dataset go to the HDDs"
+	InvalidJournalMsg  = "cannot recover window: journal unreadable, fix by hand"
+	ForeignWindowMsg   = "window journal outside the configured trees: not closed"
+	OtherPoolWindowMsg = "window open on a pool not in the config: not closed"
 	// OtherPoolFix closes the windows of every pool.
 	OtherPoolFix = "zfs-tierd recover --all"
 )
@@ -452,11 +449,11 @@ func (u Unclosed) Fix() []string {
 	if _, err := ParseJournal(u.Raw); err == nil && u.OtherPool {
 		return []string{OtherPoolFix}
 	}
-	fix := []string{fmt.Sprintf("zfs get special_small_blocks %s   # restore the value it had before the window, if zfs-tierd opened it:", ds)}
+	fix := []string{fmt.Sprintf("zfs get special_small_blocks %s   # restore the value before the window:", ds)}
 	j, err := ParseJournal(u.Raw)
 	switch {
 	case err != nil:
-		fix = append(fix, fmt.Sprintf("zfs set special_small_blocks=<value> %s   # or: zfs inherit special_small_blocks %s", ds, ds))
+		fix = append(fix, fmt.Sprintf("zfs set special_small_blocks=VALUE %s", ds))
 	case j.Source == SourceLocal:
 		fix = append(fix, fmt.Sprintf("zfs set special_small_blocks=%d %s", j.Value, ds))
 	case j.Source == SourceReceived:

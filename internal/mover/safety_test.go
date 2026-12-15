@@ -151,7 +151,7 @@ func TestPlanSafety(t *testing.T) {
 	treeProps[ds] = map[string]string{"checksum": "sha256"}
 	env.ZFS = &zfs.Client{R: zfstest.Plain(&treeRunner{resp: resp()})}
 	if _, err := env.MakePlan(context.Background(), d, []string{ds}); err == nil || IsSkip(err) ||
-		!strings.Contains(err.Error(), "zfs rewrite has no effect on tiertest/s: checksum=sha256 with compression=lz4") {
+		!strings.Contains(err.Error(), "tiertest/s: checksum=sha256 with compression=lz4, zfs rewrite has no effect") {
 		t.Fatalf("refused root: %v", err)
 	}
 }
@@ -467,7 +467,7 @@ func TestMoveNoEffect(t *testing.T) {
 			t.Errorf("outcome %+v", o)
 		}
 	}
-	if !strings.Contains(logs.String(), `level=ERROR msg="zfs rewrite has no effect on tank/d: none of 1 checked files left the SSD`) {
+	if !strings.Contains(logs.String(), `level=ERROR msg="zfs rewrite has no effect on tank/d (0 of 1 left the SSD): skipped tonight" fix="zfs-tierd check"`) {
 		t.Errorf("log:\n%s", logs.String())
 	}
 

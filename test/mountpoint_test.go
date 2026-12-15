@@ -57,7 +57,7 @@ func TestMountedOverMember(t *testing.T) {
 	c := cli(t, nil, "--config", cfg, "check")
 	found := false
 	for _, l := range c.logs {
-		if strings.HasPrefix(l.msg(), "tree member "+child+" is skipped by the mover: mountpoint "+mp+"/c shows tmpfs (tmpfs)") {
+		if strings.HasPrefix(l.msg(), child+": mountpoint "+mp+"/c shows tmpfs (tmpfs)") {
 			found = true
 		}
 	}

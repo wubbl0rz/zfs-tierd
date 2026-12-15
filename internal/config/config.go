@@ -373,7 +373,7 @@ func ValidPattern(p string) error {
 	case strings.HasPrefix(p, "/"):
 		return fmt.Errorf("invalid pattern %q: patterns are relative to the dataset's mountpoint, without a leading \"/\"", p)
 	case strings.HasPrefix(p, "!"):
-		return fmt.Errorf("invalid pattern %q: negation (\"!\") is not supported; write the files to pin, not the ones to leave out", p)
+		return fmt.Errorf("invalid pattern %q: negation (\"!\") is not supported", p)
 	}
 	for _, c := range strings.Split(body, "/") {
 		switch c {
