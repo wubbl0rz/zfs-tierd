@@ -55,6 +55,47 @@ func TestSparseFile(t *testing.T) {
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"sparse.img": onHDD})
 }
 
+// Files of a few bytes have no data block: with compression ZFS keeps
+// the data inside the block pointer (embedded), with the metadata. The
+// plan counts them as in_metadata, not empty files or files of holes
+// only; nothing of them is rewritten.
+func TestInMetadata(t *testing.T) {
+	t.Parallel()
+	ds, mp := dataset(t, "inmeta", "-o", "compression=lz4")
+	for name, data := range map[string]string{"a.txt": "abc\n", "b.txt": "nineteen bytes here"} {
+		if err := os.WriteFile(mp+"/"+name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(mp+"/empty", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(mp + "/holes.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MiB); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	writeRandom(t, mp+"/big.bin", MiB)
+	poolSync(t)
+	cfg := config(t, ds, "")
+
+	dr := cli(t, nil, "--config", cfg, "dry-run")
+	p := dr.must(t, "plan")
+	if p.num("skipped.in_metadata") != 2 || p.num("move.files") != 1 {
+		t.Errorf("dry-run plan: %v", p)
+	}
+	r := runOnce(t, cfg)
+	if p := r.must(t, "plan"); p.num("skipped.in_metadata") != 2 {
+		t.Errorf("run-once plan: %v", p)
+	}
+	if done := r.must(t, "mover done"); done.str("moved.bytes") != "1.0 MiB" {
+		t.Errorf("mover done: %v", done)
+	}
+}
+
 // Directory patterns (trailing "/", a directory named
 // without wildcards), case folding on casesensitivity=mixed, counts per
 // pattern and a warning for a path pattern matching nothing – in

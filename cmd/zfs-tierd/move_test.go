@@ -119,8 +119,9 @@ func TestMoveEstimate(t *testing.T) {
 }
 
 // The overview of a move: per target and in total; the notes about
-// young files moved anyway, pinned files skipped, the windows and, to
-// the SSD, a min_age of 0 that keeps nothing.
+// young files moved anyway, pinned files skipped, files with their data
+// in the metadata, the windows and, to the SSD, a min_age of 0 that
+// keeps nothing.
 func TestMoveOverview(t *testing.T) {
 	ratio := 0.5
 	cfg := &config.Config{Batch: config.Batch{MaxBytes: 32 << 20, MaxSeconds: 5, MaxOpenRatio: &ratio}}
@@ -128,7 +129,7 @@ func TestMoveOverview(t *testing.T) {
 		{Arg: "/tank/d/dir", Dataset: "tank/d", IsDir: true}, {Arg: "tank/d", Dataset: "tank/d", Whole: true}}}
 	p := &mover.Plan{Pool: "tank"}
 	p.Selection.Targets = map[int]*mover.TargetTally{
-		0: {Files: 3, SSD: 3 << 20, Move: mover.Tally{Files: 2, Bytes: 2 << 20}, Pinned: 1, Young: 2},
+		0: {Files: 3, SSD: 3 << 20, Move: mover.Tally{Files: 2, Bytes: 2 << 20}, Pinned: 1, Young: 2, Metadata: 2},
 		1: {Files: 1, HDD: 1 << 20, Already: 1},
 	}
 	plans := []*planned{{d: config.Dataset{Name: "tank/d"}, p: p}}
@@ -138,10 +139,17 @@ func TestMoveOverview(t *testing.T) {
 	s := buf.String()
 	for _, want := range []string{"move to the HDDs: 2 targets", "/tank/d/dir/", "tank/d (dataset)", "total",
 		"2 files are younger than min_age: moved anyway", "1 file is pinned and skipped",
+		"2 files are too small to move (data stored in metadata)",
+		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB      0     0       1      2      2\n",
 		"estimate: 2.0 MiB in about 1 window of at most 5s", "other writes to tank/d go to the HDDs too"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview lacks %q:\n%s", want, s)
 		}
+	}
+	buf.Reset()
+	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), nil, cfg, tg, plans)
+	if s := buf.String(); !strings.Contains(s, " no_space=0 in_metadata=2\n") {
+		t.Errorf("overview log lacks in_metadata:\n%s", s)
 	}
 	tg.To = mover.ToSSD
 	buf.Reset()

@@ -16,6 +16,14 @@ to the HDDs, how many need a correction (back to the SSD) and how many
 are skipped, and why. It takes the `zdb` inventory like a real run, so it
 takes about as long as the planning of a night.
 
+Very small files may have no data block at all: with compression, data
+of up to about 112 bytes is stored inside the block pointer, with the
+metadata on the SSD. No rewrite can move it, so these files stay on the
+SSD for good. They count as skipped (`in metadata` in `-v`, `in_metadata`
+in the log), and a line below the table names how many there are.
+Empty files and files of holes only have no data on the SSD and are not
+counted.
+
 It takes no lock, opens no tiering window and changes nothing; it may
 run while the daemon moves files. While a run holds the mover lock
 (`--lock`), its open windows and night state are reported as a run in

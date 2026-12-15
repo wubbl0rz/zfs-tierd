@@ -15,13 +15,16 @@ import (
 
 // dsRow is the summary of one dataset in dry-run and run-once.
 type dsRow struct {
-	Name     string
-	Status   string
-	Numbers  bool // planned or run: the number columns are filled
-	Files    int
-	Bytes    uint64
-	Correct  int
-	Skipped  int
+	Name    string
+	Status  string
+	Numbers bool // planned or run: the number columns are filled
+	Files   int
+	Bytes   uint64
+	Correct int
+	Skipped int
+	// Metadata: skipped files whose data lies in the metadata
+	// (in_metadata), counted in Skipped.
+	Metadata int
 	Windows  int
 	Duration time.Duration
 	// Filesystems is the number of filesystems of the tree the run
@@ -42,6 +45,7 @@ type report struct {
 	files    int
 	bytes    uint64
 	correct  int
+	metadata int
 }
 
 func newReport(out *ui.Out, cfg *config.Config, run bool) *report {
@@ -97,6 +101,7 @@ func (r *report) add(d dsRow) {
 		r.files += d.Files
 		r.bytes += d.Bytes
 		r.correct += d.Correct
+		r.metadata += d.Metadata
 	}
 	if r.run {
 		if d.Numbers {
@@ -159,6 +164,19 @@ func (r *report) finish(elapsed time.Duration) {
 	}
 	r.out.Println("")
 	r.out.Println(r.summary(elapsed))
+	if r.metadata > 0 {
+		r.out.Println(metadataNote(r.metadata))
+	}
+}
+
+// metadataNote explains the files skipped as in_metadata: without it a
+// dataset of tiny files looks like one the mover overlooked.
+func metadataNote(n int) string {
+	verb := "stay"
+	if n == 1 {
+		verb = "stays"
+	}
+	return fmt.Sprintf("%s %s on the SSD: too small to move (data stored in metadata)", ui.Plural(n, "file"), verb)
 }
 
 func (r *report) summary(elapsed time.Duration) string {

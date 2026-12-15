@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -151,6 +152,23 @@ func TestInventoryRecorded(t *testing.T) {
 			byPath[d.Name+"/"+f.Path] = inv.Files[i][f.Obj].Extents
 		}
 	}
+	// Only tiny.txt has its data in a block pointer (the clone through
+	// its origin); zeros.bin is all holes.
+	for i, d := range sets {
+		var got []string
+		for _, f := range d.Files {
+			if inv.Embedded[i][f.Obj] {
+				got = append(got, f.Path)
+			}
+		}
+		want := "[]"
+		if d.Name == "tiertest-fx/data" || d.Name == "tiertest-fx/clone" {
+			want = "[tiny.txt]"
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("%s: embedded %v, want %s", d.Name, got, want)
+		}
+	}
 	for p, want := range map[string]string{
 		"tiertest-fx/data/tiny.txt":   "[]",
 		"tiertest-fx/data/zeros.bin":  "[]",
@@ -204,6 +222,65 @@ func inventoryOf(t *testing.T, objsets []string, zdb string, files map[uint64]Fi
 		Name: "tank/fs",
 		File: func(o uint64) (FileInfo, bool) { fi, ok := files[o]; return fi, ok },
 	}})
+}
+
+func embedded(size, birth uint64) string {
+	return fmt.Sprintf("EMBEDDED [L0 ZFS plain file] et=0 lz4 size=%xL/15P birth=%dL", size, birth)
+}
+
+// Files whose data lies in an embedded block pointer are reported as
+// such; empty files, files of holes only, blocks beyond the end of the
+// file and embedded blocks the head has overwritten with a hole are not.
+// A file with a placed block as well is placed as usual.
+func TestInventoryEmbedded(t *testing.T) {
+	objsets := []string{objsetHead + "tank/fs\t100\t5\t1000\t-\ntank/fs@s1\t101\t10\t2000\t-\n"}
+	zdb := bbbbb(
+		line(101, 2, 0, 0, embedded(0x200, 8)), // only in the snapshot, head unchanged
+		line(100, 3, 0, 0, hole(0, 0x20000, 12)),
+		line(100, 4, 0, 0, embedded(0x200, 12)), // truncated to 0 since
+		line(101, 5, 0, 0, embedded(0x200, 8)),
+		line(100, 5, 0, 0, hole(0, 0x200, 12)), // the head's hole wins
+		line(100, 6, 0, 0, embedded(0x20000, 12)),
+		line(100, 6, 0, 0x20000, l0(1, 0x20000, 12)),
+		line(100, 8, 0, 0, embedded(0x200, 12)),
+	)
+	files := map[uint64]FileInfo{
+		2: {Size: 4, Blksize: 0x200},
+		3: {Size: 0x20000, Blksize: 0x20000},
+		4: {Size: 0, Blksize: 0x200},
+		5: {Size: 19, Blksize: 0x200},
+		6: {Size: 0x40000, Blksize: 0x20000},
+		7: {Size: 0}, // no block at all
+		8: {Size: 19, Blksize: 0x200},
+	}
+	inv, err := inventoryOf(t, objsets, zdb, files)
+	if err != nil || inv.Err[0] != nil {
+		t.Fatal(err, inv.Err)
+	}
+	if got := fmt.Sprint(slices.Sorted(maps.Keys(inv.Embedded[0]))); got != "[2 8]" {
+		t.Errorf("embedded %s, want [2 8]", got)
+	}
+	if got := fmt.Sprint(slices.Sorted(maps.Keys(inv.Files[0]))); got != "[6]" {
+		t.Errorf("placed %s, want [6]", got)
+	}
+	if got := fmt.Sprint(inv.Files[0][6].Extents); got != "[{131072 131072 ssd 12}]" {
+		t.Errorf("object 6: %s", got)
+	}
+
+	// With Want.Embedded the objects go there, in ascending order.
+	var got []uint64
+	r := &scripted{objsets: objsets, zdb: zdb}
+	inv, err = (&Client{R: byName(r)}).Inventory(context.Background(), "tank", Placement{Special: map[uint64]bool{1: true}}, []Want{{
+		Name:     "tank/fs",
+		File:     func(o uint64) (FileInfo, bool) { fi, ok := files[o]; return fi, ok },
+		Embedded: func(o uint64) { got = append(got, o) },
+	}})
+	if err != nil || inv.Err[0] != nil {
+		t.Fatal(err, inv.Err)
+	}
+	if fmt.Sprint(got) != "[2 8]" || inv.Embedded[0] != nil {
+		t.Errorf("callback %v, map %v", got, inv.Embedded[0])
+	}
 }
 
 // The block reference table of a pool with block-cloned data (recorded

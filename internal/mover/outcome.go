@@ -60,6 +60,8 @@ func (r Reason) Word() string {
 		return "kept"
 	case SkipBudget:
 		return "budget"
+	case SkipInMetadata:
+		return "in metadata"
 	}
 	return string(r) // pinned
 }

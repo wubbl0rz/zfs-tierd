@@ -36,6 +36,29 @@ func TestReportDryRun(t *testing.T) {
 	}
 }
 
+// Files kept in the metadata are skips like any other, with a line that
+// says why: a dataset of tiny files must not look overlooked.
+func TestReportMetadata(t *testing.T) {
+	var buf bytes.Buffer
+	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, false)
+	r.add(dsRow{Name: "tiertest/data", Status: "ok", Numbers: true, Skipped: 2, Metadata: 2, Filesystems: 1})
+	r.add(dsRow{Name: "tiertest/enc", Status: "ok", Numbers: true, Skipped: 1, Metadata: 1, Filesystems: 1})
+	r.finish(0)
+	want := "" +
+		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      -          -        -        2            1  ok\n" +
+		"tiertest/enc       -          -        -        1            1  ok\n" +
+		"\n" +
+		"nothing to move\n" +
+		"3 files stay on the SSD: too small to move (data stored in metadata)\n"
+	if buf.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
+	}
+	if got := metadataNote(1); got != "1 file stays on the SSD: too small to move (data stored in metadata)" {
+		t.Errorf("one file: %q", got)
+	}
+}
+
 func TestReportRunOnce(t *testing.T) {
 	var buf bytes.Buffer
 	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, true)

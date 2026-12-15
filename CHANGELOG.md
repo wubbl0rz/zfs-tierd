@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- dry-run, run-once and `move` report files whose data ZFS keeps in the
+  metadata (up to about 112 bytes, stored inside the block pointer) as
+  skipped (`in_metadata`), with a line that says why they stay on the
+  SSD, instead of leaving them out silently.
 - bash completion loaded with `source <(zfs-tierd completion bash)` also
   works for a path like `./zfs-tierd` after an earlier TAB had left
   bash-completion's file-name fallback on it; the guide shows the

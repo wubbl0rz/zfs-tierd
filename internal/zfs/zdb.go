@@ -108,7 +108,8 @@ func (l Layout) side(birth uint64) int {
 
 // FileMap is the block placement of one file (ZFS object). Embedded
 // blocks (data inside the block pointer) and holes have no placement and
-// are not listed.
+// are not listed; a file whose data is all embedded is reported by
+// Want.Embedded instead.
 type FileMap struct {
 	Obj     uint64
 	Extents []Extent
@@ -184,6 +185,11 @@ type Want struct {
 	// blocks for, in ascending object order, instead of Inventory.Files:
 	// the caller keeps only what it needs. The Extents are the caller's.
 	Placed func(f FileMap)
+	// Embedded, if set, gets every object without placement whose data
+	// lies in block pointers (embedded blocks), instead of
+	// Inventory.Embedded. Such data is stored with the metadata: no
+	// rewrite can move it to the HDDs.
+	Embedded func(obj uint64)
 }
 
 // Inventory is the block placement of the files of the filesystems
@@ -194,6 +200,9 @@ type Inventory struct {
 	// knows that is missing has no blocks (empty, or holes and embedded
 	// data only).
 	Files []map[uint64]FileMap
+	// Embedded holds, per Want (nil for a Want with Embedded), the
+	// objects missing from Files with data in embedded blocks.
+	Embedded []map[uint64]bool
 	// Unparseable holds, per Want, the objects with a block line the
 	// parser did not understand (below BadLineLimit): never moved.
 	Unparseable []map[uint64]bool
@@ -233,6 +242,7 @@ func (c *Client) Inventory(ctx context.Context, pool string, pl Placement, wants
 	bx := newObjsetIndex(before)
 	inv := &Inventory{
 		Files:       make([]map[uint64]FileMap, len(wants)),
+		Embedded:    make([]map[uint64]bool, len(wants)),
 		Unparseable: make([]map[uint64]bool, len(wants)),
 		Err:         make([]error, len(wants)),
 	}
@@ -331,7 +341,13 @@ func (c *Client) Inventory(ctx context.Context, pool string, pl Placement, wants
 			inv.Files[i] = files
 			emit = func(f FileMap) { files[f.Obj] = f }
 		}
-		inv.Unparseable[i] = st.merge(links[i], w, emit)
+		embedded := w.Embedded
+		if embedded == nil {
+			objs := map[uint64]bool{}
+			inv.Embedded[i] = objs
+			embedded = func(obj uint64) { objs[obj] = true }
+		}
+		inv.Unparseable[i] = st.merge(links[i], w, emit, embedded)
 		for _, l := range links[i] {
 			if last[l.ID] == i {
 				delete(st.runs, l.ID)
@@ -378,10 +394,11 @@ var errProbeDone = errors.New("probe done")
 
 // Kinds of a run of blocks.
 const (
-	kindHDD     uint8 = iota + 1 // placed, every copy on normal vdevs
-	kindSSD                      // placed, a copy on a special vdev
-	kindNone                     // hole, embedded or redacted: no placement
-	kindUnknown                  // placed, no copy on a special vdev, one on an indirect vdev
+	kindHDD      uint8 = iota + 1 // placed, every copy on normal vdevs
+	kindSSD                       // placed, a copy on a special vdev
+	kindNone                      // hole or redacted: no placement
+	kindUnknown                   // placed, no copy on a special vdev, one on an indirect vdev
+	kindEmbedded                  // data inside the block pointer: no placement
 )
 
 // run is a range of equal blocks of one object in one objset: same
@@ -695,6 +712,9 @@ func (st *blockStore) add(line string, pl Placement, keep func(objset, obj uint6
 			return bad("embedded indirect block")
 		}
 		r.kind, r.birth = kindNone, logical
+		if pre == "EMBEDDED" {
+			r.kind = kindEmbedded
+		}
 	default:
 		if !psizeOK || !both || physical == 0 {
 			return bad("block without size or birth")
@@ -868,8 +888,9 @@ func cmpU64(a, b uint64) int {
 
 // merge hands the placement of every object of w that has runs in an
 // objset of links (the chain in merge order) to emit, in ascending
-// object order, and returns the unparseable objects.
-func (st *blockStore) merge(links []Link, w Want, emit func(FileMap)) (bad map[uint64]bool) {
+// object order, the objects without placement whose data is embedded
+// to embedded, and returns the unparseable objects.
+func (st *blockStore) merge(links []Link, w Want, emit func(FileMap), embedded func(uint64)) (bad map[uint64]bool) {
 	bad = map[uint64]bool{}
 	lists := make([]*runList, len(links))
 	pos := make([]int, len(links)) // next run per link
@@ -915,12 +936,15 @@ func (st *blockStore) merge(links []Link, w Want, emit func(FileMap)) (bad map[u
 		if !ok {
 			continue
 		}
-		ext, isBad := st.mergeFile(links, per, obj, fi)
+		ext, emb, isBad := st.mergeFile(links, per, obj, fi)
 		if isBad {
 			bad[obj] = true
 			continue
 		}
 		if len(ext) == 0 {
+			if emb {
+				embedded(obj)
+			}
 			continue
 		}
 		emit(FileMap{Obj: obj, Extents: mergeExtents(ext, w.Lay)})
@@ -935,15 +959,16 @@ type interval struct{ lo, hi uint64 }
 // first objset with an entry wins (a hole, embedded block or hole of an
 // indirect block means no placement); snapshots taken before the file
 // was created are left out (an earlier object with the same number);
-// blocks at or beyond the end of the file are dropped.
-func (st *blockStore) mergeFile(links []Link, per [][]run, obj uint64, fi FileInfo) (ext []Extent, bad bool) {
+// blocks at or beyond the end of the file are dropped. emb tells
+// whether an embedded block holds data of the file.
+func (st *blockStore) mergeFile(links []Link, per [][]run, obj uint64, fi FileInfo) (ext []Extent, emb, bad bool) {
 	var claimed []interval // sorted, disjoint
 	for k, l := range links {
 		if !l.Head() && !fi.Btime.IsZero() && fi.Btime.Unix() > l.Creation.Unix() {
 			continue
 		}
 		if st.bad[l.ID][obj] {
-			return nil, true
+			return nil, false, true
 		}
 		rs := per[k]
 		if len(rs) == 0 {
@@ -953,10 +978,15 @@ func (st *blockStore) mergeFile(links []Link, per [][]run, obj uint64, fi FileIn
 		for _, r := range rs {
 			iv, ok := r.span(fi.Blksize)
 			if !ok {
-				return nil, true
+				return nil, false, true
 			}
 			cover = append(cover, iv)
-			if r.kind == kindNone {
+			if r.kind == kindEmbedded {
+				for _, p := range subtract(iv, claimed) {
+					emb = emb || p.lo < fi.Size
+				}
+			}
+			if r.kind == kindNone || r.kind == kindEmbedded {
 				continue
 			}
 			class := ClassHDD
@@ -979,7 +1009,7 @@ func (st *blockStore) mergeFile(links []Link, per [][]run, obj uint64, fi FileIn
 		}
 		claimed = union(claimed, cover)
 	}
-	return ext, false
+	return ext, emb, false
 }
 
 // span returns the byte range a run covers; a hole of an indirect block

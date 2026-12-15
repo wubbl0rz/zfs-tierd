@@ -228,6 +228,9 @@ type Member struct {
 	inv       Placements
 	invSorted bool
 	hddOnly   bitset
+	// embedded marks, by tree position, the files whose data lies in
+	// block pointers (zfs.Want.Embedded); nil if none.
+	embedded bitset
 	// target (move runs): per tree position the target covering the
 	// file, -1 if none; toSSD keeps the placement of every target file
 	// (also those entirely on the HDDs). kept (night runs): per tree
@@ -945,8 +948,13 @@ func (e *Env) planInventory(ctx context.Context, plans []*Plan) []error {
 		for _, m := range p.Members {
 			w := m.want(m.Shared.cuts())
 			pinned := p.Dataset.Rules.Pinned
-			m.inv, m.invSorted, m.hddOnly = nil, true, make(bitset, (m.Tree.Len()+63)/64)
+			m.inv, m.invSorted, m.hddOnly, m.embedded = nil, true, make(bitset, (m.Tree.Len()+63)/64), nil
 			w.Placed = func(f zfs.FileMap) { m.placed(f, pinned) }
+			w.Embedded = func(obj uint64) {
+				if i, ok := m.Tree.Index(obj); ok {
+					m.embedded.set(i)
+				}
+			}
 			wants = append(wants, w)
 		}
 	}
@@ -1039,6 +1047,7 @@ func (e *Env) planSelect(p *Plan) error {
 			Member:         i,
 			Inventory:      m.inv,
 			HDDOnly:        m.hddOnly,
+			Embedded:       m.embedded,
 			Unparseable:    m.Unparseable,
 			Tree:           m.Tree,
 			Open:           mOpen,
@@ -1063,7 +1072,7 @@ func (e *Env) planSelect(p *Plan) error {
 			in.OverQuota = m.overQuota
 		}
 		p.Selection.add(in)
-		m.inv, m.hddOnly = nil, nil
+		m.inv, m.hddOnly, m.embedded = nil, nil, nil
 	}
 	p.Selection.sort()
 	if e.committed == nil {
@@ -1174,6 +1183,10 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	if n := p.unreadable(); n > 0 {
 		skipped = append(skipped, "unreadable", n)
+	}
+	// No bytes: the data has no block of its own.
+	if t := s.SkippedTally(SkipInMetadata); t.Files > 0 {
+		skipped = append(skipped, string(SkipInMetadata), t.Files)
 	}
 	// Blocks left on the SSD because they are shared, also of files
 	// moved in part.

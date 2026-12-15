@@ -120,7 +120,8 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		}
 		rep.add(dsRow{Name: d.Name, Status: status, Numbers: true,
 			Files: len(s.Move), Bytes: mover.Bytes(s.Move), Correct: len(s.Correct),
-			Skipped: s.SkippedCount(), Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
+			Skipped: s.SkippedCount(), Metadata: s.SkippedTally(mover.SkipInMetadata).Files,
+			Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
 			Outcomes: outcomes(env, p.Outcomes)})
 	}
 	rep.finish(0)
@@ -595,7 +596,8 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	row := dsRow{Name: d.Name, Status: "done", Numbers: true,
 		Files: res.Moved.Files, Bytes: res.Moved.Bytes,
 		Correct: res.Corrected.Files, Skipped: res.Skipped,
-		Windows: len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
+		Metadata: p.Selection.SkippedTally(mover.SkipInMetadata).Files,
+		Windows:  len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
 		Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers}
 	if toSSD {
 		row.Files, row.Bytes, row.Correct = res.Corrected.Files, res.Corrected.Bytes, 0

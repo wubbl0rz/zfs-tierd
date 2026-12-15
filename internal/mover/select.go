@@ -69,6 +69,10 @@ const (
 	// SkipKept: covered by an entry of the keep list (zfs-tierd move
 	// --target ssd) that has not expired.
 	SkipKept Reason = "kept_on_ssd"
+	// SkipInMetadata: the file's data is so small that ZFS stores it
+	// inside the block pointer (embedded data), with the metadata on
+	// the special vdev. It has no data block: no rewrite can move it.
+	SkipInMetadata Reason = "in_metadata"
 	// WhyToSSD is the Why of a candidate of zfs-tierd move --target
 	// ssd: its HDD blocks go to the SSD (rewritten without a window,
 	// like a correction).
@@ -270,6 +274,7 @@ type TargetTally struct {
 	Young    int    // younger than min_age: moved anyway
 	Other    int    // skipped for another reason (changed, immutable, …)
 	NoSpace  int    // left out by the space guard (no_space)
+	Metadata int    // data inside block pointers, no block to move (in_metadata)
 	Shared   uint64 // bytes left where they are: shared with a clone origin or a snapshot (skip)
 }
 
@@ -352,6 +357,9 @@ type Input struct {
 	// HDDOnly marks, by tree position, the files the inventory found
 	// entirely on the HDDs and left out of Inventory (Member.placed).
 	HDDOnly bitset
+	// Embedded marks, by tree position, the files without blocks whose
+	// data lies in block pointers (SkipInMetadata).
+	Embedded bitset
 	// Unparseable objects (zfs.Inventory.Unparseable) are skipped.
 	// Objects of Tree not in Inventory have no blocks.
 	Unparseable map[uint64]bool
@@ -467,6 +475,10 @@ func (s *Selection) add(in Input) {
 		}
 		// Not in the inventory: no blocks (holes, embedded data, empty).
 		fm, _ := in.Inventory.get(ino)
+		if in.Embedded.has(i) {
+			s.inMetadata(&in, f, tt)
+			continue
+		}
 		// A ctime in the future (the clock went back: RTC, NTP step,
 		// restored VM; zfs receive from a host with a fast clock) says
 		// nothing about a change: the file counts as unchanged and not
@@ -675,6 +687,21 @@ func (s *Selection) add(in Input) {
 			}
 			s.Move = append(s.Move, c)
 		}
+	}
+}
+
+// inMetadata counts file f, whose data lies in block pointers: on the
+// SSD for good. A move to the SSD finds it there already; elsewhere it
+// is a skip without SSD bytes, so the totals of blocks stay as they are.
+func (s *Selection) inMetadata(in *Input, f *scan.File, tt *TargetTally) {
+	switch {
+	case tt == nil:
+		s.skip(SkipInMetadata, 0, f, in)
+	case in.ToSSD:
+		tt.Already++
+	default:
+		tt.Metadata++
+		s.skip(SkipInMetadata, 0, f, in)
 	}
 }
 

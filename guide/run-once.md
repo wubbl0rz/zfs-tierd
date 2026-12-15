@@ -22,7 +22,8 @@ A run:
 3. plans every enabled dataset: the `zdb` inventory shows which blocks of
    which files are on the SSD; the rules (`min_age`, `min_size`,
    `max_size`, `pinned`, `snapshot_shared`) pick the files; open files
-   are skipped;
+   are skipped, and so are files so small that ZFS keeps their data in
+   the metadata on the SSD (`in_metadata`: no rewrite can move it);
 4. moves the files in batches, each in a short tiering window;
 5. runs the correction: files written by other programs during the
    windows go back to the SSD.

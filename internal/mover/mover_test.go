@@ -35,6 +35,8 @@ type fileSpec struct {
 	ctime time.Time
 	ext   []zfs.Extent
 	noInv bool
+	// embedded: no inventory entry, the data lies in a block pointer.
+	embedded bool
 	// Inode flags and owner.
 	immutable, appendOnly bool
 	uid, gid              uint32
@@ -56,11 +58,16 @@ func input(rules config.Rules, open map[uint64]bool, files map[uint64]fileSpec) 
 		}
 		fs = append(fs, scan.File{Ino: ino, Paths: f.paths, Size: f.size, Mtime: mt, Ctime: ct,
 			Immutable: f.immutable, AppendOnly: f.appendOnly, Uid: f.uid, Gid: f.gid})
-		if !f.noInv {
+		if !f.noInv && !f.embedded {
 			inv[ino] = zfs.FileMap{Obj: ino, Extents: f.ext}
 		}
 	}
 	in.Tree = scan.TreeOf("", 0, fs...)
+	for ino, f := range files {
+		if i, ok := in.Tree.Index(ino); ok && f.embedded {
+			in.Embedded.set(i)
+		}
+	}
 	in.Inventory = PlacementsOf(inv)
 	return in
 }

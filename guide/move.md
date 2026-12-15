@@ -40,7 +40,10 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 
 `move` always shows an overview first: per target the files, the bytes
 on the SSD and on the HDDs, what moves, what is already there, open,
-pinned and young files, and an estimate of the time. Then it asks
+pinned and young files, and an estimate of the time. OTHER counts the
+files skipped for other reasons, also files so small that ZFS keeps
+their data in the metadata on the SSD: no rewrite can move it (to the
+SSD they count as already there). Then it asks
 `Start? [y/N]`; only `y` or `yes` starts.
 
 - `--yes`: do not ask, start at once (for scripts).
