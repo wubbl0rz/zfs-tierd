@@ -194,6 +194,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdConfigAdd(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
 	case "config remove":
 		return cmdConfigRemove(ctx, log, out, newZFS(log), o.config, o.args)
+	case "config edit":
+		return cmdConfigEdit(ctx, log, out, o.config)
 	case "recover":
 		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
 	case "check":

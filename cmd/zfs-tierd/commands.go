@@ -147,9 +147,10 @@ var shells = []string{"bash", "zsh", "fish"}
 var commands = []command{
 	{
 		name:  "config",
-		short: "show the config, add or remove datasets",
+		short: "show the config, add or remove datasets, edit it",
 		long: `Show the config with its defaults and the datasets that can be added.
-Change nothing. Add or remove datasets with the subcommands.`,
+Change nothing. Add or remove datasets or edit the file with the
+subcommands.`,
 		examples: []string{
 			"zfs-tierd config",
 			"zfs-tierd config add tank/data",
@@ -176,6 +177,18 @@ without a terminal, pass --yes.`,
 Change nothing in ZFS: print the command that undoes special_small_blocks.`,
 				examples: []string{
 					"zfs-tierd config remove tank/old",
+				},
+			},
+			{
+				name:  "edit",
+				short: "edit the config in an editor, check it, then save",
+				long: `Open a copy of the config in $SUDO_EDITOR, $VISUAL or $EDITOR (else
+editor, nano, vi). Save it only if it is valid; if not, edit again or
+quit. Create the config from the template if missing. Change nothing in
+ZFS; needs a terminal.`,
+				examples: []string{
+					"zfs-tierd config edit",
+					"EDITOR=vim zfs-tierd config edit",
 				},
 			},
 		},

@@ -14,6 +14,11 @@
   prints the `zfs inherit` that undoes the SSD setting. The Debian
   package installs the commented template with `datasets: []` as its
   default config.
+- `zfs-tierd config edit` opens a copy of the config in `$SUDO_EDITOR`,
+  `$VISUAL`, `$EDITOR`, `editor`, `nano` or `vi` and saves it only if it is valid
+  (else: edit again or quit). It keeps owner and mode, refuses a second
+  edit at the same time and does not overwrite a config changed
+  meanwhile. Without a terminal: exit 2.
 - Messages are shorter: one line with the fact first (`not mounted,
   skipped`, `pool full: skipped tonight`), "SSD" for where data is, no
   uppercase window errors, fix lines only for the obvious next step; the

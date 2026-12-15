@@ -45,6 +45,46 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 	return SyncDir(dir)
 }
 
+// WriteTemp writes data to a new file in dir, named after pattern as
+// os.CreateTemp does, with mode 0600 (O_EXCL). It returns its path.
+func WriteTemp(dir, pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// ReplaceWith renames the file tmp over path, the last step of
+// WriteAtomic for a temporary file written by someone else (an editor):
+// tmp gets owner uid:gid (-1: unchanged) and mode perm, its fsync, the
+// rename, then an fsync of the directory.
+func ReplaceWith(path, tmp string, perm os.FileMode, uid, gid int) error {
+	f, err := os.OpenFile(tmp, os.O_RDWR|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	err = f.Chown(uid, gid)
+	if err == nil {
+		err = f.Chmod(perm)
+	}
+	if err == nil {
+		err = fsync(f)
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return SyncDir(filepath.Dir(path))
+}
+
 // SyncDir fsyncs the directory dir (a rename or create in it is durable
 // afterwards).
 func SyncDir(dir string) error {

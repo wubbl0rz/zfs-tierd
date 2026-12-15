@@ -103,7 +103,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"config", "add", "--force"}, "zfs-tierd: unknown flag --force", "config add"},
 		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
 		{[]string{"config", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
-		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove)`, "config"},
+		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (add, remove, edit)`, "config"},
 		{[]string{"config", "add"}, "zfs-tierd: config add needs DATASET ...", "config add"},
 		{[]string{"--yes", "config", "remove"}, "zfs-tierd: flag --yes is not valid for config remove", "config remove"},
 		{[]string{"run-once", "--recover-interval", "1m"}, "zfs-tierd: flag --recover-interval is not valid for run-once", "run-once"},
