@@ -125,6 +125,9 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 // command (daemon, run-once) is the hooks' ZFS_TIERD_COMMAND.
 func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, pools []string,
 	fills map[string]mover.Special, minAge *config.Duration, deadline time.Time, status func(string), command string) (code int) {
+	if status == nil { // run-once --emergency
+		status = func(string) {}
+	}
 	s, ctx, log := newRunSum(ctx, log, runlog.KindEmergency, command)
 	s.begin(ctx, cfg, pools)
 	defer func() { s.end(ctx, code) }()

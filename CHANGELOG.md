@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `run-once --emergency` no longer crashes when an unfinished night has
+  to be corrected first.
 - `zfs-tierd run-once --dry-run` replaces `dry-run` (now an unknown
   command): same output and flags, takes no lock, changes nothing;
   `--now` is accepted and has no effect.

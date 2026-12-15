@@ -186,3 +186,23 @@ func TestSelfTestBeforeCorrections(t *testing.T) {
 		}
 	}
 }
+
+// run-once --emergency passes no status function: an unfinished night
+// to correct first must not make it panic.
+func TestEmergencyNilStatusPending(t *testing.T) {
+	passSelfTest(t)
+	f := markerFake(t, "", "zpool-status-scrub-paused.json")
+	f.On(zfstest.WindowsCmd, "")
+	cfg := markerCfg(t)
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 4242, 10, time.Unix(1765000000, 0), "tiertest-scrub/data", 5); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("panic: %v\n%s", r, &logs)
+		}
+	}()
+	emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), nil, "run-once")
+}
