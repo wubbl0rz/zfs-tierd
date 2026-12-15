@@ -55,7 +55,6 @@ var Keys = []Key{
 	{Name: "hooks.before", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.after", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.timeout", Kind: KindUnit, Form: "a duration from 1s to 1h, e.g. 60s"},
-	{Name: "metrics.textfile_dir", Form: "an absolute path, or \"\" for none"},
 	{Name: "enabled", Dataset: true, Kind: KindBool, Form: "true or false"},
 	{Name: "ssd_value", Dataset: true, Kind: KindUnit, Form: "a size, e.g. 16M"},
 	{Name: "rules.min_age", Dataset: true, Kind: KindUnit, Form: "a duration, e.g. 24h, 7d, 0"},

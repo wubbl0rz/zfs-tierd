@@ -95,14 +95,12 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 	now := time.Now()
 	var due []string
 	fills := map[string]mover.Special{}
-	read := map[string]mover.Special{}
 	for _, pool := range emergencyPools(cfg) {
 		sp, err := readSpecial(ctx, c, pool)
 		if err != nil {
 			log.Debug("cannot read the SSD fill", "pool", pool, "err", err)
 			continue
 		}
-		read[pool] = sp
 		d := emergency.Decide(cfg.Emergency, sp, st.LastStart(pool), now)
 		if !d.Start {
 			if d.Why == "cooldown" {
@@ -114,8 +112,6 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 		due = append(due, pool)
 		fills[pool] = sp
 	}
-	// Before the runs, which write it again when they end.
-	checkMetrics(ctx, log, cfg, read)
 	if len(due) == 0 {
 		return 0
 	}

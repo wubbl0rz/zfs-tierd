@@ -93,7 +93,7 @@ func (s *runSum) begin(ctx context.Context, cfg *config.Config, pools []string) 
 }
 
 // end ends a begun run with exit code code: it saves the summary to the
-// history and the metrics file, then runs the after hook with it. A stopped run's ctx is
+// history, then runs the after hook with it. A stopped run's ctx is
 // cancelled: the hook still runs, for at most stopHookTimeout.
 func (s *runSum) end(ctx context.Context, code int) {
 	if s == nil || !s.begun {
@@ -103,9 +103,6 @@ func (s *runSum) end(ctx context.Context, code int) {
 	// A failure is a warning: the history only serves status.
 	if err := runlog.Append(s.cfg.StateDir, run, run.Ended); err != nil {
 		s.log.Warn("cannot save the run history", "err", err)
-	}
-	if err := writeMetrics(ctx, s.cfg, &run, nil, false, run.Ended); err != nil {
-		s.log.Warn(MetricsSkippedMsg, metricsAttrs(s.cfg.Metrics.TextfileDir, err)...)
 	}
 	timeout := time.Duration(*s.cfg.Hooks.Timeout)
 	if ctx.Err() != nil {

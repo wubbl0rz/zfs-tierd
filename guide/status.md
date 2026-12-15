@@ -48,9 +48,6 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 `-` means not enough samples yet: they are taken before and after every
 nightly run. `check` and the nightly log report the same trend.
 
-The same numbers can go to Prometheus as a node_exporter textfile:
-see `metrics.textfile_dir` in [config](config.md).
-
 ## Results
 
 The history (`runs.jsonl` in the state directory) keeps the last 200

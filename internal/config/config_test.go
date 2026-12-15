@@ -390,32 +390,3 @@ func TestHooks(t *testing.T) {
 		}
 	}
 }
-
-// metrics: off by default; the directory must be absolute; config set
-// adds it to a config without the section.
-func TestMetrics(t *testing.T) {
-	base := "schedule: \"02:00-06:00\"\ndatasets: []\n"
-	c, err := Parse([]byte(base))
-	if err != nil || c.Metrics.TextfileDir != "" {
-		t.Fatalf("default %+v, err %v", c.Metrics, err)
-	}
-	if _, err := Parse([]byte(base + "metrics:\n  textfile_dir: var/prom\n")); err == nil ||
-		!strings.Contains(err.Error(), `metrics.textfile_dir: "var/prom" is not an absolute path`) {
-		t.Errorf("relative: %v", err)
-	}
-	k, ok := FindKey("metrics.textfile_dir", false)
-	if !ok {
-		t.Fatal("no key")
-	}
-	v, err := FormatValue(k, []string{"/var/lib/prometheus/node-exporter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := SetValue([]byte(base), "", k, v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c, err := Parse(b); err != nil || c.Metrics.TextfileDir != "/var/lib/prometheus/node-exporter" {
-		t.Errorf("set: %+v, err %v\n%s", c, err, b)
-	}
-}
