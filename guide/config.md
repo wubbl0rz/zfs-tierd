@@ -41,7 +41,7 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
 ## The overview
 
 - the config's path and the global options in effect (defaults
-  included);
+  included), and the hooks that are set;
 - a table of the configured datasets with their rules and TREE (its
   filesystems, or why it is no tree root any more, such as `missing`);
 - the pool findings of `check`, if any;
@@ -242,13 +242,15 @@ Variables of both hooks (lists one per line):
 Only `after`:
 
 - `ZFS_TIERD_STATUS`: `ok`, `partial` (failed after moving files),
-  `failed` or `stopped` (by a signal);
+  `failed` or `stopped` (by a signal or the end of the schedule
+  window); the result [status](status.md) shows;
 - `ZFS_TIERD_EXIT_CODE`: `0` or `1`, run-once's exit status unless
   stopped;
 - `ZFS_TIERD_MOVED_FILES`, `ZFS_TIERD_MOVED_BYTES`: moved to the HDDs;
 - `ZFS_TIERD_CORRECTED_FILES`: brought back to the SSD;
 - `ZFS_TIERD_SKIPPED_FILES`: files skipped;
-- `ZFS_TIERD_WARNINGS`, `ZFS_TIERD_ERRORS`: log lines of the run;
+- `ZFS_TIERD_WARNINGS`, `ZFS_TIERD_ERRORS`: WARN and ERROR lines of
+  the run; a failed run has at least one error;
 - `ZFS_TIERD_DURATION`: seconds.
 
 Under `zfs-tierd.service` a hook has the unit's limits: no network,

@@ -3,14 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
@@ -25,7 +28,8 @@ func hookScript(t *testing.T) (script, out string) {
 	body := `#!/bin/sh
 echo "hook=$ZFS_TIERD_HOOK kind=$ZFS_TIERD_KIND command=$ZFS_TIERD_COMMAND status=$ZFS_TIERD_STATUS` +
 		` exit=$ZFS_TIERD_EXIT_CODE moved=$ZFS_TIERD_MOVED_FILES bytes=$ZFS_TIERD_MOVED_BYTES` +
-		` skipped=$ZFS_TIERD_SKIPPED_FILES errors=$ZFS_TIERD_ERRORS pools=$(echo $ZFS_TIERD_POOLS)` +
+		` corrected=$ZFS_TIERD_CORRECTED_FILES skipped=$ZFS_TIERD_SKIPPED_FILES warnings=$ZFS_TIERD_WARNINGS` +
+		` errors=$ZFS_TIERD_ERRORS pools=$(echo $ZFS_TIERD_POOLS)` +
 		` datasets=$(echo $ZFS_TIERD_DATASETS | tr ' ' ,)" >> ` + out + "\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
@@ -53,77 +57,105 @@ func hookCfg(t *testing.T, script string) *config.Config {
 	return cfg
 }
 
-// The after hook reports the run's result: ok, partial (a failure after
-// something moved), failed, stopped (also runs when the run was stopped).
-func TestRunHooksStatus(t *testing.T) {
+// One summary feeds the history and the after hook: the hook's STATUS
+// is the result in runs.jsonl, for every result, and so are the counts.
+func TestRunSumResult(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		code   int
 		moved  int
-		stop   bool
+		cut    bool // a row stopped by the window's end
+		signal bool
 		errors int
+		result string
 		want   string
 	}{
-		{"ok", 0, 2, false, 0, "status=ok exit=0 moved=2 bytes=2048 skipped=1 errors=0"},
-		{"partial", 1, 2, false, 1, "status=partial exit=1 moved=2"},
-		{"failed", 1, 0, false, 2, "status=failed exit=1 moved=0 bytes=0 skipped=0 errors=2"},
-		{"stopped", 0, 0, true, 0, "status=stopped exit=0"},
+		{"ok", 0, 2, false, false, 0, runlog.ResultOK, "status=ok exit=0 moved=2 bytes=2048 corrected=3 skipped=1 warnings=1 errors=0"},
+		{"partial", 1, 2, false, false, 1, runlog.ResultPartial, "status=partial exit=1 moved=2 bytes=2048 corrected=3 skipped=1 warnings=1 errors=1"},
+		{"failed", 1, 0, false, false, 2, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 corrected=0 skipped=0 warnings=1 errors=2"},
+		{"failed without an error line", 1, 0, false, false, 0, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 corrected=0 skipped=0 warnings=1 errors=1"},
+		{"window end", 0, 2, true, false, 0, runlog.ResultStopped, "status=stopped exit=0 moved=2"},
+		{"signal", 1, 0, false, true, 0, runlog.ResultStopped, "status=stopped exit=1 moved=0"},
 	} {
 		script, out := hookScript(t)
 		cfg := hookCfg(t, script)
 		var logs bytes.Buffer
-		h, log := newRunHooks(slog.New(slog.NewTextHandler(&logs, nil)), kindNight, "daemon")
-		ctx, cancel := context.WithCancel(context.Background())
-		ctx = h.with(ctx)
-		h.before(ctx, cfg, nil)
+		s, ctx, log := newRunSum(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), runlog.KindNight, "daemon")
+		ctx, cancel := context.WithCancel(ctx)
+		s.begin(ctx, cfg, nil)
 		if tc.moved > 0 {
-			addStats(ctx, dsRow{Files: tc.moved, Bytes: 2048, Skipped: 1})
+			summaryOf(ctx).add(dsRow{Status: "done", Files: tc.moved, Bytes: 2048, Correct: 3, Skipped: 1})
 		}
+		if tc.cut {
+			summaryOf(ctx).add(dsRow{Status: "stopped"})
+		}
+		log.Warn("careful")
 		for range tc.errors {
 			log.Error("boom")
 		}
-		if tc.stop {
+		if tc.signal {
 			cancel()
 		}
-		h.after(ctx, tc.code)
+		s.end(ctx, tc.code)
 		cancel()
 		lines := hookLines(t, out)
 		if len(lines) != 2 {
 			t.Fatalf("%s: hook calls %q\n%s", tc.name, lines, &logs)
 		}
-		if want := "hook=before kind=night command=daemon status= exit= moved= bytes= skipped= errors= pools=tiertest-scrub datasets=tiertest-scrub/data"; lines[0] != want {
+		if want := "hook=before kind=night command=daemon status= exit= moved= bytes= corrected= skipped= warnings= errors=" +
+			" pools=tiertest-scrub datasets=tiertest-scrub/data"; lines[0] != want {
 			t.Errorf("%s: before got\n%s\nwant\n%s", tc.name, lines[0], want)
 		}
 		if !strings.HasPrefix(lines[1], "hook=after kind=night command=daemon "+tc.want) ||
 			!strings.HasSuffix(lines[1], "pools=tiertest-scrub datasets=tiertest-scrub/data") {
 			t.Errorf("%s: after got\n%s\nwant %s", tc.name, lines[1], tc.want)
 		}
+		runs, err := runlog.Load(cfg.StateDir)
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("%s: runs %+v, err %v", tc.name, runs, err)
+		}
+		r := runs[0]
+		got := fmt.Sprintf("status=%s exit=%d moved=%d bytes=%d corrected=%d skipped=%d warnings=%d errors=%d",
+			r.Result, r.ExitCode, r.Files, r.Bytes, r.Corrected, r.Skipped, r.Warnings, r.Errors)
+		if r.Result != tc.result || !strings.Contains(lines[1], " "+got+" ") || r.Kind != runlog.KindNight ||
+			r.Command != "daemon" || !slices.Equal(r.Pools, []string{"tiertest-scrub"}) || r.Ended.Before(r.Started) {
+			t.Errorf("%s: history %+v\nhook %s", tc.name, r, lines[1])
+		}
 	}
 }
 
-// Without datasets nothing runs, no hook either; after without before
-// does nothing.
-func TestRunHooksOff(t *testing.T) {
+// Without datasets there is no run: no hook, no history; end without
+// begin does nothing.
+func TestRunSumOff(t *testing.T) {
 	script, out := hookScript(t)
 	cfg := hookCfg(t, script)
 	cfg.Datasets = nil
-	h, _ := newRunHooks(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), kindManual, "run-once")
-	h.before(context.Background(), cfg, nil)
-	h.after(context.Background(), 1)
+	s, ctx, _ := newRunSum(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), runlog.KindManual, "run-once")
+	s.begin(ctx, cfg, nil)
+	s.end(ctx, 1)
 	if _, err := os.Stat(out); err == nil {
 		t.Errorf("hook ran: %q", hookLines(t, out))
 	}
+	if runs, _ := runlog.Load(cfg.StateDir); len(runs) != 0 {
+		t.Errorf("runs %+v", runs)
+	}
+	var none *runSum
+	none.add(dsRow{Files: 1})
+	none.markCut()
+	none.end(ctx, 1)
+	summaryOf(context.Background()).add(dsRow{Files: 1})
 }
 
-// Every mover run runs both hooks, the after hook also when the run
-// fails before it moves anything (here: the self-test), with the errors
-// of the run counted.
-func TestRunHooksWired(t *testing.T) {
+// Every mover run runs both hooks and goes into the history, also when
+// it fails before it moves anything (here: the self-test), with the
+// errors of the run counted.
+func TestRunSumWired(t *testing.T) {
 	passSelfTest(t)
 	capsAccess = func() error { return &scan.CapsError{Cause: "CAP_DAC_OVERRIDE is missing"} }
 	for name, tc := range map[string]struct {
 		fn   func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int
 		kind string
+		run  string
 	}{
 		"run-once": {func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
 			p := filepath.Join(t.TempDir(), "config.yaml")
@@ -134,14 +166,14 @@ func TestRunHooksWired(t *testing.T) {
 			}
 			lock := filepath.Join(t.TempDir(), "lock")
 			return cmdRunOnce(context.Background(), log, nil, &zfs.Client{R: f}, p, cfg.StateDir, lock, true, nil)
-		}, "kind=manual command=run-once"},
+		}, "kind=manual command=run-once", "manual run-once tiertest-scrub failed"},
 		"daemonRun": {func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
 			return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now(), func(string) {})
-		}, "kind=night command=daemon"},
+		}, "kind=night command=daemon", "night daemon tiertest-scrub failed"},
 		"emergencyRuns": {func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
 			return emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, []string{"tiertest-scrub"}, nil, nil,
 				time.Now().Add(time.Hour), func(string) {}, "run-once")
-		}, "kind=emergency command=run-once"},
+		}, "kind=emergency command=run-once", "emergency run-once tiertest-scrub failed"},
 	} {
 		f := markerFake(t, "", "zpool-status-scrub-paused.json")
 		f.On(zfstest.WindowsCmd, "")
@@ -155,6 +187,17 @@ func TestRunHooksWired(t *testing.T) {
 			!strings.HasPrefix(lines[1], "hook=after "+tc.kind+" status=failed exit=1 moved=0") ||
 			!strings.Contains(lines[1], "errors=1 ") {
 			t.Errorf("%s: code %d, hook calls:\n%s\nlog:\n%s", name, code, strings.Join(lines, "\n"), &logs)
+		}
+		runs, err := runlog.Load(cfg.StateDir)
+		var got []string
+		for _, r := range runs {
+			got = append(got, r.Kind+" "+r.Command+" "+strings.Join(r.Pools, ",")+" "+r.Result)
+			if r.Errors != 1 || r.ExitCode != 1 || r.Ended.Before(r.Started) {
+				t.Errorf("%s: run %+v", name, r)
+			}
+		}
+		if err != nil || !slices.Equal(got, []string{tc.run}) {
+			t.Errorf("%s: runs %q, err %v\n%s", name, got, err, &logs)
 		}
 	}
 }
@@ -188,8 +231,8 @@ func TestHookFindings(t *testing.T) {
 	}
 	// The runs refuse it as well.
 	var logs bytes.Buffer
-	h, _ := newRunHooks(slog.New(slog.NewTextHandler(&logs, nil)), kindManual, "run-once")
-	h.before(context.Background(), cfg, nil)
+	s, ctx, _ := newRunSum(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), runlog.KindManual, "run-once")
+	s.begin(ctx, cfg, nil)
 	if !strings.Contains(logs.String(), `level=WARN msg="before hook skipped"`) {
 		t.Errorf("run log:\n%s", &logs)
 	}

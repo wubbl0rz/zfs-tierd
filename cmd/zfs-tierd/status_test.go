@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,10 +15,8 @@ import (
 	"zfs-tierd/internal/emergency"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/runlog"
-	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
-	"zfs-tierd/internal/zfs/zfstest"
 )
 
 const gib = 1 << 30
@@ -98,7 +95,7 @@ func TestStatusRuns(t *testing.T) {
 	for _, r := range []runlog.Run{
 		{Kind: runlog.KindNight, Started: now.Add(-9 * day), Ended: now.Add(-9 * day).Add(time.Hour), Result: runlog.ResultOK, Files: 1},
 		{Kind: runlog.KindNight, Started: now.Add(-34 * time.Hour), Ended: now.Add(-33 * time.Hour), Result: runlog.ResultStopped, Files: 12, Bytes: 3 * gib, Skipped: 2},
-		{Kind: runlog.KindEmergency, Pool: "tank", Started: now.Add(-2 * time.Hour), Ended: now.Add(-2*time.Hour + 90*time.Second),
+		{Kind: runlog.KindEmergency, Pools: []string{"tank"}, Started: now.Add(-2 * time.Hour), Ended: now.Add(-2*time.Hour + 90*time.Second),
 			Result: runlog.ResultPartial, Files: 1234, Bytes: 40 * gib, Skipped: 12, Errors: 1},
 	} {
 		if err := runlog.Append(cfg.StateDir, r, now); err != nil {
@@ -204,58 +201,4 @@ func TestStatusDaysFlag(t *testing.T) {
 			t.Errorf("--days %s: done %v code %d", bad, done, code)
 		}
 	}
-}
-
-// Every run of the daemon goes into the history, also one that fails
-// before it moves anything.
-func TestRunHistoryRecorded(t *testing.T) {
-	passSelfTest(t)
-	capsAccess = func() error { return &scan.CapsError{Cause: "CAP_DAC_OVERRIDE is missing"} }
-	f := markerFake(t, "", "zpool-status-scrub-paused.json")
-	f.On(zfstest.WindowsCmd, "")
-	cfg := markerCfg(t)
-	var logs bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&logs, nil))
-	if daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now(), func(string) {}) == 0 {
-		t.Fatal("daemonRun without caps succeeded")
-	}
-	emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, []string{"tiertest-scrub"}, nil, nil, time.Now().Add(time.Hour), func(string) {}, "daemon")
-	runs, err := runlog.Load(cfg.StateDir)
-	kinds := []string{}
-	for _, r := range runs {
-		kinds = append(kinds, r.Kind+" "+r.Pool+" "+r.Result)
-		if r.Errors != 1 || r.Ended.Before(r.Started) {
-			t.Errorf("run %+v", r)
-		}
-	}
-	if err != nil || !slices.Equal(kinds, []string{"night  failed", "emergency tiertest-scrub failed"}) {
-		t.Errorf("runs %q, err %v\n%s", kinds, err, &logs)
-	}
-}
-
-// The summary of a run: stopped by the window or a signal, errors from
-// the exit code.
-func TestRunRecFinish(t *testing.T) {
-	start := time.Date(2026, 12, 15, 2, 0, 0, 0, time.UTC)
-	rr := newRunRec(runlog.KindManual, "", "", start)
-	rr.add(dsRow{Files: 3, Bytes: 10, Skipped: 1, Status: "done"})
-	if r := rr.finish(context.Background(), 0, start.Add(time.Minute)); r.Result != runlog.ResultOK || r.Files != 3 || r.Skipped != 1 {
-		t.Errorf("ok run: %+v", r)
-	}
-	rr.add(dsRow{Status: "stopped"})
-	if r := rr.finish(context.Background(), 0, start); r.Result != runlog.ResultStopped {
-		t.Errorf("stopped row: %+v", r)
-	}
-	rr = newRunRec(runlog.KindManual, "", "", start)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if r := rr.finish(ctx, 0, start); r.Result != runlog.ResultStopped {
-		t.Errorf("signal: %+v", r)
-	}
-	if r := rr.finish(context.Background(), 1, start); r.Result != runlog.ResultFailed || r.Errors != 1 {
-		t.Errorf("exit 1: %+v", r)
-	}
-	var nilRec *runRec
-	nilRec.add(dsRow{Files: 1})
-	nilRec.markStopped()
 }

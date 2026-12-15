@@ -8,8 +8,9 @@
 - Hooks: `hooks.before` and `hooks.after` in the config run scripts of
   your own before and after every run of `run-once` and the daemon
   (nightly and emergency), e.g. to send a notification. The after hook
-  gets the result (`ZFS_TIERD_STATUS`, moved files and bytes, errors,
-  duration) and also runs after a failure or a stop. A hook never stops
+  gets the run's summary that `status` shows (`ZFS_TIERD_STATUS`, moved
+  files and bytes, errors, duration) and also runs after a failure or a
+  stop. `config` lists the hooks that are set. A hook never stops
   or fails the run: a failure, a timeout (`hooks.timeout`, default 60 s;
   its process group is killed) or an unsafe script is a warning. `check`
   warns about a hook that would be skipped.

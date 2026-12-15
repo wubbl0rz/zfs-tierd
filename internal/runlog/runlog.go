@@ -39,40 +39,50 @@ const (
 // Results of a run.
 const (
 	ResultOK      = "ok"
-	ResultPartial = "partial" // errors, but files were moved
-	ResultFailed  = "failed"  // errors and nothing moved
+	ResultPartial = "partial" // failed, but files were moved
+	ResultFailed  = "failed"  // failed and nothing moved
 	ResultStopped = "stopped" // a signal or the end of the window cut it short
 )
 
-// Run is the summary of one mover run.
+// Run is the summary of one mover run: what status shows and what the
+// after hook gets (ZFS_TIERD_*).
 type Run struct {
 	Kind string `json:"kind"`
-	// Pool is the pool of an emergency run, empty otherwise.
-	Pool    string    `json:"pool,omitempty"`
-	Started time.Time `json:"started"`
-	Ended   time.Time `json:"ended"`
-	Result  string    `json:"result"`
-	Files   int       `json:"moved_files"`
-	Bytes   uint64    `json:"moved_bytes"`
-	Skipped int       `json:"skipped"`
-	// Errors counts the failed datasets and the files whose rewrite
-	// failed.
-	Errors int `json:"errors"`
+	// Command started the run: "daemon" or "run-once".
+	Command string `json:"command,omitempty"`
+	// Pools are the pools of the run; Datasets their enabled datasets.
+	Pools    []string  `json:"pools,omitempty"`
+	Datasets []string  `json:"datasets,omitempty"`
+	Started  time.Time `json:"started"`
+	Ended    time.Time `json:"ended"`
+	Result   string    `json:"result"`
+	ExitCode int       `json:"exit_code"`
+	Files    int       `json:"moved_files"`
+	Bytes    uint64    `json:"moved_bytes"`
+	// Corrected counts the files brought back to the SSD.
+	Corrected int `json:"corrected_files"`
+	Skipped   int `json:"skipped"`
+	// Warnings and Errors count the WARN and ERROR lines the run logged;
+	// a failed run has at least one error.
+	Warnings int `json:"warnings"`
+	Errors   int `json:"errors"`
 }
 
 // Duration is how long the run took.
 func (r Run) Duration() time.Duration { return r.Ended.Sub(r.Started) }
 
-// ResultOf is the result of a run with exit code code that moved files,
-// had errors and was cut short (stopped).
-func ResultOf(code, files, errors int, stopped bool) string {
+// ResultOf is the result of a run with exit code code that moved files.
+// signaled: a signal stopped it (its exit code may be 1 for that alone);
+// cut: the end of the window or a stop cut it short.
+func ResultOf(code, files int, signaled, cut bool) string {
 	switch {
-	case code != 0 || errors > 0:
-		if files > 0 {
-			return ResultPartial
-		}
+	case signaled:
+		return ResultStopped
+	case code != 0 && files > 0:
+		return ResultPartial
+	case code != 0:
 		return ResultFailed
-	case stopped:
+	case cut:
 		return ResultStopped
 	}
 	return ResultOK

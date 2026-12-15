@@ -303,6 +303,9 @@ batch:
   max_open_ratio: 1
 rewrite_flags:
   physical: off
+hooks:
+  after: /usr/local/sbin/ntfy
+  timeout: 2m
 datasets:
   - name: tiertest/data
     enabled: false
@@ -322,7 +325,8 @@ datasets:
 `, 0o644)
 	_, stdout, _ = runConfig(t, poolFake(t), path, "")
 	for _, w := range []string{
-		"  batch          1 GiB / 5s, open 100%\n  emergency      off\n  rewrite_flags  physical off, skip_cloned auto\n",
+		"  batch          1 GiB / 5s, open 100%\n  emergency      off\n  rewrite_flags  physical off, skip_cloned auto\n" +
+			"  hooks.after    /usr/local/sbin/ntfy, timeout 2m\n\n",
 		"DATASET            ENABLED  SSD_VALUE  MIN_AGE  SIZE   PINNED        SNAPSHOTS  TREE\n" +
 			"tiertest/data      no       1M         0        1M–4G  *.tmp cache/  skip       3 filesystems\n" +
 			"tiertest/media     yes      16M        24h      ≥ 64K  -             move       1 filesystem\n" +
@@ -385,6 +389,21 @@ func TestConfigOverviewLog(t *testing.T) {
 		`"msg":"dataset can be added","dataset":"tiertest/data","filesystems":3}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/nossb","reason":"special_small_blocks not set","fix":"zfs-tierd config add tiertest/nossb"}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/enc","reason":"locked, load the key first","fix":"zfs mount -l tiertest/enc"}`,
+	} {
+		if !strings.Contains(e.String(), w) {
+			t.Errorf("missing %s in\n%s", w, e.String())
+		}
+	}
+	if strings.Contains(e.String(), "configured hook") {
+		t.Errorf("hooks without hooks:\n%s", e.String())
+	}
+	// The hooks that are set, one record each.
+	e.Reset()
+	path = writeConfigFile(t, existing+"hooks:\n  before: /usr/local/sbin/pre\n  after: /usr/local/sbin/ntfy\n", 0o600)
+	cmdConfig(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, path)
+	for _, w := range []string{
+		`"msg":"configured hook","hook":"before","path":"/usr/local/sbin/pre","timeout":"1m"}`,
+		`"msg":"configured hook","hook":"after","path":"/usr/local/sbin/ntfy","timeout":"1m"}`,
 	} {
 		if !strings.Contains(e.String(), w) {
 			t.Errorf("missing %s in\n%s", w, e.String())

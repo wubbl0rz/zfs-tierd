@@ -57,8 +57,13 @@ runs of `run-once` and the daemon, emergency runs included, for up to
 - `ok`: every dataset done.
 - `stopped`: a signal or the end of the schedule window cut it short;
   the next run goes on.
-- `partial`: errors, but files were moved.
-- `failed`: errors and nothing moved.
+- `partial`: failed (exit status 1), but files were moved.
+- `failed`: failed and nothing moved.
+
+ERRORS counts the ERROR lines of the run. Every run that has read a
+config with datasets is recorded, the emergency runs of one check as
+one run; its after hook gets the same result and counts (see
+[config](config.md)).
 
 ## Examples
 

@@ -172,12 +172,9 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 // the config and the mover lock come from the daemon.
 func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config,
 	deadline time.Time, status func(string)) (code int) {
-	h, log := newRunHooks(log, kindNight, "daemon")
-	ctx = h.with(ctx)
-	h.before(ctx, cfg, nil)
-	defer func() { h.after(ctx, code) }()
-	rec := newRunRec(runlog.KindNight, "", cfg.StateDir, time.Now())
-	defer func() { rec.save(ctx, log, code) }()
+	s, ctx, log := newRunSum(ctx, log, runlog.KindNight, "daemon")
+	s.begin(ctx, cfg, nil)
+	defer func() { s.end(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
 		log.Error("recover failed; not moving anything", "closed", n, "err", err)
 		return 1
@@ -191,7 +188,7 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 		code = correctPending(ctx, log, nil, c, cfg, g)
 	}
 	code = max(code, correctMarked(ctx, log, nil, c, cfg, g))
-	return max(code, moveAll(ctx, log, nil, c, cfg, g, time.Now(), deadline, status, rec))
+	return max(code, moveAll(ctx, log, nil, c, cfg, g, time.Now(), deadline, status))
 }
 
 // daemonRecover is one pass of the recover loop: close the

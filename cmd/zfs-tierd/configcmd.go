@@ -16,6 +16,7 @@ import (
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
+	"zfs-tierd/internal/hooks"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
@@ -147,6 +148,17 @@ func rewriteText(r config.Rewrite) string {
 	return "physical " + r.Physical + ", skip_cloned " + r.SkipCloned
 }
 
+// hookList are the hooks of cfg that are set: name and path.
+func hookList(cfg *config.Config) [][2]string {
+	var hs [][2]string
+	for _, h := range [][2]string{{hooks.Before, cfg.Hooks.Before}, {hooks.After, cfg.Hooks.After}} {
+		if h[1] != "" {
+			hs = append(hs, h)
+		}
+	}
+	return hs
+}
+
 // spacedSize is "512 MiB".
 func spacedSize(s config.Size) string {
 	t := s.String()
@@ -196,6 +208,9 @@ func printConfig(out *ui.Out, path string, cfg *config.Config, sc *poolScan) {
 		{"rewrite_flags", rewriteText(cfg.RewriteFlags)},
 	} {
 		out.Printf("  %-13s  %s\n", kv[0], kv[1])
+	}
+	for _, h := range hookList(cfg) {
+		out.Printf("  %-13s  %s, timeout %s\n", "hooks."+h[0], h[1], *cfg.Hooks.Timeout)
 	}
 	out.Println("")
 	if cfg.Off() {
@@ -313,6 +328,9 @@ func logOverview(ctx context.Context, log *slog.Logger, path string, cfg *config
 				attrs = append(attrs, "tree", sc.notRoot(d.Name))
 			}
 			log.Info("configured dataset", attrs...)
+		}
+		for _, h := range hookList(cfg) {
+			log.Info("configured hook", "hook", h[0], "path", h[1], "timeout", cfg.Hooks.Timeout.String())
 		}
 	}
 	(&check.Report{Findings: sc.pool}).Log(ctx, log)

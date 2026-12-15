@@ -163,7 +163,7 @@ func outcomes(env *mover.Env, f func() []mover.FileOutcome) []mover.FileOutcome 
 
 // cmdRunOnce is a manual run: lock, recover, then plan and
 // move each dataset until the schedule window ends.
-func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, now bool, minAge *config.Duration) int {
+func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, now bool, minAge *config.Duration) (code int) {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
 		if out != nil {
@@ -179,17 +179,15 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	}
 	defer l.Unlock()
 
-	h, log := newRunHooks(log, kindManual, "run-once")
-	ctx = h.with(ctx)
-	code := runOnceLocked(ctx, log, out, c, h, configPath, stateDir, now, minAge)
-	h.after(ctx, code)
-	return code
+	s, ctx, log := newRunSum(ctx, log, runlog.KindManual, "run-once")
+	defer func() { s.end(ctx, code) }()
+	return runOnceLocked(ctx, log, out, c, s, configPath, stateDir, now, minAge)
 }
 
 // runOnceLocked is run-once with the mover lock held.
-func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, h *runHooks,
+func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, s *runSum,
 	configPath, stateDir string, now bool, minAge *config.Duration) int {
-	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, h, configPath, stateDir, minAge)
+	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, s, configPath, stateDir, minAge)
 	if !ok {
 		return 1
 	}
@@ -213,10 +211,7 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		deadline = start.Add(length)
 	}
-	rec := newRunRec(runlog.KindManual, "", cfg.StateDir, start)
-	code := max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil, rec))
-	rec.save(ctx, log, code)
-	return code
+	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil))
 }
 
 // startRun is what run-once and move do after they hold the lock:
@@ -229,9 +224,9 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 // (run-once --min-age, nil for move) replaces every dataset's min_age
 // before that correction, so it and the run use the same one.
 //
-// g is the guard of the run, shared by the correction and the moves. h
-// (run-once; nil for move) runs the before hook once the config is read.
-func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, h *runHooks, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
+// g is the guard of the run, shared by the correction and the moves. s
+// (run-once; nil for move) begins the run once the config is read.
+func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, s *runSum, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
 	// The human output reports closed windows in one line instead of a
 	// warning per window.
 	warnBinary(log)
@@ -239,7 +234,7 @@ func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	var sc *zfs.Scope
 	if cfgErr == nil {
 		sc = scope(cfg)
-		h.before(ctx, cfg, nil)
+		s.begin(ctx, cfg, nil)
 	} else {
 		log.Warn("config unreadable, recovering windows on all pools")
 	}
@@ -344,16 +339,12 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 // (runExit). status, if set, receives a short progress text ("moving
 // tiertest/data 412.0 MiB / 1.5 GiB") for the daemon's STATUS line. g
 // is the guard of the correction of unfinished nights before (nil: a new
-// one). rec, if set, collects the run's summary for the history.
+// one). The run's summary (runSum) comes with ctx.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
-	start, deadline time.Time, status func(string), rec *runRec) int {
+	start, deadline time.Time, status func(string)) int {
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, deadline, status, nil, false)
 	if !ok {
 		return 1
-	}
-	r.rec = rec
-	if rec != nil {
-		rec.r = r
 	}
 	// What check reports about the special vdevs, once per run (most
 	// users never run check after setup), and the fill before and after
@@ -370,7 +361,7 @@ func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		if !stopped && (ctx.Err() != nil || !time.Now().Before(deadline)) {
 			log.Info("stopping before dataset", "dataset", d.Name, "reason", stopReason(ctx))
 			stopped = true
-			rec.markStopped()
+			summaryOf(ctx).markCut()
 		}
 		if stopped {
 			r.rep.add(dsRow{Name: d.Name, Status: "stopped"})
@@ -417,8 +408,6 @@ type runner struct {
 	enough func(ctx context.Context, p mover.Progress) string
 	// lastMoved is what the last dataset moved (bytes).
 	lastMoved uint64
-	// rec collects the summary for the run history (nil: none).
-	rec *runRec
 }
 
 // planned is a dataset planned by runner.plan.
@@ -636,13 +625,10 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	case res.CorrectionSkipped && toSSD:
 		row.Status = "skipped: SSD full"
 	}
-	if !toSSD {
-		addStats(ctx, row)
-	}
+	summaryOf(ctx).add(row)
 	if errors.Is(err, mover.ErrCloseWindow) {
 		showProgress(out, "")
 		log.Error(abortMsg(err), "dataset", d.Name, "err", err)
-		r.rec.add(row)
 		r.rep.add(row)
 		r.rep.finish(time.Since(r.start))
 		return true
@@ -663,7 +649,6 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		// a rewrite child that died on its own, fail the run.
 		r.failed++
 	}
-	r.rec.add(row)
 	r.rep.add(row)
 	return false
 }

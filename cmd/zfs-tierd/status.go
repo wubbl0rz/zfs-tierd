@@ -310,8 +310,8 @@ func (ps poolStatus) emergencyText() string {
 // runText is the summary of a run on one line.
 func runText(r runlog.Run) string {
 	kind := r.Kind
-	if r.Pool != "" {
-		kind += " " + r.Pool
+	if p := runPools(r); p != "" {
+		kind += " " + p
 	}
 	return fmt.Sprintf("%s, %s, %s: %s, moved %s (%s), %d skipped, %s",
 		kind, stamp(r.Started), shortDuration(r.Duration()), r.Result,
@@ -407,8 +407,8 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	rows := make([][]string, len(si.runs))
 	for i, r := range si.runs {
 		kind := r.Kind
-		if r.Pool != "" {
-			kind += " " + r.Pool
+		if p := runPools(r); p != "" {
+			kind += " " + p
 		}
 		rows[i] = []string{stamp(r.Started), kind, count(r.Files), size(r.Bytes), count(r.Skipped), count(r.Errors), r.Result}
 	}
@@ -470,11 +470,20 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 }
 
+// runPools are the pools of an emergency run, "" for other runs: they
+// cover every pool.
+func runPools(r runlog.Run) string {
+	if r.Kind != runlog.KindEmergency {
+		return ""
+	}
+	return strings.Join(r.Pools, ",")
+}
+
 // runAttrs are the log attributes of a run.
 func runAttrs(r runlog.Run) []any {
 	attrs := []any{"kind", r.Kind}
-	if r.Pool != "" {
-		attrs = append(attrs, "pool", r.Pool)
+	if p := runPools(r); p != "" {
+		attrs = append(attrs, "pool", p)
 	}
 	return append(attrs, "started", r.Started.Format(logx.Second), "duration", r.Duration().Round(time.Second),
 		"result", r.Result, "moved_files", r.Files, "moved", mover.HumanBytes(r.Bytes),
