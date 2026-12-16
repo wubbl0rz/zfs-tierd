@@ -218,20 +218,16 @@ func keepOwner(path string, old *syscall.Stat_t) error {
 	return os.Chown(path, int(old.Uid), int(old.Gid))
 }
 
-// nextSteps names what to run next. The config and dataset commands
-// never reload the daemon: the change should pass check and a dry run
-// first, and --config may name another file than the daemon's.
+// nextSteps names what to run next; the daemon reads the changed
+// config by itself.
 func nextSteps(log *slog.Logger, out *ui.Out) {
-	const next = "next: zfs-tierd check, zfs-tierd run-once --dry-run, then " + reloadCmd
+	const next = "next: zfs-tierd check, zfs-tierd run-once --dry-run"
 	if out != nil {
 		out.Println(next)
 	} else {
 		log.Info(next)
 	}
 }
-
-// reloadCmd makes a running daemon read the config again.
-const reloadCmd = "systemctl reload zfs-tierd"
 
 // readLine reads one line from r; it returns when ctx ends (the reader
 // is left behind, the process exits right after).

@@ -62,8 +62,8 @@ After the editor exits:
 - invalid: the errors are shown and it asks `What now? (e)dit again,
   (q)uit without saving [e]:`. Quit writes nothing (exit 1).
 
-Datasets are not checked against ZFS: run `zfs-tierd check`, then
-`systemctl reload zfs-tierd`.
+Datasets are not checked against ZFS: run `zfs-tierd check`. The daemon
+reads the saved config within a minute.
 
 A second `config edit` at the same time is refused. If the config
 changed on disk while the editor was open (say by `dataset add`), it is
@@ -118,12 +118,10 @@ the file:
 - The new config is checked like the daemon does it. An invalid value
   is an error naming the key and its form; nothing is written (exit 1).
   An unknown key exits 2 and names the keys it may mean.
-- It prints the old and the new value, with the command that applies
-  them below:
+- It prints the old and the new value:
 
   ```
   schedule: 02:00-06:00 → 01:00-05:00
-    systemctl reload zfs-tierd
   ```
 
   An option not set before shows its default, or `(unset)`.
@@ -138,8 +136,9 @@ the file:
   and the file mode stay.
 - Without a config, `config edit` starts from the template: each option
   with a short comment and its default.
-- No command reloads the daemon: run `check` and `run-once --dry-run`,
-  then `systemctl reload zfs-tierd`.
+- The daemon reads a changed config within a minute (see
+  [daemon](daemon.md#config-changes)); run `check` and
+  `run-once --dry-run` to see what it will do.
 
 ## Options
 

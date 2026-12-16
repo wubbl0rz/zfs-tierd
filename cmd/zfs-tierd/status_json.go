@@ -8,7 +8,6 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/emergency"
-	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/zfs"
 )
@@ -93,6 +92,8 @@ type daemonDoc struct {
 	Running    bool    `json:"running"`
 	PID        *int    `json:"pid"`
 	Fix        *string `json:"fix"`
+	// ConfigInvalidSince: the daemon's config file is invalid since then.
+	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
 }
 
 // keptDoc is one path of the keep list.
@@ -105,15 +106,7 @@ type keptDoc struct {
 // Exit 1 if a state file cannot be read; the document is written then
 // too, without what could not be read.
 func cmdStatusJSON(ctx context.Context, log *slog.Logger, w io.Writer, c *zfs.Client, cfg *config.Config, lockPath string, days int) int {
-	src := statusSources{
-		special:  func(ctx context.Context, pool string) (mover.Special, error) { return readSpecial(ctx, c, pool) },
-		windows:  c.OpenWindows,
-		markers:  c.Markers,
-		systemd:  systemctlShow,
-		holder:   func(p string) (int, bool) { return runActive(log, p) },
-		lockPath: lockPath,
-	}
-	return statusJSONWith(ctx, log, w, cfg, src, days, time.Now())
+	return statusJSONWith(ctx, log, w, cfg, statusSourcesFor(log, c, lockPath), days, time.Now())
 }
 
 // statusJSONWith is status --json with the readers src at now.
@@ -160,6 +153,9 @@ func (si *statusInfo) doc() statusDoc {
 	}
 	if dm.running {
 		d.Daemon.PID = &dm.pid
+	}
+	if dm.invalid != nil {
+		d.Daemon.ConfigInvalidSince = jsonTime(dm.invalid.Since)
 	}
 	_, fix := si.daemonState()
 	d.Daemon.Fix = optString(fix)

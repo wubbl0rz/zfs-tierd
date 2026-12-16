@@ -312,7 +312,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 	for _, opt := range []string{"When the mover runs", "Data per batch", "Longest time a window", "Share of the run time", "-P:",
 		"encrypted", "-C:", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
 		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "false = no runs", "Start when the SSD",
-		"Stop when", "Never move files younger", "At most one emergency run", "systemctl reload zfs-tierd"} {
+		"Stop when", "Never move files younger", "At most one emergency run", "daemon reads a change"} {
 		if !strings.Contains(comments.String(), opt) {
 			t.Errorf("no comment explains %q", opt)
 		}

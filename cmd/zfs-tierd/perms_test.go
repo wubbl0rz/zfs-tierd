@@ -121,8 +121,9 @@ func TestSizeConfigError(t *testing.T) {
 	}
 }
 
-// Every way the daemon can fail to load the config has a fix: the
-// file's own (config edit, dataset, --allow-unsafe-paths), else a reload.
+// A config the daemon cannot load names its fix (config edit, dataset,
+// --allow-unsafe-paths); a cause without a command has none: the
+// daemon loads the file again once it changes.
 func TestDaemonLoadFix(t *testing.T) {
 	state := t.TempDir()
 	dir := t.TempDir()
@@ -142,14 +143,14 @@ func TestDaemonLoadFix(t *testing.T) {
 		{"size form", write("size.yaml", base+"batch:\n  max_bytes: 512MiB\n", 0o600), InvalidConfigFix},
 		{"unsafe", write("unsafe.yaml", base, 0o666), UnsafeFlagHint},
 		{"missing", filepath.Join(dir, "missing.yaml"), NoConfigFix},
-		{"directory", t.TempDir(), "systemctl reload zfs-tierd"},
+		{"directory", t.TempDir(), ""},
 	} {
 		_, err := readConfig(tc.path, state)
 		if err == nil {
 			t.Errorf("%s: loaded", tc.name)
 			continue
 		}
-		if f := daemonLoadFix(err); f != tc.fix {
+		if f := configFix(err); f != tc.fix {
 			t.Errorf("%s: fix %q, want %q (%v)", tc.name, f, tc.fix, err)
 		}
 	}

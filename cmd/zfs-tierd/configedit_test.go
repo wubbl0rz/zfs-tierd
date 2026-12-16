@@ -110,7 +110,7 @@ func TestConfigEditValid(t *testing.T) {
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o640 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	if w := "saved " + path + "\n  zfs-tierd check\n  systemctl reload zfs-tierd\n"; stdout != w {
+	if w := "saved " + path + "\n  zfs-tierd check\n"; stdout != w {
 		t.Errorf("got %q, want %q", stdout, w)
 	}
 	if fs := dirFiles(t, path); !slices.Equal(fs, []string{"config.yaml"}) {
