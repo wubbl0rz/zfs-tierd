@@ -151,7 +151,7 @@ func TestPinnedPatterns(t *testing.T) {
 
 	bad := config(t, ds, "    rules:\n      pinned: [\"./projects/**\"]\n")
 	r := cli(t, nil, "--config", bad, "check")
-	if r.code == 0 || !strings.Contains(r.raw, `no \"./\"`) {
+	if r.code == 0 || !strings.Contains(r.raw, `invalid pattern \"./projects/**\": write \"projects/**\"`) {
 		t.Errorf("./ pattern: exit %d\n%s", r.code, r.raw)
 	}
 }
