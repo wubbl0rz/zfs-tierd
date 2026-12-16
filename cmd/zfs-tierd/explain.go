@@ -37,10 +37,10 @@ func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	if !ok {
 		return 1
 	}
-	vs, err := c.Versions(ctx)
+	vs, err := c.Usable(ctx)
 	if err != nil {
-		// Without the version every version gate stays closed.
-		log.Warn("cannot determine ZFS version", "err", err)
+		logUnusable(log, err)
+		return 1
 	}
 	x := &explainer{log: log, out: out, c: c, cfg: cfg, kmod: vs.Kmod, now: time.Now(), verbose: verbose,
 		busy: runWindows(ctx, log, c, lockPath), g: newGuard(log, c, cfg, false), mountinfo: scan.MountInfo}

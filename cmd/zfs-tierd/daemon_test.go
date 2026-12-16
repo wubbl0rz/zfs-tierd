@@ -178,6 +178,8 @@ type harness struct {
 	watch    bool
 	stamp    fileStamp
 	markPath string
+	// zfsCheck: the daemon's precheck (nil: none).
+	zfsCheck func(context.Context) (zfs.Versions, error)
 }
 
 type emergencyCall struct {
@@ -284,6 +286,7 @@ func (h *harness) start(n *sdnotify.Notifier) {
 			return h.stamp
 		}
 	}
+	d.zfsCheck = h.zfsCheck
 	if h.emergency {
 		d.emergencyInterval = 5 * time.Minute
 		d.emergency = func(ctx context.Context, _ *config.Config, deadline time.Time, status func(string)) int {

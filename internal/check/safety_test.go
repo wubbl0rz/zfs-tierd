@@ -255,8 +255,8 @@ func TestMinVersion(t *testing.T) {
 			f.On("zfs version", v)
 		}
 		r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-		bad := find(r, "unsupported ZFS version, need >= 2.4.1")
-		if (bad == nil) != ok {
+		bad := find(r, "is too old: zfs-tierd needs 2.4.1 or newer")
+		if (bad == nil) != ok || bad != nil && (len(bad.Fix) != 1 || bad.Fix[0] != "zfs-tierd help --guide install") {
 			t.Errorf("%q:\n%s", v, dump(r))
 		}
 	}

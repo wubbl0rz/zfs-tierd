@@ -206,8 +206,8 @@ func (h errorSeen) WithGroup(name string) slog.Handler {
 }
 
 // newZFS returns a client for the real tools that logs its DEBUG lines
-// to log.
-func newZFS(log *slog.Logger) *zfs.Client {
+// to log; a variable for the tests.
+var newZFS = func(log *slog.Logger) *zfs.Client {
 	c := zfs.New()
 	c.Log = log
 	return c
@@ -215,13 +215,17 @@ func newZFS(log *slog.Logger) *zfs.Client {
 
 // runCommand runs every command but completion and daemon.
 func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int {
+	c := newZFS(log)
+	if needsZFS(o.cmd.fullName()) && !zfsReady(ctx, log, c) {
+		return 1
+	}
 	switch o.cmd.fullName() {
 	case "dataset":
-		return cmdDataset(ctx, log, out, newZFS(log), o.config)
+		return cmdDataset(ctx, log, out, c, o.config)
 	case "dataset add":
-		return cmdDatasetAdd(ctx, log, out, newZFS(log), o.config, o.yes, o.args)
+		return cmdDatasetAdd(ctx, log, out, c, o.config, o.yes, o.args)
 	case "dataset remove":
-		return cmdDatasetRemove(ctx, log, out, newZFS(log), o.config, o.args)
+		return cmdDatasetRemove(ctx, log, out, c, o.config, o.args)
 	case "config":
 		return cmdConfig(log, out, o.config)
 	case "config edit":
@@ -231,13 +235,13 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	case "config get":
 		return cmdConfigGet(log, os.Stdout, o.config, o.args)
 	case "recover":
-		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
+		return cmdRecover(ctx, log, out, c, o.config, o.lock, o.all)
 	case "check":
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
 			return 1
 		}
-		return cmdCheck(ctx, log, out, newZFS(log), cfg, o.full, o.lock)
+		return cmdCheck(ctx, log, out, c, cfg, o.full, o.lock)
 	case "status":
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
@@ -245,12 +249,12 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			return 1
 		}
 		if o.short {
-			return cmdStatusShort(ctx, log, os.Stdout, newZFS(log), cfg, o.lock)
+			return cmdStatusShort(ctx, log, os.Stdout, c, cfg, o.lock)
 		}
 		if o.json {
-			return cmdStatusJSON(ctx, log, os.Stdout, newZFS(log), cfg, o.lock, o.days)
+			return cmdStatusJSON(ctx, log, os.Stdout, c, cfg, o.lock, o.days)
 		}
-		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days, o.verbose)
+		return cmdStatus(ctx, log, out, c, cfg, o.lock, o.days, o.verbose)
 	case "run-once":
 		if o.dryRun {
 			// --now is accepted and has no effect: a dry run ignores the window.
@@ -259,26 +263,26 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 				return 1
 			}
 			if o.emergency {
-				return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
+				return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
 			}
 			if o.json {
-				return cmdDryRunJSON(ctx, log, os.Stdout, newZFS(log), cfg, o.lock, o.verbose, o.minAge)
+				return cmdDryRunJSON(ctx, log, os.Stdout, c, cfg, o.lock, o.verbose, o.minAge)
 			}
 			overrideMinAge(log, out, cfg, o.minAge)
-			return cmdDryRun(ctx, log, out, newZFS(log), cfg, o.lock)
+			return cmdDryRun(ctx, log, out, c, cfg, o.lock)
 		}
 		if o.emergency {
-			return cmdRunOnceEmergency(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.minAge)
+			return cmdRunOnceEmergency(ctx, log, out, c, o.config, o.stateDir, o.lock, o.minAge)
 		}
-		return cmdRunOnce(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.now, o.minAge)
+		return cmdRunOnce(ctx, log, out, c, o.config, o.stateDir, o.lock, o.now, o.minAge)
 	case "explain":
 		var jsonOut io.Writer
 		if o.json {
 			jsonOut = os.Stdout
 		}
-		return cmdExplain(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.verbose, o.args, jsonOut)
+		return cmdExplain(ctx, log, out, c, o.config, o.stateDir, o.lock, o.verbose, o.args, jsonOut)
 	case "move":
-		return cmdMove(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock,
+		return cmdMove(ctx, log, out, c, o.config, o.stateDir, o.lock,
 			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
 	}
 	return 2 // not reached: parseCLI knows only the commands above

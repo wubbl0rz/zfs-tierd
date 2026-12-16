@@ -106,6 +106,8 @@ type daemon struct {
 	cur      zone
 	zoneWait string
 	zoneErr  string
+	// zfsCheck is the precheck (waitZFS); nil: none.
+	zfsCheck func(ctx context.Context) (zfs.Versions, error)
 	// stat returns the config file's stamp (nil: the file is not
 	// watched). It is polled every configPoll; a change is loaded once
 	// the stamp stayed the same for configSettle.
@@ -180,6 +182,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 		setLocal:          func(l *time.Location) { time.Local = l },
 		stat:              func() fileStamp { return statFile(cfgPath) },
 		markPath:          configMarkPath(lockPath),
+		zfsCheck:          func(ctx context.Context) (zfs.Versions, error) { return c.Check(ctx, zfsProbe) },
 	}
 	d.configPoll, d.configSettle = configPoll()
 	defer d.writeMark(configMark{})
@@ -293,6 +296,9 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 		} else {
 			d.log.Debug("cannot read the local time zone", "err", err)
 		}
+	}
+	if code, stop := d.waitZFS(sigs); stop {
+		return code
 	}
 	// A marker left by a daemon that was killed.
 	d.writeMark(configMark{})

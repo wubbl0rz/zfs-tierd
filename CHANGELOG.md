@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,
+  `explain`, `move`, `recover`, `daemon`) first checks that zfs, zpool
+  and zdb are installed, the kernel module is loaded and OpenZFS is
+  2.4.1 or newer. It stops with one error and its fix (`zfs not found`,
+  `ZFS kernel module not loaded`, `OpenZFS 2.3.9 is too old`), exit 1
+  and nothing on stdout, also with `--json`; before, commands printed Go
+  internals or zfs's multi-line output, `status` exited 0 and
+  `run-once --dry-run` said nothing about a too old ZFS. The daemon
+  waits, shows the error as its status and starts once ZFS is there.
 - `dataset`, `dataset add` and `explain`: `part of the tree of X` names
   `zfs-tierd dataset remove Y` before `zfs-tierd dataset add X` when a
   dataset Y in X's tree is configured on its own; adding X alone made
