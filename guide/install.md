@@ -34,7 +34,7 @@ install -d -m 0755 /etc/apt/keyrings
 curl -fsSLo /etc/apt/keyrings/zfs-tierd.asc https://wubbl0rz.github.io/zfs-tierd/zfs-tierd.asc
 tee /etc/apt/sources.list.d/zfs-tierd.sources >/dev/null <<'EOF'
 Types: deb
-URIs: https://wubbl0rz.github.io/zfs-tierd/
+URIs: https://wubbl0rz.github.io/zfs-tierd/deb/
 Suites: ./
 Signed-By: /etc/apt/keyrings/zfs-tierd.asc
 EOF

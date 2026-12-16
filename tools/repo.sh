@@ -1,5 +1,6 @@
 #!/bin/sh
-# The apt repository of zfs-tierd, a flat static site for GitHub Pages.
+# The apt repository of zfs-tierd, a static site for GitHub Pages: the
+# keys, and a flat repository in deb/ (tools/repo-site.sh).
 # tools/release.sh runs this in the repository container (the image of
 # tools/release/Dockerfile's stage repotools, --network none): no secret
 # key ever comes here. It checks every signature with the public key
@@ -12,8 +13,8 @@
 #   tools/repo.sh --prepare VERSION NEW OLD WORK
 #       NEW holds the release VERSION (its .debs, SHA256SUMS); OLD/vY/
 #       older releases (.debs, SHA256SUMS, SHA256SUMS.asc), each
-#       checked. WORK/site gets the .debs of the newest releases (keep in
-#       tools/repo-site.sh), Packages, Packages.gz and Release
+#       checked. WORK/site/deb gets the .debs of the newest releases
+#       (keep in tools/repo-site.sh), Packages, Packages.gz and Release
 #   tools/repo.sh --check-sig det|clear SIG DATA
 #       SIG is the repository key's signature of DATA (detached, or DATA
 #       clear signed)
@@ -145,16 +146,16 @@ if [ "$mode" = --prepare ]; then
 		echo "v$v: SHA256SUMS signed by the repository key, .debs match"
 	done
 	rm -rf "$work/site" "$work/sign"
-	mkdir -p "$work/site" "$work/sign"
+	mkdir -p "$work/site/$debdir" "$work/sign"
 	for v in $picked; do
 		d=$old/v$v
 		[ "$v" != "$version" ] || d=$new
 		for n in $(debs "$v"); do
-			cp "$d/$n" "$work/site/"
+			cp "$d/$n" "$work/site/$debdir/"
 		done
 	done
 	(
-		cd "$work/site"
+		cd "$work/site/$debdir"
 		# A flat repository needs no more than dpkg-scanpackages and a
 		# Release written here.
 		dpkg-scanpackages --multiversion . /dev/null 2>/dev/null >Packages
@@ -183,23 +184,27 @@ fi
 
 # --- --finish ---
 site=$work/site
+repo=$site/$debdir
 for f in Packages Packages.gz Release; do
-	[ -f "$site/$f" ] || die "$site/$f is missing: run --prepare first"
+	[ -f "$repo/$f" ] || die "$repo/$f is missing: run --prepare first"
 done
 sumsok "$new" "$version"
 why=$(goodsig det "$new/SHA256SUMS.asc" "$new/SHA256SUMS" "$fpr" "$keyring" "$home") || die "SHA256SUMS.asc: $why"
-why=$(goodsig clear "$work/sign/InRelease" "$site/Release" "$fpr" "$keyring" "$home") || die "InRelease: $why"
-why=$(goodsig det "$work/sign/Release.gpg" "$site/Release" "$fpr" "$keyring" "$home") || die "Release.gpg: $why"
-cp "$work/sign/InRelease" "$work/sign/Release.gpg" "$site/"
+why=$(goodsig clear "$work/sign/InRelease" "$repo/Release" "$fpr" "$keyring" "$home") || die "InRelease: $why"
+why=$(goodsig det "$work/sign/Release.gpg" "$repo/Release" "$fpr" "$keyring" "$home") || die "Release.gpg: $why"
+cp "$work/sign/InRelease" "$work/sign/Release.gpg" "$repo/"
 cp "$pubkey" "$site/zfs-tierd.asc"
 cp "$keyring" "$site/zfs-tierd.gpg"
-chmod 0644 "$site"/*
-odd=$(find "$site" -mindepth 1 ! -type f)
-[ -z "$odd" ] || die "$site holds more than files: $odd"
+chmod 0644 "$site"/* 2>/dev/null || :
+chmod 0755 "$repo"
+chmod 0644 "$repo"/*
+odd=$(find "$site" -mindepth 1 ! -type f ! -path "$repo")
+[ -z "$odd" ] || die "$site holds more than files and $debdir/: $odd"
 
 : "${SOURCE_DATE_EPOCH:?SOURCE_DATE_EPOCH is not set}"
 tarball=$new/zfs-tierd-repo-v$version.tar.gz
-(cd "$site" && find . -mindepth 1 -maxdepth 1 -type f | sed 's|^\./||' | sort |
+# Files only (deb/X makes the folder): the tarball holds no folder entry.
+(cd "$site" && find . -type f | sed 's|^\./||' | sort |
 	tar --create --no-recursion --files-from=- --format=gnu --mtime="@$SOURCE_DATE_EPOCH" \
 		--owner=0 --group=0 --numeric-owner --mode=0644 --no-acls --no-xattrs --no-selinux) |
 	gzip -9n >"$tarball.tmp" || die "could not pack $site"

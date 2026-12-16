@@ -12,8 +12,10 @@
 #   test/proxmox/reset.sh            # afterwards: throw everything away
 #
 # The repository needs two versions: the older one is installed first,
-# then upgraded. A signed repository (zfs-tierd.gpg in it) is used with
-# signed-by, an unsigned one with trusted=yes. Checks: the daemon is
+# then upgraded. REPO_DIR is a flat repository, or a site of
+# tools/repo.sh (keys at the top, the repository in deb/). A signed one
+# (zfs-tierd.gpg) is used with signed-by, an unsigned one with
+# trusted=yes. Checks: the daemon is
 # enabled and running with the default config (tiering off), the config
 # survives the upgrade and the daemon restarts, remove stops it and keeps
 # config and state, purge removes both. Never touches a pool: with
@@ -22,7 +24,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh
 
-(( $# == 1 )) && [[ -f $1/Packages ]] || { echo "usage: $0 REPO_DIR (with Packages, from tools/release.sh repo)" >&2; exit 2; }
+(( $# == 1 )) && [[ -f $1/Packages || -f $1/deb/Packages ]] || { echo "usage: $0 REPO_DIR (with Packages or deb/Packages)" >&2; exit 2; }
 repo=$1
 vm_running || die "VM is not running: test/proxmox/start.sh"
 
@@ -42,7 +44,9 @@ if [[ -f $r/zfs-tierd.gpg ]]; then
 else
 	opt="trusted=yes"
 fi
-echo "deb [$opt] file:$r/ ./" >/etc/apt/sources.list.d/zfs-tierd.list
+d=$r
+[[ -f $r/deb/Packages ]] && d=$r/deb
+echo "deb [$opt] file:$d/ ./" >/etc/apt/sources.list.d/zfs-tierd.list
 trap 'rm -f /etc/apt/sources.list.d/zfs-tierd.list /etc/apt/keyrings/zfs-tierd.gpg' EXIT
 apt-get update -qq 2>&1 | tee /tmp/apt-update.log
 grep -qi 'not signed\|NO_PUBKEY\|is not valid' /tmp/apt-update.log && fail "apt-get update: signature problem"
