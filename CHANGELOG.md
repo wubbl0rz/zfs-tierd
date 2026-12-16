@@ -45,6 +45,26 @@
   (`dataset add`).
 - `status --days N` says in its help that it also sets the span of the
   emergency run count.
+- The closing log line of `run-once` and the daemon's runs carries the
+  result and totals: `run finished: ok, moved 1203 files, 42.1 GiB in
+  1h12m` with `skipped`, `errors`, `failed_datasets` and the SSD fill
+  before and after (`ssd_fill="tank 82% → 41%"`). The emergency run ends
+  with `emergency run finished: ...` (was `emergency run done`).
+- `run-once` (also with `--dry-run`) prints the skipped files by reason
+  below the table, e.g. `skipped: 101 young, 2 in metadata (too small to
+  move)`; this replaces the line about files in metadata.
+- `check` shows the SSD fill as `SSD FILL` in percent of the data limit,
+  like `status` and `emergency.start_at` (was percent of the raw size);
+  the warning reads `SSD at 107% of its data limit: ...`.
+- `dataset`: the TREE column of a configured dataset that is no tree
+  root gives the reason of `dataset add` (`no such dataset`,
+  `special_small_blocks=0: opted out`, `part of the tree of X`) instead
+  of `missing` or `no longer a tree root`, with the fix below the table.
+- `explain` of a path outside the enabled trees says why, with its
+  dataset and fix: not configured (`dataset add`), disabled (`config
+  set DATASET enabled true`), locked or not mounted, what `dataset add`
+  refuses, not on ZFS. A mountpoint's summary names its dataset once. A
+  path that does not exist or leads through a symlink exits 1 (was 2).
 - `run-once` and the daemon read the files and blocks of every pool
   before the first move; each dataset is still planned right before it
   moves. The progress line of `run-once` and `move` shows the dataset's

@@ -72,26 +72,24 @@ func (d *candidate) reason() string {
 	return strings.Join(rs, "; ")
 }
 
-// whyNot says why name is not a ready tree root, with fix commands; for
-// a settable one the fix is dataset add.
-func (sc *poolScan) whyNot(name string) (reason string, fixes []string) {
-	if d := sc.find(name); d != nil {
-		for _, f := range d.findings {
-			fixes = append(fixes, f.Fix...)
-		}
-		if d.state == stateSettable {
-			fixes = []string{"zfs-tierd dataset add " + shell.Quote(name)}
-		}
-		return d.reason(), fixes
+// whyNot says why candidate d is not ready, with fix commands; for a
+// settable one the fix is dataset add.
+func (d *candidate) whyNot() (reason string, fixes []string) {
+	for _, f := range d.findings {
+		fixes = append(fixes, f.Fix...)
 	}
-	return sc.notRoot(name), nil
+	if d.state == stateSettable {
+		fixes = []string{"zfs-tierd dataset add " + shell.Quote(d.name)}
+	}
+	return d.reason(), fixes
 }
 
 // whyNotAdd says why dataset add refuses name, with fix commands;
-// configured are the names in the config.
+// configured are the names in the config. It is also why a configured
+// dataset is no tree root.
 func (sc *poolScan) whyNotAdd(name string, configured []string) (reason string, fixes []string) {
-	if sc.find(name) != nil {
-		return sc.whyNot(name)
+	if d := sc.find(name); d != nil {
+		return d.whyNot()
 	}
 	pool, _, _ := strings.Cut(name, "/")
 	pr, ok := sc.props[name]
@@ -129,28 +127,6 @@ func (sc *poolScan) treeOf(name string) string {
 		}
 	}
 	return root
-}
-
-// notRoot is the note for a dataset that is not a candidate.
-func (sc *poolScan) notRoot(name string) string {
-	pool, _, _ := strings.Cut(name, "/")
-	if pr, ok := sc.props[name]; ok {
-		ssb := pr[zfs.PropSpecialSmallBlocks]
-		if from, ok := strings.CutPrefix(ssb.Source, "inherited from "); ok {
-			return "no longer a tree root (in the tree of " + from + ")"
-		}
-		if ssb.Value == "0" && (ssb.Source == "local" || ssb.Source == "received") {
-			return "no longer a tree root (special_small_blocks=0)"
-		}
-		return "no longer a tree root"
-	}
-	if sc.pools[pool] && !sc.special[pool] {
-		return "pool has no special vdev"
-	}
-	if sc.vanished[pool] {
-		return "pool " + pool + " gone while it was read"
-	}
-	return "missing"
 }
 
 // scanCandidates runs the pool checks and the dataset rules of check on the

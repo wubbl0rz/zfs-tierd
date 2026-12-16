@@ -120,6 +120,9 @@ func (e *TargetError) Error() string {
 	return e.Arg + ": " + e.Msg
 }
 
+// NotInTreeMsg: a path in no filesystem of an enabled configured tree.
+const NotInTreeMsg = "not inside a configured, enabled dataset tree"
+
 // treeMember is a filesystem of a configured tree for the resolution.
 type treeMember struct {
 	dataset, name, mountpoint string
@@ -253,7 +256,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		}
 	}
 	if best == nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Fix: "zfs-tierd dataset",
+		return TargetItem{}, &TargetError{Arg: arg, Msg: NotInTreeMsg, Fix: "zfs-tierd dataset",
 			Note: r.configured(), Outside: true}
 	}
 	if best.skip != nil {

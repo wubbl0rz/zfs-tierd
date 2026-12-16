@@ -33,7 +33,7 @@ keeps the key's underscore. One header per concept (`TestTableHeaders`):
 - Config keys: `ENABLED`, `SSD_VALUE`, `MIN_AGE`, `PINNED`, `SNAPSHOT_SHARED`;
   `FILE SIZE` is `min_size`–`max_size`.
 - The others: `ACTION`, `CORRECT`, `DATASET`, `DURATION`, `EMERGENCY RUNS (ND)`,
-  `ERRORS`, `FILE`, `FILESYSTEMS`, `FILL`, `KIND`, `MOVE`, `NAME`,
+  `ERRORS`, `FILE`, `FILESYSTEMS`, `KIND`, `MOVE`, `NAME`,
   `OPEN`, `OTHER`, `POOL`, `PROPERTY`, `ROOM`, `SKIPPED`, `SOURCE`,
   `SPECIAL`, `SSD FILL`, `SSD FULL`, `STARTED`, `TARGET`, `TREE`, `TYPE`, `VALUE`,
   `WINDOWS`, `WRITES/DAY`, `YOUNG`.

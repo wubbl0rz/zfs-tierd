@@ -1,12 +1,22 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/ui"
+	"zfs-tierd/internal/zfs"
+	"zfs-tierd/internal/zfs/zfstest"
 )
 
 // When a young file moves: the first window start at or after ctime +
@@ -146,5 +156,94 @@ func TestDirSum(t *testing.T) {
 	}
 	if len(sum.list) != 0 {
 		t.Error("files listed without --verbose")
+	}
+}
+
+// outsideFake is poolFake with the mounts of its filesystems; the
+// encrypted tiertest/enc is locked.
+func outsideFake(t *testing.T) *zfstest.Fake {
+	f := poolFake(t)
+	var b strings.Builder
+	for _, n := range []string{"tiertest", "tiertest/data", "tiertest/data/own", "tiertest/media", "tiertest/big", "tiertest/big/c",
+		"tiertest/enc", "tiertest/nossb"} {
+		mounted, key := "yes", "-"
+		if n == "tiertest/enc" {
+			mounted, key = "no", "unavailable"
+		}
+		for _, p := range [][2]string{{"mountpoint", "/" + n}, {"mounted", mounted}, {"canmount", "on"}, {"keystatus", key}} {
+			b.WriteString(n + "\t" + p[0] + "\t" + p[1] + "\t-\n")
+		}
+	}
+	f.On("zfs get -j -p -r -t filesystem mountpoint,mounted,canmount,keystatus tiertest", zfstest.GetJSON(b.String()))
+	f.On("zfs get -j -p -r -t filesystem mountpoint,mounted,canmount,keystatus plain",
+		zfstest.GetJSON("plain\tmountpoint\t/plain\t-\nplain\tmounted\tyes\t-\nplain\tcanmount\ton\t-\nplain\tkeystatus\t-\t-\n"))
+	return f
+}
+
+// A path outside every enabled tree says why, with the words of dataset
+// add, and the one fix.
+func TestExplainOutside(t *testing.T) {
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	text := "1 0 0:1 / / rw - ext4 /dev/root rw\n"
+	for i, n := range []string{"tiertest", "tiertest/data", "tiertest/data/own", "tiertest/media", "tiertest/big", "tiertest/big/c", "tiertest/nossb", "plain"} {
+		text += fmt.Sprintf("%d 1 0:%d / /%s rw - zfs %s rw\n", i+2, i+2, n, n)
+	}
+	if err := os.WriteFile(mi, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x := &explainer{log: slog.New(slog.DiscardHandler), c: &zfs.Client{R: outsideFake(t)}, mountinfo: mi,
+		cfg: &config.Config{Datasets: []config.Dataset{{Name: "tiertest/gone"}}}}
+	for _, tc := range []struct{ path, why, ds, fix string }{
+		{"/etc/passwd", "not on ZFS (ext4 at /)", "", ""},
+		{"/tiertest/enc/a", "locked", "tiertest/enc", "zfs mount -l tiertest/enc"},
+		{"/tiertest/media/a", "not configured", "tiertest/media", "zfs-tierd dataset add tiertest/media"},
+		{"/tiertest/data", "not configured", "tiertest/data", "zfs-tierd dataset add tiertest/data"},
+		{"/tiertest/nossb/a", "special_small_blocks not set", "tiertest/nossb", "zfs-tierd dataset add tiertest/nossb"},
+		{"/tiertest/data/own/a", "special_small_blocks=0: opted out", "tiertest/data/own", ""},
+		{"/tiertest/big/c/a", "part of the tree of tiertest/big", "tiertest/big/c", "zfs-tierd dataset add tiertest/big"},
+		{"/plain/a", "pool has no special vdev", "plain", ""},
+	} {
+		why, ds, fix := x.whyOutside(context.Background(), tc.path)
+		if why != tc.why || ds != tc.ds || fix != tc.fix {
+			t.Errorf("%s: %q, %q, %q; want %q, %q, %q", tc.path, why, ds, fix, tc.why, tc.ds, tc.fix)
+		}
+	}
+}
+
+// A path in a disabled dataset names the fix; a path that does not exist
+// is no usage error (exit 1).
+func TestExplainDisabled(t *testing.T) {
+	dir := t.TempDir()
+	f := zfstest.New(t)
+	f.On("zfs get -j -p mountpoint tiertest/data", zfstest.GetJSON("tiertest/data\tmountpoint\t"+dir+"\t-\n"))
+	off := false
+	cfg := &config.Config{Datasets: []config.Dataset{{Name: "tiertest/data", Enabled: &off}}}
+	c := &zfs.Client{R: f}
+	var o, e bytes.Buffer
+	x := &explainer{log: slog.New(slog.NewTextHandler(&e, nil)), out: ui.New(&o, &e, false, false, false), c: c, cfg: cfg,
+		res: &mover.Resolver{ZFS: c, Datasets: cfg.Datasets, Mountpoints: true}}
+	if code := x.explain(context.Background(), dir); code != 0 {
+		t.Fatalf("exit %d\n%s", code, &e)
+	}
+	want := dir + "\n" +
+		"  never moved  disabled in the config\n" +
+		"  dataset      tiertest/data\n" +
+		"  fix          zfs-tierd config set tiertest/data enabled true\n"
+	if o.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", o.String(), want)
+	}
+	if code := x.explain(context.Background(), filepath.Join(dir, "nope")); code != 1 || !strings.Contains(e.String(), "no such file or directory") {
+		t.Errorf("missing path: exit %d\n%s", code, &e)
+	}
+}
+
+// The summary of a mountpoint names its dataset once.
+func TestExplainDirHeader(t *testing.T) {
+	var o bytes.Buffer
+	s, _ := config.ParseSchedule("02:00-06:00")
+	x := &explainer{out: ui.New(&o, &o, false, false, false), cfg: &config.Config{Schedule: s}, now: time.Now()}
+	x.showDir("/tank/data", mover.TargetItem{Whole: true, IsDir: true, Member: "tank/data"}, config.Dataset{Name: "tank/data"}, &dirSum{}, newWrites{})
+	if got := o.String(); !strings.HasPrefix(got, "/tank/data\n") || strings.Count(got, "tank/data") != 2 {
+		t.Errorf("got\n%s", got)
 	}
 }

@@ -124,7 +124,7 @@ func (d *daemonProc) find(msg, dataset string) record {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, r := range d.logs {
-		if r.msg() == msg && (dataset == "" || r.str("dataset") == dataset) {
+		if r.is(msg) && (dataset == "" || r.str("dataset") == dataset) {
 			return r
 		}
 	}

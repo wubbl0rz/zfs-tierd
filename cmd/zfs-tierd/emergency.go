@@ -193,6 +193,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 		return 1
 	}
 	r.env.Emergency = &mover.Emergency{Budget: budget}
+	r.emergency = true
 	tr := emergency.NewTracker(e, sp, func(ctx context.Context) (mover.Special, error) { return readSpecial(ctx, r.c, pool) })
 	r.enough = func(ctx context.Context, p mover.Progress) string { return tr.Check(ctx, p.Done) }
 	code := 0
@@ -223,7 +224,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 		}
 	}
 	if code == 0 {
-		code = r.finish()
+		code = r.finish(ctx, 0, "")
 	}
 	after := tr.Last
 	if now, err := readSpecial(ctx, c, pool); err == nil && now.Size > 0 {
@@ -262,9 +263,9 @@ func finishEmergency(log *slog.Logger, path string, rec emergency.Run, after mov
 	if after.Size > 0 {
 		rec.FillAfter = emergency.FillPct(after)
 	}
-	log.Info("emergency run done", "pool", rec.Pool, "outcome", outcome, "moved", mover.HumanBytes(moved),
-		"fill_before", fmt.Sprintf("%.0f%%", rec.FillBefore), "fill", fmt.Sprintf("%.0f%%", rec.FillAfter),
-		"duration", rec.Ended.Sub(rec.Started).Round(time.Second))
+	log.Info(finishedMsg("emergency run finished", outcome, 0, moved, rec.Ended.Sub(rec.Started)),
+		"pool", rec.Pool, "outcome", outcome, "moved", mover.HumanBytes(moved),
+		"fill_before", fmt.Sprintf("%.0f%%", rec.FillBefore), "fill", fmt.Sprintf("%.0f%%", rec.FillAfter))
 	err := emergency.Update(path, rec.Ended, func(s *emergency.State) {
 		for i := len(s.Runs) - 1; i >= 0; i-- {
 			if s.Runs[i].Pool == rec.Pool && s.Runs[i].Started.Equal(rec.Started) {
@@ -335,23 +336,26 @@ func logFrequent(log *slog.Logger, cfg *config.Config, pool string) {
 
 // recordFill stores the special class fill of every pool of cfg as a
 // sample (before or after the moves of a nightly run) for the fill trend
-// of check.
-func recordFill(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config, when string) {
+// of check, and returns the fills it read (nil without a state
+// directory).
+func recordFill(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config, when string) map[string]mover.Special {
 	path := emergency.Path(cfg.StateDir)
 	if path == "" {
-		return
+		return nil
 	}
 	now := time.Now()
 	samples := map[string]emergency.Sample{}
+	fills := map[string]mover.Special{}
 	for _, pool := range emergencyPools(cfg) {
 		sp, err := readSpecial(ctx, c, pool)
 		if err != nil || sp.Size == 0 {
 			continue
 		}
 		samples[pool] = emergency.SampleOf(sp, when, now)
+		fills[pool] = sp
 	}
 	if len(samples) == 0 {
-		return
+		return fills
 	}
 	if err := emergency.Update(path, now, func(s *emergency.State) {
 		for p, x := range samples {
@@ -360,6 +364,7 @@ func recordFill(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *confi
 	}); err != nil {
 		log.Warn("cannot save the SSD fill sample", "err", err)
 	}
+	return fills
 }
 
 // emergencyDeadline is when a manual emergency run stops: the end of the

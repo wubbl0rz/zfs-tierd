@@ -69,12 +69,26 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 // printDatasets prints the configured datasets with their rules.
 func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 	var rows [][]string
+	var fixLines []string
 	for _, d := range cfg.Datasets {
+		tree, fixes := treeText(sc, d.Name, cfg.Names())
 		rows = append(rows, []string{d.Name, ui.YesNo(d.IsEnabled()), d.SSDValue.ZFS(), d.Rules.MinAge.String(),
-			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, treeText(sc, d.Name)})
+			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, tree})
+		if len(fixes) > 0 {
+			fixLines = append(fixLines, ui.Safe(d.Name)+": "+tree)
+			for _, f := range fixes {
+				fixLines = append(fixLines, "  "+f)
+			}
+		}
 	}
 	out.NewTable(ui.Col{Name: "DATASET"}, ui.Col{Name: "ENABLED"}, ui.Col{Name: "SSD_VALUE"}, ui.Col{Name: "MIN_AGE"},
 		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "TREE"}).Rows(rows)
+	if len(fixLines) > 0 {
+		out.Println("")
+		for _, l := range fixLines {
+			out.Println(l)
+		}
+	}
 	out.Println("")
 }
 
@@ -96,7 +110,11 @@ func logDatasets(ctx context.Context, log *slog.Logger, path string, cfg *config
 			if t := sc.find(d.Name); t != nil {
 				attrs = append(attrs, "filesystems", len(t.members))
 			} else {
-				attrs = append(attrs, "tree", sc.notRoot(d.Name))
+				reason, fixes := sc.whyNotAdd(d.Name, configured)
+				attrs = append(attrs, "tree", reason)
+				for _, f := range fixes {
+					attrs = append(attrs, "fix", f)
+				}
 			}
 			log.Info("configured dataset", attrs...)
 		}
@@ -110,7 +128,7 @@ func logDatasets(ctx context.Context, log *slog.Logger, path string, cfg *config
 			log.Info("dataset can be added", "dataset", d.name, "filesystems", len(d.members))
 			continue
 		}
-		reason, fixes := sc.whyNot(d.name)
+		reason, fixes := d.whyNot()
 		attrs := []any{"dataset", d.name, "reason", reason}
 		for _, f := range fixes {
 			attrs = append(attrs, "fix", f)
@@ -189,12 +207,13 @@ func sizeText(r config.Rules) string {
 }
 
 // treeText is the TREE column: the filesystems of a configured dataset,
-// or why it is not a tree root.
-func treeText(sc *poolScan, name string) string {
+// or why it is no tree root (as dataset add says it), with the fix
+// commands; configured are the names in the config.
+func treeText(sc *poolScan, name string, configured []string) (string, []string) {
 	if d := sc.find(name); d != nil {
-		return ui.Plural(len(d.members), "filesystem")
+		return ui.Plural(len(d.members), "filesystem"), nil
 	}
-	return sc.notRoot(name)
+	return sc.whyNotAdd(name, configured)
 }
 
 // addNote is the note of a candidate in the CAN BE ADDED list.

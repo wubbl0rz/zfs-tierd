@@ -12,11 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/rewrite"
 	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -25,7 +27,8 @@ import (
 // with its verdict, a directory as a summary (-v: every file). It plans
 // like a night with the mover's own code, takes no lock and changes
 // nothing (zpool sync aside). Exit 0 when every path was explained, 1 if
-// a plan failed, 2 for a wrong path.
+// a plan failed or a path cannot be explained (does not exist, leads
+// through a symlink, ...).
 func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, verbose bool, paths []string) int {
 	cfg, ok := loadConfig(log, configPath, stateDir)
 	if !ok {
@@ -37,8 +40,8 @@ func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		log.Warn("cannot determine ZFS version", "err", err)
 	}
 	x := &explainer{log: log, out: out, c: c, cfg: cfg, kmod: vs.Kmod, now: time.Now(), verbose: verbose,
-		busy: runWindows(ctx, log, c, lockPath), g: newGuard(log, c, cfg, false)}
-	x.res = &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets, Mountpoints: true,
+		busy: runWindows(ctx, log, c, lockPath), g: newGuard(log, c, cfg, false), mountinfo: scan.MountInfo}
+	x.res = &mover.Resolver{ZFS: c, MountInfo: x.mountinfo, Datasets: cfg.Datasets, Mountpoints: true,
 		Warn: func(msg string, attrs ...any) { log.Info(msg, dropAttr(attrs, "fix")...) }}
 	code := 0
 	for i, p := range paths {
@@ -66,6 +69,8 @@ type explainer struct {
 	res  *mover.Resolver
 	// verbose: list every file of a directory.
 	verbose bool
+	// mountinfo is the mount table (scan.MountInfo).
+	mountinfo string
 }
 
 // explain explains one path and returns its exit code.
@@ -74,18 +79,18 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 	var te *mover.TargetError
 	switch {
 	case errors.As(err, &te) && te.Outside:
-		why, hint := te.Msg, te.Note
-		if hint == "" {
-			hint = te.Fix
+		why, ds, fix := te.Msg, "", te.Fix
+		switch d := x.disabledOf(ctx, arg); {
+		case d != "":
+			why, ds, fix = "disabled in the config", d, "zfs-tierd config set "+shell.Quote(d)+" enabled true"
+		case te.Msg == mover.NotInTreeMsg:
+			why, ds, fix = x.whyOutside(ctx, arg)
 		}
-		if d := x.disabledOf(ctx, arg); d != "" {
-			why, hint = "dataset "+d+" is disabled in the config", ""
-		}
-		x.outside(arg, why, hint)
+		x.outside(arg, why, ds, fix)
 		return 0
 	case errors.As(err, &te):
 		logTargetError(x.log, te)
-		return 2
+		return 1
 	case err != nil:
 		x.log.Error("cannot read the dataset trees", "err", err)
 		return 1
@@ -97,11 +102,11 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 		}
 	}
 	if j, ok := x.busy[d.Name]; ok {
-		x.outside(arg, "a run is moving files of "+d.Name+" now (journal "+j+")", "explain again after the run")
+		x.outside(arg, "a run is moving its files now (journal "+j+")", d.Name, "explain again after the run")
 		return 0
 	}
 	if skip, bad := x.g.enter(ctx, d.Pool()); skip != "" {
-		x.outside(arg, "pool "+d.Pool()+": "+skip+", nothing moves", "zfs-tierd check")
+		x.outside(arg, "pool "+d.Pool()+": "+skip+", nothing moves", d.Name, "zfs-tierd check")
 		if bad {
 			return 1
 		}
@@ -160,7 +165,7 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 func (x *explainer) planFailed(ctx context.Context, arg string, d config.Dataset, err error) int {
 	showProgress(x.out, "")
 	if mover.IsSkip(err) {
-		x.outside(arg, "dataset "+d.Name+" skipped: "+strings.TrimPrefix(err.Error(), "skipped: "), "zfs-tierd check")
+		x.outside(arg, "skipped: "+strings.TrimPrefix(err.Error(), "skipped: "), d.Name, "zfs-tierd check")
 		return 0
 	}
 	if stoppedBy(ctx, err) {
@@ -193,22 +198,98 @@ func (x *explainer) disabledOf(ctx context.Context, arg string) string {
 	return ""
 }
 
-// outside shows a path the mover never looks at, and why.
-func (x *explainer) outside(arg, why, hint string) {
+// outside shows a path the mover never looks at, why, the dataset
+// that holds it and the fix ("" if none).
+func (x *explainer) outside(arg, why, ds, fix string) {
 	if x.out == nil {
 		attrs := []any{"path", arg, "reason", why}
-		if hint != "" {
-			attrs = append(attrs, "hint", hint)
+		if ds != "" {
+			attrs = append(attrs, "dataset", ds)
+		}
+		if fix != "" {
+			attrs = append(attrs, "fix", fix)
 		}
 		x.log.Info("never moved", attrs...)
 		return
 	}
 	x.out.Println(x.out.Bold(ui.Safe(arg)))
 	lines := [][2]string{{"never moved", why}}
-	if hint != "" {
-		lines = append(lines, [2]string{"see", hint})
+	if ds != "" {
+		lines = append(lines, [2]string{"dataset", ds})
+	}
+	if fix != "" {
+		lines = append(lines, [2]string{"fix", fix})
 	}
 	printPairs(x.out, lines)
+}
+
+// whyOutside says why the mover never looks at arg, which lies in no
+// enabled configured tree: not on ZFS, on a filesystem that is not
+// mounted or locked, or on a dataset dataset add refuses or would add
+// (with the words of dataset add). ds is the dataset that holds it ("" if
+// none), fix the one command that changes it ("" if none).
+func (x *explainer) whyOutside(ctx context.Context, arg string) (why, ds, fix string) {
+	abs, err := filepath.Abs(arg)
+	if err != nil {
+		return mover.NotInTreeMsg, "", ""
+	}
+	point, src, fstype, ok, err := scan.MountUnder(x.mountinfo, abs)
+	if err != nil || !ok {
+		x.log.Debug("cannot read the mount table", "err", err)
+		return mover.NotInTreeMsg, "", ""
+	}
+	if name, locked, ok := x.unmountedAt(ctx, abs, point); ok {
+		if locked {
+			return "locked", name, "zfs mount -l " + shell.Quote(name)
+		}
+		return "not mounted", name, "zfs mount " + shell.Quote(name)
+	}
+	if fstype != "zfs" {
+		return fmt.Sprintf("not on ZFS (%s at %s)", fstype, point), "", ""
+	}
+	sc, err := scanCandidates(ctx, x.log, x.c, check.SystemEnv())
+	if err != nil {
+		x.log.Debug("cannot list datasets", "err", err)
+		return mover.NotInTreeMsg, src, ""
+	}
+	if d := sc.find(src); d != nil && d.state == stateReady {
+		return "not configured", src, "zfs-tierd dataset add " + shell.Quote(src)
+	}
+	reason, fixes := sc.whyNotAdd(src, x.cfg.Names())
+	if len(fixes) > 0 {
+		fix = fixes[0]
+	}
+	return reason, src, fix
+}
+
+// unmountedAt returns the filesystem whose mountpoint holds abs, more
+// deeply than point (where abs is mounted now), if it is not mounted;
+// locked: its key is not loaded.
+func (x *explainer) unmountedAt(ctx context.Context, abs, point string) (name string, locked, ok bool) {
+	pools, err := x.c.Pools(ctx)
+	if err != nil {
+		return "", false, false
+	}
+	best := point
+	var props map[string]zfs.Prop
+	for _, pool := range pools {
+		names, m, err := x.c.FilesystemProps(ctx, pool, "mountpoint", "mounted", "canmount", "keystatus")
+		if err != nil {
+			continue
+		}
+		for _, n := range names {
+			mp := filepath.Clean(m[n]["mountpoint"].Value)
+			if !filepath.IsAbs(mp) || m[n]["canmount"].Value == "off" || len(mp) <= len(best) ||
+				(abs != mp && !strings.HasPrefix(abs, strings.TrimSuffix(mp, "/")+"/")) {
+				continue
+			}
+			best, name, props = mp, n, m[n]
+		}
+	}
+	if name == "" || props["mounted"].Value == "yes" {
+		return "", false, false
+	}
+	return name, props["keystatus"].Value == "unavailable", true
 }
 
 // newWrites says where new writes to the files of member go: blocks up
@@ -606,9 +687,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		return
 	}
 	name := arg
-	if it.Whole {
-		name += " (dataset " + it.Member + ")"
-	} else if !strings.HasSuffix(name, "/") {
+	if !it.Whole && !strings.HasSuffix(name, "/") {
 		name += "/"
 	}
 	lines := [][2]string{{"files", fmt.Sprintf("%d, %s", s.files, mover.HumanBytes(s.size))}}

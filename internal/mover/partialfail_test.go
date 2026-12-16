@@ -3,6 +3,7 @@ package mover
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -102,6 +103,10 @@ func TestMoveRefusedIsNoFailure(t *testing.T) {
 	}
 	if res.Failed != 0 || res.FailedFiles() != 0 || res.Skipped != 6 || res.Moved.Files != 1 || res.Moved.Bytes != 4096 {
 		t.Fatalf("failed %d/%d skipped %d moved %+v", res.Failed, res.FailedFiles(), res.Skipped, res.Moved)
+	}
+	// The skips by reason, for the summary of run-once.
+	if want := map[string]int{"quota_exceeded": 2, "permission": 1, "read_only": 1, "open": 1, "access_denied": 1}; !maps.Equal(res.SkippedBy, want) {
+		t.Errorf("skipped by %v, want %v", res.SkippedBy, want)
 	}
 	var got []string
 	for _, f := range res.Files {

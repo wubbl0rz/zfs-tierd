@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -442,12 +443,12 @@ func TestFailedCorrectionNotCounted(t *testing.T) {
 	}
 	var cs []Candidate
 	var skipped []FileOutcome
-	sel := Selection{Skipped: map[Reason]*Tally{SkipPinned: {Files: 2, Bytes: 2048}}, skippedKeys: map[key]bool{}}
+	sel := Selection{Skipped: map[Reason]*Tally{SkipPinned: {Files: 2, Bytes: 2048}}, skippedKeys: map[key]Reason{}}
 	for _, f := range tree.Files() {
 		c := candidate(f, []zfs.Extent{hdd(0, 4096)})
 		c.Why = SkipPinned
 		cs = append(cs, c)
-		sel.skippedKeys[c.key()] = true
+		sel.skippedKeys[c.key()] = SkipPinned
 		skipped = append(skipped, FileOutcome{Rel: f.Paths[0], Size: 4096, SSD: 1024, Action: ActSkip, Reason: "pinned", key: c.key()})
 	}
 	sel.Correct, sel.SkippedFiles = cs, skipped
@@ -463,6 +464,10 @@ func TestFailedCorrectionNotCounted(t *testing.T) {
 	}
 	if res.Corrected != (Tally{Files: 1, Bytes: 4096}) || res.CorrectFailed != 1 || res.Skipped != 1 {
 		t.Errorf("corrected %+v failed %d skipped %d", res.Corrected, res.CorrectFailed, res.Skipped)
+	}
+	// A skipped file corrected in the end is no skip.
+	if want := map[string]int{"pinned": 1}; !maps.Equal(res.SkippedBy, want) {
+		t.Errorf("skipped by %v, want %v", res.SkippedBy, want)
 	}
 	n := 0
 	for _, o := range res.Files {

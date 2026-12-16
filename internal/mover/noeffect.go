@@ -48,7 +48,7 @@ func noEffectSample(batch []unit, opt Options, checked map[int]bool, res *Result
 	for _, u := range batch {
 		k := u.c.key()
 		m := u.c.Member
-		if checked[m] || res.failed[k] || res.skipped[k] {
+		if checked[m] || res.failed[k] || res.skipped[k] != "" {
 			continue
 		}
 		if _, seen := nc.inBatch[k]; !seen && len(nc.files[m]) < noEffectFiles && u.c.OnSSD > 0 {

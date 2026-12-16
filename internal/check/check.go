@@ -16,6 +16,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/container"
+	"zfs-tierd/internal/emergency"
 	"zfs-tierd/internal/health"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
@@ -464,7 +465,6 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		return pi
 	}
 	pi.special = zfs.SpecialIDs(vs)
-	var alloc, size uint64
 	var types []string
 	specials := 0
 	for _, v := range vs {
@@ -472,8 +472,6 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 			continue
 		}
 		specials++
-		alloc += v.Alloc
-		size += v.Size
 		if !slices.Contains(types, v.Type) {
 			types = append(types, v.Type)
 		}
@@ -496,11 +494,12 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		checkBclone(ctx, c, pool, r)
 	}
 
-	if size > 0 {
-		row.Fill = fmt.Sprintf("%.0f%%", float64(alloc)*100/float64(size))
-	}
 	pi.space = mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam))
-	checkFill(env, pool, alloc, size, r)
+	if pi.space.DataLimit() > 0 {
+		// Of the data limit, like status and emergency.start_at.
+		row.Fill = fmt.Sprintf("%.0f%%", emergency.FillPct(pi.space))
+	}
+	checkFill(pool, pi.space, r)
 
 	state, known, err := c.PoolFeature(ctx, pool, "physical_rewrite")
 	switch {
@@ -671,17 +670,17 @@ func joinUints(vs []uint64) string {
 	return strings.Join(s, "/")
 }
 
-// checkFill warns when the special vdev reached the share ZFS keeps for
-// metadata: from there on new data blocks go to the HDDs.
-func checkFill(env Env, pool string, alloc, size uint64, r *Report) {
-	if size == 0 {
+// checkFill warns when the special vdev sp reached its data limit (the
+// share ZFS keeps for metadata aside): from there on new data blocks go
+// to the HDDs. The fill is in percent of the data limit.
+func checkFill(pool string, sp mover.Special, r *Report) {
+	if sp.DataLimit() == 0 {
 		return
 	}
-	fill := float64(alloc) * 100 / float64(size)
-	limit := 100 - mover.ReservePct(env.ModuleParam)
-	attrs := []any{"used_pct", fmt.Sprintf("%.1f", fill), "data_limit_pct", fmt.Sprintf("%.0f", limit)}
-	if fill >= limit {
-		r.add(slog.LevelWarn, pool, fmt.Sprintf("SSD %.0f%% full (data limit %.0f%%): new writes go to the HDDs", fill, limit), attrs...)
+	fill := emergency.FillPct(sp)
+	attrs := []any{"fill_pct", fmt.Sprintf("%.1f", fill), "data_limit_pct", fmt.Sprintf("%.0f", 100-sp.ReservePct)}
+	if sp.Full() {
+		r.add(slog.LevelWarn, pool, fmt.Sprintf("SSD at %.0f%% of its data limit: new writes go to the HDDs", fill), attrs...)
 		return
 	}
 	r.add(slog.LevelInfo, pool, "SSD fill", attrs...)

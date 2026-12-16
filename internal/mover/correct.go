@@ -120,7 +120,7 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 		if !ctime.Equal(c.Ctime()) && c.Why == WhyToSSD {
 			// move --to ssd: changed since the plan, its HDD ranges
 			// are stale (moved by the next move).
-			if res.runSkip(p, c.key()) {
+			if res.runSkip(p, c.key(), SkipChanged.Word()) {
 				res.SkippedChanged++
 			}
 			e.recordCorrect(res, &c, ActSkip, SkipChanged.Word())
@@ -553,7 +553,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 			e.recordCorrect(res, c, ActSkip, WhyGone)
 			continue
 		case verdictOpen:
-			if res.runSkip(p, c.key()) {
+			if res.runSkip(p, c.key(), SkipOpen.Word()) {
 				res.SkippedOpen++
 			}
 			e.recordCorrect(res, c, ActSkip, SkipOpen.Word())

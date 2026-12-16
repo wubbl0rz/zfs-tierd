@@ -17,8 +17,9 @@ change to the pool or the config. It reads no files; it checks:
 - OpenZFS (2.4.1 or newer) and the `zfs rewrite` flags it supports;
 - the pool: health, the special vdev's redundancy, vdev layout, open
   tiering windows, an unfinished night;
-- the SSDs: wear and projected life, fill trend, frequent emergency
-  runs;
+- the SSDs: fill (`SSD FILL`, in percent of the data limit like
+  `status` and `emergency.start_at`), wear and projected life, fill
+  trend, frequent emergency runs;
 - every configured dataset tree: `special_small_blocks` against
   `ssd_value` and recordsize, keys, mounts, snapshots, clones, zvols,
   overlaps;

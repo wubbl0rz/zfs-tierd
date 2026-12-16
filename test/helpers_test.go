@@ -237,6 +237,12 @@ type record map[string]any
 
 func (r record) msg() string { s, _ := r["msg"].(string); return s }
 
+// is reports whether the message is msg, also with details after a
+// colon ("run finished: ok, moved 3 files, ...").
+func (r record) is(msg string) bool {
+	return r.msg() == msg || strings.HasPrefix(r.msg(), msg+": ")
+}
+
 // get follows a dotted path into slog groups ("move.files").
 func (r record) get(path string) any {
 	var cur any = map[string]any(r)
@@ -265,7 +271,7 @@ type result struct {
 
 func (r result) find(msg string) record {
 	for _, l := range r.logs {
-		if l.msg() == msg {
+		if l.is(msg) {
 			return l
 		}
 	}

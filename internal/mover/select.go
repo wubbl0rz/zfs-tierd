@@ -258,9 +258,9 @@ type Selection struct {
 	// (SkipKept), by index into the keep list.
 	Kept map[int]int
 
-	// skippedKeys holds all skipped files, so a run counts a file
-	// skipped again (or corrected) only once.
-	skippedKeys map[key]bool
+	// skippedKeys holds all skipped files with their reason, so a run
+	// counts a file skipped again (or corrected) only once.
+	skippedKeys map[key]Reason
 }
 
 // TargetTally is the overview of one target of a move run.
@@ -307,6 +307,18 @@ func (s *Selection) SkippedCount() int {
 	return n
 }
 
+// SkippedWords returns the number of skipped files per reason, by its
+// word (Reason.Word).
+func (s *Selection) SkippedWords() map[string]int {
+	m := map[string]int{}
+	for r, t := range s.Skipped {
+		if t.Files > 0 {
+			m[r.Word()] += t.Files
+		}
+	}
+	return m
+}
+
 // SkippedTally returns the tally for r (zero if none).
 func (s *Selection) SkippedTally(r Reason) Tally {
 	if t := s.Skipped[r]; t != nil {
@@ -322,9 +334,9 @@ func (s *Selection) skip(r Reason, b uint64, f *scan.File, in *Input) {
 			Rel: in.show(f.Paths[0]), Size: f.Size, SSD: b, Action: ActSkip, Reason: r.Word(), key: k})
 	}
 	if s.skippedKeys == nil {
-		s.skippedKeys = map[key]bool{}
+		s.skippedKeys = map[key]Reason{}
 	}
-	s.skippedKeys[k] = true
+	s.skippedKeys[k] = r
 	t := s.Skipped[r]
 	if t == nil {
 		t = &Tally{}

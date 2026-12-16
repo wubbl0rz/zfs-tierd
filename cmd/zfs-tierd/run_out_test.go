@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,7 +12,9 @@ import (
 	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/emergency"
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -37,26 +40,24 @@ func TestReportDryRun(t *testing.T) {
 	}
 }
 
-// Files kept in the metadata are skips like any other, with a line that
-// says why: a dataset of tiny files must not look overlooked.
-func TestReportMetadata(t *testing.T) {
-	var buf bytes.Buffer
-	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, false)
-	r.add(dsRow{Name: "tiertest/data", Status: "ok", Numbers: true, Skipped: 2, Metadata: 2, Filesystems: 1})
-	r.add(dsRow{Name: "tiertest/enc", Status: "ok", Numbers: true, Skipped: 1, Metadata: 1, Filesystems: 1})
-	r.finish(0)
-	want := "" +
-		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      -          -        -        2            1  ok\n" +
-		"tiertest/enc       -          -        -        1            1  ok\n" +
-		"\n" +
-		"nothing to move\n" +
-		"3 files stay on the SSD: too small to move (data stored in metadata)\n"
-	if buf.String() != want {
-		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
+// The skipped files are summed up by reason below the table, most
+// first; files kept in the metadata say why: a dataset of tiny files must
+// not look overlooked.
+func TestReportSkips(t *testing.T) {
+	for _, run := range []bool{false, true} {
+		var buf bytes.Buffer
+		r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, run)
+		r.add(dsRow{Name: "tiertest/data", Status: "ok", Numbers: true, Skipped: 103, Filesystems: 1,
+			Skips: map[string]int{"young": 100, "in metadata": 2, "open": 1}})
+		r.add(dsRow{Name: "tiertest/enc", Status: "ok", Numbers: true, Skipped: 2, Filesystems: 1,
+			Skips: map[string]int{"young": 1, "pinned": 1}})
+		r.finish(0)
+		if want := "\nskipped: 101 young, 2 in metadata (too small to move), 1 open, 1 pinned\n"; !strings.HasSuffix(buf.String(), want) {
+			t.Errorf("run %v: got\n%s\nwant suffix\n%s", run, buf.String(), want)
+		}
 	}
-	if got := metadataNote(1); got != "1 file stays on the SSD: too small to move (data stored in metadata)" {
-		t.Errorf("one file: %q", got)
+	if got := skipsNote(map[string]int{"young": 0}); got != "" {
+		t.Errorf("nothing skipped: %q", got)
 	}
 }
 
@@ -322,5 +323,83 @@ func TestOutsideWindowNote(t *testing.T) {
 	noteOutsideWindow(slog.New(slog.NewTextHandler(&buf, nil)), nil, "02:00-06:00")
 	if !strings.Contains(buf.String(), `level=INFO msg="outside the schedule window 02:00-06:00: nothing to do" fix="zfs-tierd run-once --now"`) {
 		t.Errorf("log:\n%s", buf.String())
+	}
+}
+
+// The closing line of a run carries its result and totals: most users
+// read only the journal.
+func TestRunFinishedLine(t *testing.T) {
+	var logs bytes.Buffer
+	_, ctx, log := newRunSum(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), runlog.KindNight, "daemon")
+	summaryOf(ctx).add(dsRow{Status: "done", Files: 1203, Bytes: 42*1024*mib + 100*mib, Skipped: 101})
+	summaryOf(ctx).add(dsRow{Status: "done", Skipped: 2})
+	log.Warn("careful")
+	r := &runner{log: log, start: time.Now().Add(-(72*time.Minute + 5*time.Second))}
+	if code := r.finish(ctx, 0, "tank 82% → 41%"); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	want := `msg="run finished: ok, moved 1203 files, 42.1 GiB in 1h12m" skipped=103 errors=0 failed_datasets=0 ssd_fill="tank 82% → 41%"`
+	if !strings.Contains(logs.String(), want) {
+		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
+	}
+
+	// A failed correction before the moves fails the run.
+	logs.Reset()
+	_, ctx, log = newRunSum(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), runlog.KindManual, "run-once")
+	r = &runner{log: log, start: time.Now()}
+	if code := r.finish(ctx, 1, ""); code != 0 {
+		t.Errorf("exit %d", code)
+	}
+	if want := `msg="run finished: failed, nothing moved in 0s" skipped=0 errors=1 failed_datasets=0`; !strings.Contains(logs.String(), want) {
+		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
+	}
+
+	// The emergency run closes with its own line.
+	logs.Reset()
+	r = &runner{log: log, start: time.Now(), emergency: true}
+	r.finish(ctx, 0, "")
+	if strings.Contains(logs.String(), "run finished") {
+		t.Errorf("emergency run: %s", logs.String())
+	}
+}
+
+func TestFinishedMsg(t *testing.T) {
+	for _, tc := range []struct {
+		head, result string
+		files        int
+		bytes        uint64
+		want         string
+	}{
+		{"run finished", "partial", 1, 512, "run finished: partial, moved 1 file, 512 B in 2m04s"},
+		{"run finished", "stopped", 0, 0, "run finished: stopped, nothing moved in 2m04s"},
+		{"emergency run finished", "no_progress", 0, 3 * mib, "emergency run finished: no progress, moved 3.0 MiB in 2m04s"},
+	} {
+		if got := finishedMsg(tc.head, tc.result, tc.files, tc.bytes, 124*time.Second); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+// The SSD fill before and after, in percent of the data limit like
+// status; a pool read only once is left out.
+func TestFillText(t *testing.T) {
+	sp := func(alloc uint64) mover.Special { return mover.Special{Size: 100, Alloc: alloc, ReservePct: 25} }
+	before := map[string]mover.Special{"tank": sp(60), "rpool": sp(30), "gone": sp(10)}
+	after := map[string]mover.Special{"tank": sp(30), "rpool": sp(30)}
+	if got, want := fillText([]string{"tank", "rpool", "gone"}, before, after), "tank 80% → 40%, rpool 40% → 40%"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := fillText([]string{"tank"}, nil, nil); got != "" {
+		t.Errorf("no state directory: %q", got)
+	}
+}
+
+// The emergency run closes with the same words as a run.
+func TestEmergencyFinishedLine(t *testing.T) {
+	var logs bytes.Buffer
+	rec := emergency.Run{Pool: "tank", Started: time.Now().Add(-4 * time.Minute), FillBefore: 92}
+	finishEmergency(slog.New(slog.NewTextHandler(&logs, nil)), "", rec, mover.Special{Size: 100, Alloc: 50, ReservePct: 25}, 3*mib, emergency.OutcomeDone)
+	if want := `msg="emergency run finished: done, moved 3.0 MiB in 4m00s" pool=tank outcome=done moved="3.0 MiB" fill_before=92% fill=67%`; !strings.Contains(logs.String(), want) {
+		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
 }

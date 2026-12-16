@@ -188,7 +188,7 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 		code = correctPending(ctx, log, nil, c, cfg, g)
 	}
 	code = max(code, correctMarked(ctx, log, nil, c, cfg, g))
-	return max(code, moveAll(ctx, log, nil, c, cfg, g, time.Now(), deadline, status))
+	return max(code, moveAll(ctx, log, nil, c, cfg, g, code, time.Now(), deadline, status))
 }
 
 // daemonRecover is one pass of the recover loop: close the

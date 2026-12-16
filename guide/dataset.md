@@ -37,8 +37,10 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 ## The overview
 
-- a table of the configured datasets with their rules and TREE (its
-  filesystems, or why it is no tree root any more, such as `missing`);
+- a table of the configured datasets with their rules and TREE: its
+  filesystems, or why it is no tree root, in the words of `dataset add`
+  (`no such dataset`, `special_small_blocks=0: opted out`, `part of the
+  tree of tank/data`), with the fix below the table where there is one;
   `no datasets: tiering is off` if the list is empty;
 - the pool findings of `check`, if any;
 - CAN BE ADDED: datasets in pools with a special vdev that are not

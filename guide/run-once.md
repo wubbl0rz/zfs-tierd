@@ -61,7 +61,9 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 `run-once --dry-run` plans every enabled dataset and shows what a run
 would do now: per dataset the files and bytes to move to the HDDs, to
-correct back to the SSD, and skipped, with the reason. It takes as long
+correct back to the SSD, and skipped. A line below the table groups the
+skipped files by reason, e.g. `skipped: 101 young, 2 in metadata (too
+small to move)`; `-v` lists every file with its reason. It takes as long
 as a night's planning (`zdb` inventory).
 
 - It changes nothing and takes no lock: it may run while the daemon
@@ -69,8 +71,7 @@ as a night's planning (`zdb` inventory).
 - It ignores the schedule window; `--now` changes nothing.
 - It logs the same warnings as a night, `check`'s findings included.
 - Files of up to about 112 bytes may be stored inside the metadata on
-  the SSD; no rewrite moves them. They count as skipped (`in_metadata`),
-  with a line below the table.
+  the SSD; no rewrite moves them. They count as skipped (`in metadata`).
 
 ## min_age and ctime
 
