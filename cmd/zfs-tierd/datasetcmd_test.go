@@ -277,6 +277,17 @@ func TestDatasetAddRefuses(t *testing.T) {
 		"  zfs-tierd dataset remove tiertest/data/subvol-102-disk-0\n  zfs-tierd dataset add tiertest/data\n") {
 		t.Errorf("rc %d\n%s", rc, stderr)
 	}
+
+	// The root itself is refused too: adding it would overlap.
+	cfg := "datasets:\n  - name: tiertest/data/subvol-102-disk-0\n"
+	path = writeConfigFile(t, cfg, 0o600)
+	f = poolFake(t)
+	rc, _, stderr = runCmd(t, f, path, "dataset add", "--yes", "tiertest/data")
+	if b, _ := os.ReadFile(path); rc != 1 || string(b) != cfg || !strings.Contains(stderr, "error: tiertest/data: tiertest/data/subvol-102-disk-0 is in its tree\n"+
+		"  zfs-tierd dataset remove tiertest/data/subvol-102-disk-0\n  zfs-tierd dataset add tiertest/data\n") {
+		t.Errorf("rc %d\n%s\n%s", rc, stderr, b)
+	}
+	noZFSChange(t, f)
 }
 
 // A dataset that only lacks special_small_blocks: without a terminal

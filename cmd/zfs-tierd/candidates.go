@@ -107,19 +107,7 @@ func (sc *poolScan) whyNotAdd(name string, configured []string) (reason string, 
 		if slices.Contains(configured, root) {
 			return "part of the tree of " + root + ": already tiered", nil
 		}
-		add := "zfs-tierd dataset add " + shell.Quote(root)
-		// A configured member would overlap with the new tree: the mover
-		// refuses both.
-		var inner []string
-		for _, m := range sc.find(root).members[1:] {
-			if slices.Contains(configured, m) {
-				inner = append(inner, shell.Quote(m))
-			}
-		}
-		if len(inner) > 0 {
-			return "part of the tree of " + root, []string{"zfs-tierd dataset remove " + strings.Join(inner, " "), add}
-		}
-		return "part of the tree of " + root, []string{add}
+		return "part of the tree of " + root, treeFixes(sc.find(root), configured)
 	}
 	if pool == name {
 		return "pool root without special_small_blocks: add a dataset below it", nil
@@ -129,6 +117,32 @@ func (sc *poolScan) whyNotAdd(name string, configured []string) (reason string, 
 		return "special_small_blocks=" + ssb.Value + " inherited from " + from, nil
 	}
 	return "special_small_blocks=" + ssb.Value + ": opted out", nil
+}
+
+// configuredIn are the configured members of d's tree other than d: they
+// would overlap with d, and the mover refuses overlapping datasets.
+func configuredIn(d *candidate, configured []string) []string {
+	var inner []string
+	for _, m := range d.members[1:] {
+		if slices.Contains(configured, m) {
+			inner = append(inner, m)
+		}
+	}
+	return inner
+}
+
+// treeFixes add d, after removing its configured members.
+func treeFixes(d *candidate, configured []string) []string {
+	add := "zfs-tierd dataset add " + shell.Quote(d.name)
+	inner := configuredIn(d, configured)
+	if len(inner) == 0 {
+		return []string{add}
+	}
+	q := make([]string, len(inner))
+	for i, m := range inner {
+		q[i] = shell.Quote(m)
+	}
+	return []string{"zfs-tierd dataset remove " + strings.Join(q, " "), add}
 }
 
 // treeOf is the nearest candidate whose tree holds name, "" if none.

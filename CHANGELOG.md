@@ -6,6 +6,9 @@
   `zfs-tierd dataset remove Y` before `zfs-tierd dataset add X` when a
   dataset Y in X's tree is configured on its own; adding X alone made
   the trees overlap and the mover refused both.
+- `dataset add X` refuses X when a dataset in X's tree is configured on
+  its own (`X: Y is in its tree`, with `dataset remove Y` and
+  `dataset add X` as fix): it wrote a config the mover refused.
 - The daemon's `config reload failed: keeping the previous config` always
   has a `fix`; one without its own (the config path is a directory)
   says `systemctl reload zfs-tierd`, as at the start.

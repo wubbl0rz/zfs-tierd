@@ -81,6 +81,8 @@ the reason and fix and writes nothing (exit 1):
   dataset in Y's tree is configured on its own, the fix removes it
   first (both trees together would overlap, and the mover refuses both);
 - `part of the tree of Y: already tiered`: Y is configured, nothing to do;
+- `Z is in its tree`: Z is configured on its own and lies in the tree of
+  the dataset to add; the fix removes Z first;
 - `special_small_blocks=0: opted out`: the dataset keeps its data off
   the SSD;
 - a finding of `check`, with its fix.
