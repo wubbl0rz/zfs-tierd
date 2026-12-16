@@ -34,7 +34,7 @@ func TestGeneralHelp(t *testing.T) {
 	}
 	u := usageText()
 	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help, help --guide\n\nCommands:\n  dataset     ",
-		"  run-once    move files to the HDDs now", "--log-format FORMAT", "\n  help        show this help or the guide pages of all commands\n\nFlags (before or after the command):\n",
+		"  run-once    run the nightly mover now (all datasets, by the rules)", "--log-format FORMAT", "\n  help        show this help, a command's help or the guide pages\n\nFlags (before or after the command):\n",
 		"  --lock PATH           mover lock file (default: /run/zfs-tierd.lock)\n", "  --version             show the version of zfs-tierd and OpenZFS\n"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("general help lacks %q:\n%s", want, u)
@@ -75,7 +75,7 @@ func TestCommandHelp(t *testing.T) {
 		t.Errorf("dataset remove help:\n%s", h)
 	}
 	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
-		"       zfs-tierd config edit\n       zfs-tierd config set [DATASET] KEY VALUE ...\n\n") ||
+		"       zfs-tierd config edit\n       zfs-tierd config get [DATASET] KEY\n       zfs-tierd config set [DATASET] KEY VALUE ...\n\n") ||
 		!strings.Contains(h, "\nSubcommands:\n  edit  ") {
 		t.Errorf("config help:\n%s", h)
 	}
@@ -88,6 +88,19 @@ func TestCommandHelp(t *testing.T) {
 	}
 }
 
+// help COMMAND prints what COMMAND --help prints, subcommands too.
+func TestHelpCommand(t *testing.T) {
+	for _, c := range allCommands() {
+		_, code, done, out, errs := parse(append([]string{"help"}, strings.Fields(c.fullName())...)...)
+		if !done || code != 0 || out != c.helpText() || errs != "" {
+			t.Errorf("help %s: code %d done %v stderr %q\n%s", c.fullName(), code, done, errs, out)
+		}
+	}
+	if _, _, _, out, _ := parse("--debug", "help", "dataset", "add"); out != findCommand("dataset").sub("add").helpText() {
+		t.Errorf("help dataset add:\n%s", out)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	for _, tc := range []struct {
 		args      []string
@@ -96,9 +109,24 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{}, "", ""},
 		{[]string{"--debug"}, "zfs-tierd: no command given", ""},
 		{[]string{"frob"}, `zfs-tierd: unknown command "frob"`, ""},
-		{[]string{"help", "frob"}, `zfs-tierd: help takes no arguments (got "frob")`, "help"},
-		{[]string{"help", "move"}, `zfs-tierd: help takes no command: run "zfs-tierd move --help"`, "help"},
-		{[]string{"help", "--guide", "check"}, `zfs-tierd: help takes no command: run "zfs-tierd check --help"`, "help"},
+		{[]string{"statsu"}, `zfs-tierd: unknown command "statsu"; did you mean status?`, ""},
+		{[]string{"comp", "bash"}, `zfs-tierd: unknown command "comp"; did you mean completion?`, ""},
+		{[]string{"dataset", "ad", "a/b"}, `zfs-tierd: unknown subcommand "ad" of dataset; did you mean add?`, "dataset"},
+		{[]string{"check", "--ful"}, "zfs-tierd: unknown flag --ful; did you mean --full?", "check"},
+		{[]string{"check", "--verbos"}, "zfs-tierd: unknown flag --verbos", "check"},
+		{[]string{"--verbos"}, "zfs-tierd: unknown flag --verbos; did you mean --verbose?", ""},
+		{[]string{"run-once", "--dryrun"}, "zfs-tierd: unknown flag --dryrun; did you mean --dry-run?", "run-once"},
+		{[]string{"help", "frob"}, `zfs-tierd: unknown command "frob"`, "help"},
+		{[]string{"help", "chek"}, `zfs-tierd: unknown command "chek"; did you mean check?`, "help"},
+		{[]string{"help", "--guide", "frob"}, `zfs-tierd: unknown command "frob"`, "help"},
+		{[]string{"help", "dataset", "frob"}, `zfs-tierd: unknown subcommand "frob" of dataset (add, remove)`, "help"},
+		{[]string{"help", "check", "extra"}, `zfs-tierd: check has no subcommands (got "extra")`, "help"},
+		{[]string{"help", "dataset", "add", "x"}, `zfs-tierd: help takes one command (got "dataset add x")`, "help"},
+		{[]string{"config", "get"}, "zfs-tierd: config get needs [DATASET] KEY", "config get"},
+		{[]string{"config", "get", "schedul"}, `zfs-tierd: unknown key "schedul"; did you mean schedule?`, "config get"},
+		{[]string{"config", "get", "rules.min_age"}, "zfs-tierd: rules.min_age is a dataset key: give DATASET first", "config get"},
+		{[]string{"config", "get", "tank/a", "schedule"}, "zfs-tierd: schedule is a global key: leave out DATASET", "config get"},
+		{[]string{"config", "get", "tank/a", "rules.min_age", "x"}, `zfs-tierd: config get takes [DATASET] KEY (got "tank/a rules.min_age x")`, "config get"},
 		{[]string{"check", "help"}, `zfs-tierd: check takes no arguments (got "help")`, "check"},
 		{[]string{"help", "--now"}, "zfs-tierd: flag --now is not valid for help", "help"},
 		{[]string{"check", "--now"}, "zfs-tierd: flag --now is not valid for check", "check"},
@@ -110,9 +138,9 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"dataset", "add", "--force"}, "zfs-tierd: unknown flag --force", "dataset add"},
 		{[]string{"config", "--yes"}, "zfs-tierd: flag --yes is not valid for config", "config"},
 		{[]string{"dataset", "remove", "--yes", "a/b"}, "zfs-tierd: flag --yes is not valid for dataset remove", "dataset remove"},
-		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (edit, set)`, "config"},
-		{[]string{"config", "add", "a/b"}, `zfs-tierd: unknown subcommand "add" of config (edit, set)`, "config"},
-		{[]string{"config", "remove", "a/b"}, `zfs-tierd: unknown subcommand "remove" of config (edit, set)`, "config"},
+		{[]string{"config", "frob"}, `zfs-tierd: unknown subcommand "frob" of config (edit, get, set)`, "config"},
+		{[]string{"config", "add", "a/b"}, `zfs-tierd: unknown subcommand "add" of config (edit, get, set)`, "config"},
+		{[]string{"config", "remove", "a/b"}, `zfs-tierd: unknown subcommand "remove" of config (edit, get, set)`, "config"},
 		{[]string{"dataset", "frob"}, `zfs-tierd: unknown subcommand "frob" of dataset (add, remove)`, "dataset"},
 		{[]string{"dataset", "--yes"}, "zfs-tierd: flag --yes is not valid for dataset", "dataset"},
 		{[]string{"config", "set", "schedule"}, "zfs-tierd: config set needs [DATASET] KEY VALUE ...", "config set"},
@@ -192,6 +220,10 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"--state-dir", "/s", "daemon"}, "daemon", ""},
 		{[]string{"help", "--guide"}, "help", ""},
 		{[]string{"--guide", "--debug", "help"}, "help", ""},
+		{[]string{"help", "--guide", "move"}, "help", "move"},
+		{[]string{"help", "--guide", "dataset", "add"}, "help", "dataset"},
+		{[]string{"config", "get", "schedule"}, "config get", "schedule"},
+		{[]string{"config", "get", "/tank/a", "rules.pinned"}, "config get", "/tank/a rules.pinned"},
 	} {
 		o, code, done, out, errs := parse(tc.args...)
 		if done || code != 0 || out != "" || errs != "" || o.cmd.fullName() != tc.cmd || strings.Join(o.args, " ") != tc.rest {

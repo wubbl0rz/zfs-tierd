@@ -12,6 +12,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"zfs-tierd/internal/suggest"
 )
 
 // Kind is how a key's value is written.
@@ -92,31 +94,11 @@ func NearKeys(name string) []string {
 	last := name[strings.LastIndex(name, ".")+1:]
 	for _, k := range Keys {
 		kl := k.Name[strings.LastIndex(k.Name, ".")+1:]
-		if (kl == last || editDistance(k.Name, name) <= max(2, len(name)/4) || editDistance(kl, last) <= 1) && !slices.Contains(ns, k.Name) {
+		if (kl == last || suggest.Distance(k.Name, name) <= max(2, len(name)/4) || suggest.Distance(kl, last) <= 1) && !slices.Contains(ns, k.Name) {
 			ns = append(ns, k.Name)
 		}
 	}
 	return ns
-}
-
-func editDistance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(b)]
 }
 
 // ValueError is a value that does not fit its key.
@@ -581,20 +563,9 @@ func isCommentLine(l string) bool { return strings.HasPrefix(strings.TrimLeft(l,
 // dataset key) as `config` shows it, defaults applied; "(unset)" for an
 // option without a value or default. ok is false if dataset is not in c.
 func (c *Config) Value(dataset string, k Key) (s string, ok bool) {
-	v := reflect.ValueOf(c).Elem()
-	if k.Dataset {
-		i := slices.IndexFunc(c.Datasets, func(d Dataset) bool { return d.Name == dataset })
-		if i < 0 {
-			return "", false
-		}
-		v = v.FieldByName("Datasets").Index(i)
-	}
-	for _, p := range strings.Split(k.Name, ".") {
-		f, found := yamlField(v, p)
-		if !found {
-			return "", false
-		}
-		v = f
+	v, ok := c.field(dataset, k)
+	if !ok {
+		return "", false
 	}
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
@@ -627,6 +598,48 @@ func (c *Config) Value(dataset string, k Key) (s string, ok bool) {
 		}
 	}
 	return fmt.Sprint(v.Interface()), true
+}
+
+// Values returns the value of k like Value, a list as its items and
+// nil for an option without a value or default.
+func (c *Config) Values(dataset string, k Key) ([]string, bool) {
+	v, ok := c.field(dataset, k)
+	if !ok {
+		return nil, false
+	}
+	if v.Kind() == reflect.Slice {
+		items := make([]string, v.Len())
+		for i := range items {
+			items[i] = v.Index(i).String()
+		}
+		return items, true
+	}
+	s, _ := c.Value(dataset, k)
+	if s == "(unset)" {
+		return nil, true
+	}
+	return []string{s}, true
+}
+
+// field returns the struct field of k in c (of the entry of dataset for
+// a dataset key).
+func (c *Config) field(dataset string, k Key) (reflect.Value, bool) {
+	v := reflect.ValueOf(c).Elem()
+	if k.Dataset {
+		i := slices.IndexFunc(c.Datasets, func(d Dataset) bool { return d.Name == dataset })
+		if i < 0 {
+			return reflect.Value{}, false
+		}
+		v = v.FieldByName("Datasets").Index(i)
+	}
+	for _, p := range strings.Split(k.Name, ".") {
+		f, found := yamlField(v, p)
+		if !found {
+			return reflect.Value{}, false
+		}
+		v = f
+	}
+	return v, true
 }
 
 // yamlField returns the field of struct v with the YAML name name.

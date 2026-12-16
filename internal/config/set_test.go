@@ -295,3 +295,36 @@ datasets:
 		t.Error("unknown dataset found")
 	}
 }
+
+// Values gives the items of a list and nothing for an unset option.
+func TestConfigValues(t *testing.T) {
+	c, err := Parse([]byte(`schedule: "02:00-06:00"
+datasets:
+  - name: tank/data
+    rules:
+      min_age: 7d
+      pinned: ["*.iso", "a \"b\""]
+  - name: tank/b
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		dataset, key string
+		want         []string
+	}{
+		{"", "schedule", []string{"02:00-06:00"}},
+		{"", "hooks.after", nil},
+		{"tank/data", "rules.min_age", []string{"7d"}},
+		{"tank/data", "rules.pinned", []string{"*.iso", `a "b"`}},
+		{"tank/b", "rules.pinned", nil},
+	} {
+		k, _ := FindKey(tc.key, tc.dataset != "")
+		if got, ok := c.Values(tc.dataset, k); !ok || !slices.Equal(got, tc.want) {
+			t.Errorf("%s %s: %q %v, want %q", tc.dataset, tc.key, got, ok, tc.want)
+		}
+	}
+	if _, ok := c.Values("tank/none", Keys[len(Keys)-1]); ok {
+		t.Error("unknown dataset found")
+	}
+}

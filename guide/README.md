@@ -35,16 +35,16 @@ imports the pool (not in a container).
 ## Commands
 
 - [`dataset`](dataset.md): show, add or remove the datasets to tier
-- [`config`](config.md): show the global options, edit the config, set options
+- [`config`](config.md): show the global options, edit the config, get or set options
 - [`check`](check.md): check pools and datasets, print the fixes
 - [`status`](status.md): show the SSD fill, the last run and the daemon
 - [`daemon`](daemon.md): run the mover every night (systemd service)
-- [`run-once`](run-once.md): move files to the HDDs now (manual run)
-- [`move`](move.md): move files to the HDDs or the SSD now
+- [`run-once`](run-once.md): run the nightly mover now (all datasets, by the rules)
+- [`move`](move.md): move paths or a dataset now, ignoring the schedule and min_age
 - [`explain`](explain.md): say why files are on the SSD or the HDDs
 - [`recover`](recover.md): close windows left open by a crash
 - [`completion`](completion.md): print a shell completion script
-- [`help`](help.md): show this help or the guide pages of all commands
+- [`help`](help.md): show this help, a command's help or the guide pages
 
 ## Global flags
 
@@ -84,7 +84,8 @@ systemctl enable --now zfs-tierd
 ## Help and output
 
 - `zfs-tierd --help` lists the commands, `zfs-tierd COMMAND --help`
-  shows one. All pages: `zfs-tierd help --guide`; one page:
+  or `zfs-tierd help COMMAND` shows one. All pages:
+  `zfs-tierd help --guide`; one page: `zfs-tierd help --guide COMMAND`,
   `man zfs-tierd-COMMAND` or `guide/COMMAND.md`.
 - On a terminal: tables and readable lines, warnings and errors on
   stderr. Under systemd and with `--log-format text` or `json`: log

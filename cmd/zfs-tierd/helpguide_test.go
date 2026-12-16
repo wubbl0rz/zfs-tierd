@@ -229,3 +229,21 @@ func TestHelpCompletion(t *testing.T) {
 		}
 	}
 }
+
+// help --guide COMMAND shows only that command's page.
+func TestHelpGuideOnePage(t *testing.T) {
+	var out, errb bytes.Buffer
+	noPager := func(string) (string, error) { return "", errors.New("none") }
+	if rc := showGuide(&out, &errb, false, os.Getenv, noPager, "move"); rc != 0 {
+		t.Fatalf("rc %d: %s", rc, errb.String())
+	}
+	text := out.String()
+	if !strings.HasPrefix(text, "zfs-tierd move\n\nSYNOPSIS\n") || strings.Contains(text, pageRule) ||
+		strings.Contains(text, "\nzfs-tierd run-once\n\nSYNOPSIS\n") {
+		t.Errorf("help --guide move:\n%.300s", text)
+	}
+	all, err := guideText(guide.Pages, false)
+	if err != nil || !strings.Contains(all, text) {
+		t.Errorf("the move page differs from the one in all pages (%v)", err)
+	}
+}

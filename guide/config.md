@@ -6,6 +6,7 @@
 ```
 zfs-tierd config
 zfs-tierd config edit
+zfs-tierd config get [DATASET] KEY
 zfs-tierd config set [DATASET] KEY VALUE ...
 ```
 <!-- END GENERATED synopsis -->
@@ -20,6 +21,8 @@ sets its options. Which datasets are tiered is
   effect and the hooks. Writes nothing, never asks.
 - `zfs-tierd config edit`: edit the config in an editor; save it only
   if it is valid.
+- `zfs-tierd config get [DATASET] KEY`: print one option's value, for
+  scripts.
 - `zfs-tierd config set [DATASET] KEY VALUE ...`: change one option.
 
 The options are described under Options below.
@@ -68,6 +71,27 @@ not overwritten: the message names the kept copy; merge it by hand.
 
 It needs a terminal. Without one, edit the file directly, then run
 `zfs-tierd check` (exit 2).
+
+## Getting an option
+
+`config get KEY` prints the value of a global option in effect,
+`config get DATASET KEY` one of a configured dataset; the keys are
+those of `config set` below. For scripts: the bare value, alone on a
+line, as `config` and `config set` show it, defaults included.
+
+```
+$ zfs-tierd config get schedule
+02:00-06:00
+$ zfs-tierd config get tank/data rules.min_age
+24h
+```
+
+- A list (`rules.pinned`) prints one item per line.
+- An option without a value or default (`hooks.before`) prints
+  nothing; the exit status is 0.
+- A dataset not in the config is an error (exit 1); an unknown key
+  exits 2 and names the keys it may mean.
+- DATASET may be given as its mountpoint, like for `config set`.
 
 ## Setting options
 
@@ -234,6 +258,8 @@ exec systemd-run --quiet --collect \
 zfs-tierd config
 zfs-tierd config edit
 EDITOR=vim zfs-tierd config edit
+zfs-tierd config get schedule
+zfs-tierd config get tank/data rules.min_age
 zfs-tierd config set schedule 01:00-05:00
 zfs-tierd config set tank/data rules.min_age 7d
 zfs-tierd config set tank/data rules.pinned "*.iso" cache/
@@ -244,15 +270,16 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml config set schedule 01:00-05:00
 ## What it changes
 
 `edit` replaces the config with the edited copy, `set` changes one
-option; neither changes ZFS.
+option; neither changes ZFS. `get` changes nothing.
 
 ## Exit status
 
 - 0: success, also when nothing had to change.
-- 1: a value is invalid, a dataset is not in the config, `edit` quit
+- 1: a value is invalid, a dataset is not in the config (also for
+  `get`), there is no config or it is invalid (`get`), `edit` quit
   without saving or was refused (another edit, config changed
   meanwhile), or an error; the config stays as it was.
-- 2: usage error (also an unknown key of `set`), `edit` without a
+- 2: usage error (also an unknown key of `get` or `set`), `edit` without a
   terminal, or a start inside a container.
 
 ## See also

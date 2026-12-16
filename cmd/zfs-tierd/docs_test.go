@@ -273,8 +273,8 @@ func TestManPageContent(t *testing.T) {
 		".\\\" Generated from guide/help.md by: " + manGenerate + "\n" +
 			".TH ZFS-TIERD-HELP 8 \"\" \"zfs-tierd\" \"System Administration\"\n.nh\n" +
 			".SH NAME\nzfs\\-tierd\\-help \\- show ",
-		".SH SYNOPSIS\n.PP\n.RS 4\n.nf\nzfs\\-tierd help [FLAGS]\n.fi\n.RE\n",
-		".TP\n\\fB\\-\\-guide\\fR\nshow the guide pages of all commands\n",
+		".SH SYNOPSIS\n.PP\n.RS 4\n.nf\nzfs\\-tierd help [FLAGS] [COMMAND]\n.fi\n.RE\n",
+		".TP\n\\fB\\-\\-guide\\fR\nshow the guide pages of all commands or of COMMAND\n",
 		"see \\fBzfs\\-tierd\\fR(8).\n",
 	} {
 		if !strings.Contains(roff, want) {
@@ -349,11 +349,7 @@ func TestHelpShape(t *testing.T) {
 	placeholder := regexp.MustCompile(`<[a-z|]+>|\[[a-z]+[ .]`)
 	for name, text := range texts {
 		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		limit := 20
-		if name == "zfs-tierd --help" {
-			limit = 24
-		}
-		if len(lines) > limit {
+		if limit := 24; len(lines) > limit {
 			t.Errorf("%s: %d lines, want at most %d:\n%s", name, len(lines), limit, text)
 		}
 		for _, l := range lines {

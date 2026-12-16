@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `zfs-tierd help COMMAND` prints what `zfs-tierd COMMAND --help`
+  prints (also `help dataset add`); `help --guide COMMAND` shows only
+  that command's guide page.
+- An unknown command, subcommand, flag or key names what it may mean:
+  `unknown command "statsu"; did you mean status?`.
+- New `zfs-tierd config get [DATASET] KEY`: prints the value in effect,
+  defaults included, alone on a line for scripts; a list one item per
+  line.
+- A command's `--help` may have 24 lines, like the general help.
+- Clearer lines for `run-once` and `move` in the command list.
 - `--version` prints the version of zfs-tierd (a dev build adds its
   revision) and of OpenZFS; it runs without root.
 - `--lock` is a global flag: before or after any command.

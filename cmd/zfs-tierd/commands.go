@@ -56,7 +56,7 @@ var (
 	flagMinAge  = flagSpec{name: "min-age", arg: "DURATION",
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
-	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands"}
+	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands or of COMMAND"}
 	flagDays      = flagSpec{name: "days", arg: "N", desc: "also list the runs of the last N days", values: "1 7 30"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
 	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
@@ -84,7 +84,7 @@ type command struct {
 	// minArgs: at least that many.
 	nargs, minArgs int
 	// values completes the arguments: "file", "dataset", "setkey" (the
-	// keys of config set and datasets) or a word list.
+	// keys of config get and set, and datasets) or a word list.
 	values string
 	// subs are the subcommands ("dataset add"); a command with subs runs
 	// without one too and then takes no arguments. They share the guide
@@ -100,6 +100,8 @@ func init() {
 			commands[i].subs[j].parent = &commands[i]
 		}
 	}
+	// In the table it would refer to itself.
+	findCommand("help").values = names()
 }
 
 // fullName is "dataset add" for a subcommand, else the name.
@@ -187,9 +189,9 @@ Change nothing in ZFS: print the command that undoes special_small_blocks.`,
 	},
 	{
 		name:  "config",
-		short: "show the global options, edit the config, set options",
+		short: "show the global options, edit the config, get or set options",
 		long: `Show the config's path, the global options with their defaults and the
-hooks. Change nothing; the subcommands change it. Show and change the
+hooks. Change nothing; edit and set change it. Show and change the
 datasets with zfs-tierd dataset.`,
 		examples: []string{
 			"zfs-tierd config",
@@ -206,6 +208,18 @@ ZFS; needs a terminal.`,
 				examples: []string{
 					"zfs-tierd config edit",
 					"EDITOR=vim zfs-tierd config edit",
+				},
+			},
+			{
+				name: "get", args: "[DATASET] KEY", nargs: -1, minArgs: 1, values: "setkey",
+				short: "print the value of one option",
+				long: `Print the value of one option in effect, defaults included, alone on
+a line for scripts; with DATASET, an option of that dataset. Print a
+list one item per line, nothing for an option without a value. Change
+nothing. The keys are those of zfs-tierd config set --help.`,
+				examples: []string{
+					"zfs-tierd config get schedule",
+					"zfs-tierd config get tank/data rules.min_age",
 				},
 			},
 			{
@@ -262,7 +276,7 @@ SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
 	},
 	{
 		name:  "run-once",
-		short: "move files to the HDDs now (manual run)",
+		short: "run the nightly mover now (all datasets, by the rules)",
 		long: `Move files from the SSD to the HDDs now, until the schedule window ends.
 Outside the window do nothing without --now. Close crashed windows first.
 With --dry-run, show what a run would move: take no lock, change nothing.`,
@@ -275,7 +289,7 @@ With --dry-run, show what a run would move: take no lock, change nothing.`,
 	},
 	{
 		name: "move", args: "PATH ...", nargs: -1, values: "file",
-		short: "move files to the HDDs or the SSD now",
+		short: "move paths or a dataset now, ignoring the schedule and min_age",
 		usage: []string{
 			"move --to ssd|hdd [FLAGS] PATH ...",
 			"move --to ssd|hdd [FLAGS] --dataset DATASET",
@@ -324,15 +338,16 @@ the daemon do this by themselves.`,
 		},
 	},
 	{
-		name:  "help",
-		short: "show this help or the guide pages of all commands",
-		long: `Show the commands and the global flags, like zfs-tierd --help. With
---guide, show the guide pages of all commands in one piece, in a pager on
-a terminal. For one command: zfs-tierd COMMAND --help. Runs without root.`,
+		name: "help", args: "[COMMAND]", nargs: -1,
+		short: "show this help, a command's help or the guide pages",
+		long: `Show the commands and the global flags, like zfs-tierd --help; with
+COMMAND, its help, like zfs-tierd COMMAND --help. With --guide, show the
+guide pages of all commands in one piece, or only COMMAND's, in a pager
+on a terminal. Runs without root.`,
 		examples: []string{
-			"zfs-tierd help",
+			"zfs-tierd help dataset add",
 			"zfs-tierd help --guide",
-			"zfs-tierd help --guide > zfs-tierd-guide.txt   # plain text, no pager",
+			"zfs-tierd help --guide move > move.txt   # plain text, no pager",
 		},
 		flags: []flagSpec{flagGuide},
 	},

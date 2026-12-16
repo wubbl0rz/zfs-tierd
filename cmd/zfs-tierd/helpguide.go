@@ -18,19 +18,24 @@ import (
 // pageRule separates the guide pages in help --guide.
 var pageRule = strings.Repeat("=", 78)
 
-// guideText is the guide pages of all commands in the order of the
-// command list, rendered as text. overstrike marks bold and underline
-// for a pager (less and more show them).
-func guideText(pages fs.FS, overstrike bool) (string, error) {
+// guideText is the guide pages of the commands names (none: all, in
+// the order of the command list), rendered as text. overstrike marks
+// bold and underline for a pager (less and more show them).
+func guideText(pages fs.FS, overstrike bool, names ...string) (string, error) {
+	if len(names) == 0 {
+		for _, c := range commands {
+			names = append(names, c.name)
+		}
+	}
 	var b strings.Builder
-	for i, c := range commands {
-		src, err := fs.ReadFile(pages, c.name+".md")
+	for i, name := range names {
+		src, err := fs.ReadFile(pages, name+".md")
 		if err != nil {
 			return "", err
 		}
 		text, err := mdrender.Text(src, mdrender.TextOptions{Overstrike: overstrike})
 		if err != nil {
-			return "", fmt.Errorf("%s.md: %w", c.name, err)
+			return "", fmt.Errorf("%s.md: %w", name, err)
 		}
 		if i > 0 {
 			b.WriteString("\n" + pageRule + "\n\n")
@@ -59,12 +64,12 @@ func pagers(getenv func(string) string, lookPath func(string) (string, error)) [
 	return found
 }
 
-// showGuide prints the guide pages of all commands: on a terminal
-// through the first pager that starts, otherwise (or without one) to
-// stdout.
-func showGuide(stdout, stderr io.Writer, tty bool, getenv func(string) string, lookPath func(string) (string, error)) int {
+// showGuide prints the guide pages of the commands names (none: all):
+// on a terminal through the first pager that starts, otherwise (or
+// without one) to stdout.
+func showGuide(stdout, stderr io.Writer, tty bool, getenv func(string) string, lookPath func(string) (string, error), names ...string) int {
 	if tty {
-		text, err := guideText(guide.Pages, true)
+		text, err := guideText(guide.Pages, true, names...)
 		if err != nil {
 			fmt.Fprintf(stderr, "zfs-tierd: cannot read the guide pages: %v\n", err)
 			return 1
@@ -87,7 +92,7 @@ func showGuide(stdout, stderr io.Writer, tty bool, getenv func(string) string, l
 			return 0
 		}
 	}
-	text, err := guideText(guide.Pages, false)
+	text, err := guideText(guide.Pages, false, names...)
 	if err != nil {
 		fmt.Fprintf(stderr, "zfs-tierd: cannot read the guide pages: %v\n", err)
 		return 1

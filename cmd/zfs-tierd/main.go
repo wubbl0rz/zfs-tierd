@@ -27,6 +27,7 @@ import (
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/suggest"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -68,7 +69,7 @@ func run(args []string) int {
 	}
 	if o.cmd.name == "help" {
 		// Like --help: any user, no logging setup.
-		return showGuide(os.Stdout, os.Stderr, logx.IsTerminal(os.Stdout), os.Getenv, exec.LookPath)
+		return showGuide(os.Stdout, os.Stderr, logx.IsTerminal(os.Stdout), os.Getenv, exec.LookPath, o.args...)
 	}
 	level := slog.LevelInfo
 	if o.debug {
@@ -202,6 +203,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdConfigEdit(ctx, log, out, o.config)
 	case "config set":
 		return cmdConfigSet(log, out, o.config, o.args)
+	case "config get":
+		return cmdConfigGet(log, os.Stdout, o.config, o.args)
 	case "recover":
 		return cmdRecover(ctx, log, out, newZFS(log), o.config, o.lock, o.all)
 	case "check":
@@ -617,7 +620,8 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
-		return o, usageError(stderr, guessCommand(args), flagErrorText(err)), true
+		c := guessCommand(args)
+		return o, usageError(stderr, c, flagErrorText(err, c)), true
 	}
 	if showVersion && !help {
 		// Like --help: any user, with or without a command.
@@ -637,7 +641,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	}
 	c := findCommand(pos[0])
 	if c == nil {
-		return o, usageError(stderr, nil, fmt.Sprintf("unknown command %q", pos[0])), true
+		return o, usageError(stderr, nil, unknownCommand(pos[0])), true
 	}
 	pos = pos[1:]
 	if len(pos) > 0 && c.sub(pos[0]) != nil {
@@ -659,10 +663,17 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	o.cmd, o.args = c, pos
 	switch {
 	case len(c.subs) > 0 && len(o.args) > 0:
-		return o, usageError(stderr, c, fmt.Sprintf("unknown subcommand %q of %s (%s)", o.args[0], c.name,
-			strings.ReplaceAll(c.subNames(), " ", ", "))), true
-	case c.name == "help" && len(o.args) > 0 && findCommand(o.args[0]) != nil:
-		return o, usageError(stderr, c, fmt.Sprintf("help takes no command: run \"zfs-tierd %s --help\"", o.args[0])), true
+		return o, usageError(stderr, c, unknownSub(c, o.args[0])), true
+	case c.name == "help" && len(o.args) > 0:
+		hc, msg := helpTopic(o.args)
+		if msg != "" {
+			return o, usageError(stderr, c, msg), true
+		}
+		if !o.guide {
+			fmt.Fprint(stdout, hc.helpText())
+			return o, 0, true
+		}
+		o.args = []string{hc.root().name}
 	case c.nargs == 0 && len(o.args) > 0:
 		return o, usageError(stderr, c, fmt.Sprintf("%s takes no arguments (got %q)", c.fullName(), strings.Join(o.args, " "))), true
 	case len(o.args) < c.minArgs:
@@ -677,6 +688,10 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, fmt.Sprintf("unknown shell %q (%s)", o.args[0], strings.Join(shells, ", "))), true
 	case c.fullName() == "config set":
 		if _, _, _, msg := setArgs(o.args); msg != "" {
+			return o, usageError(stderr, c, msg), true
+		}
+	case c.fullName() == "config get":
+		if _, _, msg := getArgs(o.args); msg != "" {
 			return o, usageError(stderr, c, msg), true
 		}
 	case c.name == "move":
@@ -696,6 +711,39 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, 0, true
 	}
 	return o, 0, false
+}
+
+// unknownCommand is the error for a command name that does not exist.
+func unknownCommand(name string) string {
+	return fmt.Sprintf("unknown command %q", name) + suggest.Phrase(suggest.Near(name, strings.Fields(names())))
+}
+
+// unknownSub is the error for a subcommand of c that does not exist:
+// with the subcommands it may mean, else all of them.
+func unknownSub(c *command, name string) string {
+	if near := suggest.Near(name, strings.Fields(c.subNames())); len(near) > 0 {
+		return fmt.Sprintf("unknown subcommand %q of %s", name, c.name) + suggest.Phrase(near)
+	}
+	return fmt.Sprintf("unknown subcommand %q of %s (%s)", name, c.name, strings.ReplaceAll(c.subNames(), " ", ", "))
+}
+
+// helpTopic returns the command that the arguments of help name
+// ("dataset" or "dataset add"); msg is a usage error.
+func helpTopic(args []string) (c *command, msg string) {
+	c = findCommand(args[0])
+	switch {
+	case c == nil:
+		return nil, unknownCommand(args[0])
+	case len(args) == 1:
+		return c, ""
+	case len(c.subs) == 0:
+		return nil, fmt.Sprintf("%s has no subcommands (got %q)", c.name, strings.Join(args[1:], " "))
+	case c.sub(args[1]) == nil:
+		return nil, unknownSub(c, args[1])
+	case len(args) > 2:
+		return nil, fmt.Sprintf("help takes one command (got %q)", strings.Join(args, " "))
+	}
+	return c.sub(args[1]), ""
 }
 
 // flagSet reports whether the flag name was given on the command line.
@@ -727,10 +775,10 @@ func usageError(w io.Writer, c *command, msg string) int {
 
 // flagErrorText rewrites an error of the flag package in the spelling of
 // the help ("--name", the placeholder of the value).
-func flagErrorText(err error) string {
+func flagErrorText(err error, c *command) string {
 	msg := err.Error()
 	if name, ok := strings.CutPrefix(msg, "flag provided but not defined: -"); ok {
-		return "unknown flag " + flagSpelling(name)
+		return "unknown flag " + flagSpelling(name) + suggest.Phrase(nearFlags(name, c))
 	}
 	if name, ok := strings.CutPrefix(msg, "flag needs an argument: -"); ok {
 		if f := findFlag(name); f != nil && f.arg != "" {
@@ -751,6 +799,27 @@ func flagErrorText(err error) string {
 }
 
 var flagValueError = regexp.MustCompile(`^(invalid (?:boolean )?value ".*") for (?:flag )?-([\w-]+): `)
+
+// nearFlags returns the flags ("--verbose") of c and the global ones
+// (without c: all flags) that the unknown flag name may mean.
+func nearFlags(name string, c *command) []string {
+	if len(name) < 2 {
+		return nil
+	}
+	fs := allFlags()
+	if c != nil {
+		fs = append(slices.Clone(globalFlags), c.flags...)
+	}
+	var long []string
+	for _, f := range fs {
+		long = append(long, f.name)
+	}
+	near := suggest.Near(strings.TrimLeft(name, "-"), long)
+	for i := range near {
+		near[i] = "--" + near[i]
+	}
+	return near
+}
 
 // findFlag returns the flag spec of a long or short name.
 func findFlag(name string) *flagSpec {

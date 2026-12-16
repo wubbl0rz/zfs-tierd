@@ -77,7 +77,7 @@ var completionCases = []struct {
 	{"zfs-tierd c", "config check completion"},
 	{"zfs-tierd d", "dataset daemon"},
 	{"zfs-tierd dataset ", "add remove"},
-	{"zfs-tierd config ", "edit set"},
+	{"zfs-tierd config ", "edit get set"},
 	{"zfs-tierd config set ", "tank/a tank/b " + setKeyWords()},
 	{"zfs-tierd config set batch.max_s", "batch.max_seconds"},
 	{"zfs-tierd dataset r", "remove"},

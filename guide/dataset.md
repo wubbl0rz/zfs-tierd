@@ -62,7 +62,8 @@ record.
   (`/tank/data`). A directory inside a dataset is refused with the
   dataset's name.
 
-`zfs-tierd config set DATASET` takes the same forms.
+`zfs-tierd config set DATASET` and `config get DATASET` take the same
+forms.
 
 ## Adding datasets
 
