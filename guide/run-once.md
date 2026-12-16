@@ -62,11 +62,26 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 `run-once --dry-run` plans every enabled dataset and shows what a run
 would do now: per dataset the files and bytes to move to the HDDs, to
 correct back to the SSD, and skipped. A line below the table groups the
-skipped files by reason, e.g. `skipped: 101 young, 2 in metadata`
-(`in metadata`: too small to have a data block, never moved; `held on
-SSD`: kept there by `move --to ssd`); `-v` lists every file with its
-reason. It takes as long
-as a night's planning (`zdb` inventory).
+skipped files by reason, e.g. `skipped: 101 young, 2 in metadata`;
+`-v` lists every file with its reason. It takes as long as a night's
+planning (`zdb` inventory).
+
+| Reason | Why the file stays on the SSD |
+|---|---|
+| `young` | changed less than `min_age` ago |
+| `pinned` | matches a `pinned` pattern |
+| `held on SSD` | moved there by `move --to ssd`, not expired yet |
+| `small`, `large` | outside `min_size` / `max_size` |
+| `open`, `changed` | open for writing, or changed during the run: tried again |
+| `in metadata` | too small to have a data block: never moved |
+| `in snapshot`, `in clone origin` | its blocks are shared with a snapshot or clone origin |
+| `cloned` | block-cloned blocks `zfs rewrite -C` leaves alone |
+| `immutable`, `append-only` | `chattr +i` / `+a` |
+| `quota full` | its owner or group is at the quota |
+| `no access`, `read-only` | `zfs rewrite` was refused |
+| `remounted` | the mountpoint changed during the run |
+| `no space` | does not fit on the HDDs or under the quota |
+| `indirect`, `unparseable`, `link unreadable`, `budget` | rare; see the log |
 
 - It changes nothing and takes no lock: it may run while the daemon
   moves files; datasets of a running run are left out.

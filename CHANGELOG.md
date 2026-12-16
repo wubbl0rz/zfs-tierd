@@ -24,6 +24,14 @@
 - `check --full` and the runs no longer list the files matched per
   pinned pattern; name patterns that match nothing are one note
   (`pinned "*.tmp", "*.part" match no file`).
+- Every skip reason has a word on the terminal (`in snapshot`,
+  `in clone origin`, `append-only`, `quota full`, `no access`,
+  `read-only`, `remounted`); `permission` and `access_denied` count as
+  one `no access`. Log attributes keep the reason keys.
+- `move` overview: one line `skipped: 1 open, 1 in snapshot, 2 in
+  metadata` replaces the notes on pinned, open, other and metadata
+  files; the note on new writes during the windows is gone.
+  `explain` shows a file with data in its metadata as `SSD, in metadata`.
 - A changed vdev path is one warning per leaf,
   `POOL: vdev path changed: /dev/sdb → /dev/sdc`, with the fix below.
 - `zfs-tierd help COMMAND` prints what `zfs-tierd COMMAND --help`

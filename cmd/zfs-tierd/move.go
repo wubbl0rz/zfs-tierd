@@ -385,20 +385,7 @@ func makeOverview(t *mover.Target, plans []*planned) overview {
 	for _, pd := range plans {
 		s := &pd.p.Selection
 		for i, tt := range s.Targets {
-			x := &o.tally[i]
-			x.Files += tt.Files
-			x.SSD += tt.SSD
-			x.HDD += tt.HDD
-			x.Move.Files += tt.Move.Files
-			x.Move.Bytes += tt.Move.Bytes
-			x.Already += tt.Already
-			x.Open += tt.Open
-			x.Pinned += tt.Pinned
-			x.Young += tt.Young
-			x.Other += tt.Other
-			x.NoSpace += tt.NoSpace
-			x.Metadata += tt.Metadata
-			x.Shared += tt.Shared
+			addTally(&o.tally[i], *tt)
 		}
 		if s.Cut != nil {
 			o.cuts = append(o.cuts, s.Cut.Limits...)
@@ -410,6 +397,44 @@ func makeOverview(t *mover.Target, plans []*planned) overview {
 		o.shared += x.Shared
 	}
 	return o
+}
+
+// addTally adds the counts of y to x.
+func addTally(x *mover.TargetTally, y mover.TargetTally) {
+	x.Files += y.Files
+	x.SSD += y.SSD
+	x.HDD += y.HDD
+	x.Move.Files += y.Move.Files
+	x.Move.Bytes += y.Move.Bytes
+	x.Already += y.Already
+	x.Open += y.Open
+	x.Pinned += y.Pinned
+	x.Young += y.Young
+	for r, n := range y.Other {
+		if x.Other == nil {
+			x.Other = map[mover.Reason]int{}
+		}
+		x.Other[r] += n
+	}
+	x.NoSpace += y.NoSpace
+	x.Metadata += y.Metadata
+	x.Shared += y.Shared
+}
+
+// skippedLine groups the skipped files of all targets by reason word,
+// like run-once: "skipped: 1 open, 1 in snapshot, 2 in metadata"; ""
+// if none. Files left out for space have their own note.
+func (o overview) skippedLine() string {
+	words := map[string]int{}
+	for _, x := range o.tally {
+		words[mover.SkipOpen.Word()] += x.Open
+		words[mover.SkipPinned.Word()] += x.Pinned
+		words[mover.SkipInMetadata.Word()] += x.Metadata
+		for r, n := range x.Other {
+			words[r.Word()] += n
+		}
+	}
+	return skipsNote(words)
 }
 
 // sum returns the total of one counter over all targets.
@@ -460,17 +485,8 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	if n := o.sum(func(x mover.TargetTally) int { return x.Young }); n > 0 && !toSSD {
 		note("%s younger than min_age: moved anyway", ui.Plural(n, "file"))
 	}
-	if n := o.sum(func(x mover.TargetTally) int { return x.Pinned }); n > 0 {
-		note("%s pinned: skipped", ui.Plural(n, "file"))
-	}
-	if n := o.sum(func(x mover.TargetTally) int { return x.Open }); n > 0 {
-		note("%s open for writing: skipped", ui.Plural(n, "file"))
-	}
-	if n := o.sum(func(x mover.TargetTally) int { return x.Other }); n > 0 {
-		note("%s skipped for other reasons (-v lists them)", ui.Plural(n, "file"))
-	}
-	if n := o.sum(func(x mover.TargetTally) int { return x.Metadata }); n > 0 {
-		note("%s too small to move (data stored in metadata)", ui.Plural(n, "file"))
+	if l := o.skippedLine(); l != "" {
+		note("%s", l)
 	}
 	if o.shared > 0 {
 		note("%s shared with a snapshot or clone: stays", mover.HumanBytes(o.shared))
@@ -479,18 +495,10 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		note("not enough space for %s: %s", ui.Plural(n, "file"), strings.Join(o.cuts, "; "))
 	}
 	windows, took := estimate(o.bytes, cfg.Batch, toSSD)
-	var datasets []string
-	for _, pd := range plans {
-		datasets = append(datasets, pd.d.Name)
-	}
-	switch {
-	case o.bytes == 0:
+	if o.bytes == 0 {
 		note("nothing to move")
-	case toSSD:
+	} else {
 		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
-	default:
-		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
-		note("meanwhile new writes to %s also land on the HDDs (moved back afterwards)", strings.Join(datasets, ", "))
 	}
 	for _, l := range fillLines(plans, toSSD) {
 		note("%s", l)
@@ -527,7 +535,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			log.Info("move overview", "target", it.Arg, "dataset", it.Dataset, "member", it.Member, "move_to", string(t.To),
 				"files", x.Files, "on_ssd", mover.HumanBytes(x.SSD), "on_hdd", mover.HumanBytes(x.HDD),
 				slog.Group("move", "files", x.Move.Files, "bytes", mover.HumanBytes(x.Move.Bytes)),
-				"already_there", x.Already, "open", x.Open, "pinned", x.Pinned, "young", x.Young, "other", x.Other, "no_space", x.NoSpace,
+				"already_there", x.Already, "open", x.Open, "pinned", x.Pinned, "young", x.Young, "other", x.OtherCount(), "no_space", x.NoSpace,
 				"in_metadata", x.Metadata)
 		}
 		log.Info("move estimate", "move_to", string(t.To), "files", o.files, "bytes", mover.HumanBytes(o.bytes),
@@ -556,18 +564,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			name += "/"
 		}
 		rows = append(rows, overviewRow(ui.Safe(name), x))
-		tot.Files += x.Files
-		tot.SSD += x.SSD
-		tot.HDD += x.HDD
-		tot.Move.Files += x.Move.Files
-		tot.Move.Bytes += x.Move.Bytes
-		tot.Already += x.Already
-		tot.Open += x.Open
-		tot.Pinned += x.Pinned
-		tot.Young += x.Young
-		tot.Other += x.Other
-		tot.Metadata += x.Metadata
-		tot.NoSpace += x.NoSpace
+		addTally(&tot, x)
 	}
 	if len(o.items) > 1 {
 		rows = append(rows, overviewRow("total", tot))
@@ -590,7 +587,7 @@ func overviewRow(name string, x mover.TargetTally) []string {
 		return mover.HumanBytes(n)
 	}
 	return []string{name, fmt.Sprint(x.Files), zero(x.SSD), zero(x.HDD), fmt.Sprint(x.Move.Files), zero(x.Move.Bytes),
-		fmt.Sprint(x.Already), fmt.Sprint(x.Open), fmt.Sprint(x.Pinned), fmt.Sprint(x.Young), fmt.Sprint(x.Other + x.NoSpace + x.Metadata)}
+		fmt.Sprint(x.Already), fmt.Sprint(x.Open), fmt.Sprint(x.Pinned), fmt.Sprint(x.Young), fmt.Sprint(x.OtherCount() + x.NoSpace + x.Metadata)}
 }
 
 // roughly formats an estimate: "under a minute", "about 12 minutes".

@@ -160,8 +160,10 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 		corrects[s.Correct[i].key()] = &s.Correct[i]
 	}
 	words := map[string]Reason{}
-	for _, r := range skipReasons {
-		words[r.Word()] = r
+	for _, r := range SkipReasons {
+		if _, ok := words[r.Word()]; !ok {
+			words[r.Word()] = r
+		}
 	}
 	skips := map[key]Reason{}
 	for _, o := range s.SkippedFiles {
@@ -232,9 +234,12 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 	}
 }
 
-// skipReasons are the reasons whose Word differs from the reason.
-var skipReasons = []Reason{SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged, SkipUnparseable, SkipIndirect,
-	SkipLinkUnread, SkipSpace, SkipBlockCloned, SkipKept, SkipBudget, SkipInMetadata}
+// SkipReasons are all reasons a file is skipped. Reasons that share a
+// word ("no access") map back to the first of them.
+var SkipReasons = []Reason{SkipPinned, SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged, SkipUnparseable,
+	SkipImmutable, SkipAppendOnly, SkipQuota, SkipPermission, SkipReadOnly, SkipAccess, SkipMountChanged,
+	SkipIndirect, SkipSpace, SkipBlockCloned, SkipLinkUnread, SkipKept, SkipInMetadata, SkipSharedClone,
+	SkipSharedSnapshot, SkipBudget}
 
 // with names what blocks shared for reason r are shared with: the
 // newest snapshot, the clone origin or the snapshots with clones.

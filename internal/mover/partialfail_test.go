@@ -104,15 +104,16 @@ func TestMoveRefusedIsNoFailure(t *testing.T) {
 	if res.Failed != 0 || res.FailedFiles() != 0 || res.Skipped != 6 || res.Moved.Files != 1 || res.Moved.Bytes != 4096 {
 		t.Fatalf("failed %d/%d skipped %d moved %+v", res.Failed, res.FailedFiles(), res.Skipped, res.Moved)
 	}
-	// The skips by reason, for the summary of run-once.
-	if want := map[string]int{"quota_exceeded": 2, "permission": 1, "read_only": 1, "open": 1, "access_denied": 1}; !maps.Equal(res.SkippedBy, want) {
+	// The skips by reason word, for the summary of run-once: permission
+	// and access_denied are one group.
+	if want := map[string]int{"quota full": 2, "no access": 2, "read-only": 1, "open": 1}; !maps.Equal(res.SkippedBy, want) {
 		t.Errorf("skipped by %v, want %v", res.SkippedBy, want)
 	}
 	var got []string
 	for _, f := range res.Files {
 		got = append(got, string(f.Action)+" "+f.Reason)
 	}
-	want := []string{"skip quota_exceeded", "skip permission", "skip read_only", "skip open", "skip quota_exceeded", "skip access_denied", "moved "}
+	want := []string{"skip quota full", "skip no access", "skip read-only", "skip open", "skip quota full", "skip no access", "moved "}
 	if !slices.Equal(got, want) {
 		t.Errorf("files %q", got)
 	}

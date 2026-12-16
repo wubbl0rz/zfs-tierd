@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -203,6 +204,8 @@ func TestSelectTargets(t *testing.T) {
 		4: {paths: []string{"t/d.bin"}, size: 2 * M, ext: []zfs.Extent{hdd(0, M), ssd(M, M)}},
 		5: {paths: []string{"t/open.bin"}, size: M, ext: []zfs.Extent{hdd(0, M)}},
 		6: {paths: []string{"t/p.tmp"}, size: M, ext: []zfs.Extent{ssd(0, M)}},
+		7: {paths: []string{"t/i.bin"}, size: M, ext: []zfs.Extent{ssd(0, M)}, immutable: true},
+		8: {paths: []string{"t/l.log"}, size: M, ext: []zfs.Extent{ssd(0, M)}, appendOnly: true},
 		9: {paths: []string{"other.bin"}, size: M, ext: []zfs.Extent{ssd(0, M)}},
 	}
 	open := map[uint64]bool{5: true}
@@ -229,8 +232,8 @@ func TestSelectTargets(t *testing.T) {
 		t.Errorf("to the HDDs: move %q correct %d", moved, len(s.Correct))
 	}
 	tt := s.Targets[0]
-	if tt == nil || tt.Files != 6 || tt.Pinned != 1 || tt.Young != 1 || tt.Already != 3 || tt.Move.Files != 2 ||
-		tt.SSD != 4*M || tt.HDD != 4*M {
+	if tt == nil || tt.Files != 8 || tt.Pinned != 1 || tt.Young != 1 || tt.Already != 3 || tt.Move.Files != 2 ||
+		tt.SSD != 6*M || tt.HDD != 4*M || !maps.Equal(tt.Other, map[Reason]int{SkipImmutable: 1, SkipAppendOnly: 1}) {
 		t.Errorf("to the HDDs: tally %+v", tt)
 	}
 
@@ -249,7 +252,7 @@ func TestSelectTargets(t *testing.T) {
 		t.Errorf("to the SSD: correct %q move %d", back, len(s.Move))
 	}
 	tt = s.Targets[0]
-	if tt.Open != 1 || tt.Already != 2 || tt.Move.Files != 3 || tt.Move.Bytes != 3*M {
+	if tt.Open != 1 || tt.Already != 4 || tt.Move.Files != 3 || tt.Move.Bytes != 3*M {
 		t.Errorf("to the SSD: tally %+v", tt)
 	}
 

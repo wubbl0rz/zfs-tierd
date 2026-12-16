@@ -132,7 +132,8 @@ func TestMoveOverview(t *testing.T) {
 		{Arg: "/tank/d/dir", Dataset: "tank/d", IsDir: true}, {Arg: "tank/d", Dataset: "tank/d", Whole: true}}}
 	p := &mover.Plan{Pool: "tank"}
 	p.Selection.Targets = map[int]*mover.TargetTally{
-		0: {Files: 3, SSD: 3 << 20, Move: mover.Tally{Files: 2, Bytes: 2 << 20}, Pinned: 1, Young: 2, Metadata: 2},
+		0: {Files: 3, SSD: 3 << 20, Move: mover.Tally{Files: 2, Bytes: 2 << 20}, Open: 1, Pinned: 1, Young: 2, Metadata: 2,
+			Other: map[mover.Reason]int{mover.SkipSharedSnapshot: 1, mover.SkipPermission: 1, mover.SkipAccess: 1}},
 		1: {Files: 1, HDD: 1 << 20, Already: 1, NoSpace: 1},
 	}
 	plans := []*planned{{d: config.Dataset{Name: "tank/d"}, p: p}}
@@ -141,14 +142,17 @@ func TestMoveOverview(t *testing.T) {
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	s := buf.String()
 	for _, want := range []string{"move to the HDDs: 2 targets", "/tank/d/dir/", "tank/d (dataset)", "total",
-		"2 files younger than min_age: moved anyway", "1 file pinned: skipped",
-		"2 files too small to move (data stored in metadata)", "not enough space for 1 file",
-		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB        0     0       1      2      2\n",
-		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB        1     0       1      2      3\n",
-		"2.0 MiB, takes under a minute", "meanwhile new writes to tank/d also land on the HDDs (moved back afterwards)"} {
+		"2 files younger than min_age: moved anyway",
+		"\nskipped: 2 in metadata, 2 no access, 1 in snapshot, 1 open, 1 pinned\nnot enough space for 1 file",
+		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB        0     1       1      2      5\n",
+		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB        1     1       1      2      6\n",
+		"\n2.0 MiB, takes under a minute\n"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview lacks %q:\n%s", want, s)
 		}
+	}
+	if strings.Contains(s, "meanwhile") {
+		t.Errorf("overview has the note about new writes:\n%s", s)
 	}
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), nil, cfg, tg, plans)

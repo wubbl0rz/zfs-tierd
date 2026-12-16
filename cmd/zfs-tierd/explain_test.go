@@ -109,7 +109,7 @@ func TestExplainWords(t *testing.T) {
 	}
 
 	snap := mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipSharedSnapshot, SharedWith: "tank/data@daily"}
-	if got, want := x.verdict(d, snap).stay, "shared_with_snapshot"; got != want {
+	if got, want := x.verdict(d, snap).stay, "in snapshot"; got != want {
 		t.Errorf("snapshot: %q, want %q", got, want)
 	}
 
@@ -117,7 +117,7 @@ func TestExplainWords(t *testing.T) {
 	if got, want := nextText(x.verdict(d, hdd)), "nothing to move: already on the HDDs"; got != want {
 		t.Errorf("on the HDDs: %q, want %q", got, want)
 	}
-	if got, want := where(mover.Explained{Reason: mover.SkipInMetadata}), "SSD (data in metadata)"; got != want {
+	if got, want := where(mover.Explained{Reason: mover.SkipInMetadata}), "SSD, in metadata"; got != want {
 		t.Errorf("in metadata: %q, want %q", got, want)
 	}
 }

@@ -60,7 +60,7 @@ func TestSelectInMetadata(t *testing.T) {
 		return s, s.Targets[0]
 	}
 	s, tt := target(false)
-	if tt.Files != 7 || tt.Metadata != 3 || tt.Other != 0 || tt.Already != 1 || tt.Move.Files != 1 || tt.SSD != M ||
+	if tt.Files != 7 || tt.Metadata != 3 || tt.OtherCount() != 0 || tt.Already != 1 || tt.Move.Files != 1 || tt.SSD != M ||
 		s.SkippedTally(SkipInMetadata).Files != 3 {
 		t.Errorf("to the HDDs: %+v, skipped %+v", tt, s.Skipped)
 	}

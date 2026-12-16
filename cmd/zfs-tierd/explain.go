@@ -410,7 +410,7 @@ func where(e mover.Explained) string {
 	pct := func(n uint64) string { return strconv.FormatUint((n*100+total/2)/total, 10) + "%" }
 	switch {
 	case total == 0 && e.Reason == mover.SkipInMetadata:
-		return "SSD (data in metadata)"
+		return "SSD, in metadata"
 	case total == 0:
 		return "no data blocks (empty file)"
 	case e.HDD == 0 && e.Unknown == 0:

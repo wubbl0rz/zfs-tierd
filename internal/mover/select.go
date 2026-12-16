@@ -265,17 +265,34 @@ type Selection struct {
 
 // TargetTally is the overview of one target of a move run.
 type TargetTally struct {
-	Files    int    // regular files of the target
-	SSD, HDD uint64 // their bytes on the SSD and on the HDDs
-	Move     Tally  // to move (bytes: what the rewrite writes)
-	Already  int    // already where the target wants them (nothing to move)
-	Open     int    // open for writing: skipped
-	Pinned   int    // pinned: skipped (move --to hdd)
-	Young    int    // younger than min_age: moved anyway
-	Other    int    // skipped for another reason (changed, immutable, …)
-	NoSpace  int    // left out by the space guard (no_space)
-	Metadata int    // data inside block pointers, no block to move (in_metadata)
-	Shared   uint64 // bytes left where they are: shared with a clone origin or a snapshot (skip)
+	Files    int            // regular files of the target
+	SSD, HDD uint64         // their bytes on the SSD and on the HDDs
+	Move     Tally          // to move (bytes: what the rewrite writes)
+	Already  int            // already where the target wants them (nothing to move)
+	Open     int            // open for writing: skipped
+	Pinned   int            // pinned: skipped (move --to hdd)
+	Young    int            // younger than min_age: moved anyway
+	Other    map[Reason]int // skipped for another reason (changed, immutable, …)
+	NoSpace  int            // left out by the space guard (no_space)
+	Metadata int            // data inside block pointers, no block to move (in_metadata)
+	Shared   uint64         // bytes left where they are: shared with a clone origin or a snapshot (skip)
+}
+
+// skipOther counts a file of the target skipped for r.
+func (t *TargetTally) skipOther(r Reason) {
+	if t.Other == nil {
+		t.Other = map[Reason]int{}
+	}
+	t.Other[r]++
+}
+
+// OtherCount is the number of files skipped for another reason.
+func (t TargetTally) OtherCount() int {
+	n := 0
+	for _, c := range t.Other {
+		n += c
+	}
+	return n
 }
 
 func (s *Selection) target(i int) *TargetTally {
@@ -481,7 +498,7 @@ func (s *Selection) add(in Input) {
 		if in.Unparseable[ino] {
 			s.skip(SkipUnparseable, uint64(f.Size), f, &in)
 			if tt != nil {
-				tt.Other++
+				tt.skipOther(SkipUnparseable)
 			}
 			continue
 		}
@@ -601,7 +618,7 @@ func (s *Selection) add(in Input) {
 		other := func(r Reason) {
 			s.skip(r, allSSD, f, &in)
 			if tt != nil {
-				tt.Other++
+				tt.skipOther(r)
 			}
 		}
 		switch {
@@ -655,15 +672,15 @@ func (s *Selection) add(in Input) {
 				}
 			}
 			if ssdBytes == 0 {
-				if tt != nil {
-					tt.Other++
-				}
 				r := SkipSharedSnapshot
 				switch {
 				case shared[SkipSharedClone] > 0:
 					r = SkipSharedClone
 				case shared[SkipSharedSnapshot] == 0:
 					r = SkipBlockCloned
+				}
+				if tt != nil {
+					tt.skipOther(r)
 				}
 				s.skip(r, allSSD, f, &in)
 				continue
@@ -749,31 +766,31 @@ func (s *Selection) addToSSD(in *Input, f *scan.File, pos int, tt *TargetTally, 
 	switch {
 	case len(hdd) == 0 && !in.HDDOnly.has(pos):
 		if shared > 0 {
-			tt.Other++
+			tt.skipOther(SkipSharedSnapshot)
 			s.skip(SkipSharedSnapshot, 0, f, in)
 		} else if ssdOf() > 0 || unknown {
 			tt.Already++
 		}
 		return
 	case changed:
-		tt.Other++
+		tt.skipOther(SkipChanged)
 		s.skip(SkipChanged, 0, f, in)
 		return
 	case unknown:
-		tt.Other++
+		tt.skipOther(SkipIndirect)
 		s.Indirect.add(0)
 		s.skip(SkipIndirect, 0, f, in)
 		return
 	case f.Immutable:
-		tt.Other++
+		tt.skipOther(SkipImmutable)
 		s.skip(SkipImmutable, 0, f, in)
 		return
 	case f.AppendOnly:
-		tt.Other++
+		tt.skipOther(SkipAppendOnly)
 		s.skip(SkipAppendOnly, 0, f, in)
 		return
 	case stuck:
-		tt.Other++
+		tt.skipOther(SkipQuota)
 		s.skip(SkipQuota, 0, f, in)
 		return
 	case open:

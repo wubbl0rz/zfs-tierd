@@ -74,7 +74,7 @@ func TestMoveMountChanged(t *testing.T) {
 		t.Errorf("rewrites %q, result %+v", rw, got)
 	}
 	for _, f := range got.Files {
-		if f.Action != ActSkip || f.Reason != string(SkipMountChanged) {
+		if f.Action != ActSkip || f.Reason != "remounted" {
 			t.Errorf("file %+v", f)
 		}
 	}

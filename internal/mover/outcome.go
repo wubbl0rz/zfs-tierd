@@ -62,8 +62,22 @@ func (r Reason) Word() string {
 		return "budget"
 	case SkipInMetadata:
 		return "in metadata"
+	case SkipSharedSnapshot:
+		return "in snapshot"
+	case SkipSharedClone:
+		return "in clone origin"
+	case SkipAppendOnly:
+		return "append-only"
+	case SkipQuota:
+		return "quota full"
+	case SkipPermission, SkipAccess:
+		return "no access"
+	case SkipReadOnly:
+		return "read-only"
+	case SkipMountChanged:
+		return "remounted"
 	}
-	return string(r) // pinned
+	return string(r) // pinned, immutable
 }
 
 func moveOutcome(c *Candidate, a Action) FileOutcome {

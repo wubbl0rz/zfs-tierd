@@ -141,7 +141,7 @@ func TestUnrewritableFiles(t *testing.T) {
 	if h.code != 0 {
 		t.Fatalf("run-once -v: %s", h)
 	}
-	for _, want := range []string{"immutable", "append_only", "quota_exceeded", "member " + ro + " skipped: " + readonlyWhy} {
+	for _, want := range []string{"immutable", "append-only", "quota full", "member " + ro + " skipped: " + readonlyWhy} {
 		if !strings.Contains(h.stdout, want) {
 			t.Errorf("run-once -v without %q:\n%s", want, h)
 		}
