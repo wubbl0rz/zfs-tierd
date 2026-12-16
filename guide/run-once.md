@@ -74,14 +74,15 @@ planning (`zdb` inventory).
 | `small`, `large` | outside `min_size` / `max_size` |
 | `open`, `changed` | open for writing, or changed during the run: tried again |
 | `in metadata` | too small to have a data block: never moved |
-| `in snapshot`, `in clone origin` | its blocks are shared with a snapshot or clone origin |
+| `in snapshot`, `in clone origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
 | `cloned` | block-cloned blocks `zfs rewrite -C` leaves alone |
 | `immutable`, `append-only` | `chattr +i` / `+a` |
 | `quota full` | its owner or group is at the quota |
 | `no access`, `read-only` | `zfs rewrite` was refused |
 | `remounted` | the mountpoint changed during the run |
 | `no space` | does not fit on the HDDs or under the quota |
-| `indirect`, `unparseable`, `link unreadable`, `budget` | rare; see the log |
+| `budget` | emergency run: enough was moved to reach `stop_at` |
+| `indirect`, `unparseable`, `link unreadable` | rare; see the log |
 
 - It changes nothing and takes no lock: it may run while the daemon
   moves files; datasets of a running run are left out.
