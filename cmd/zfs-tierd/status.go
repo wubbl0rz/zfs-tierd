@@ -266,7 +266,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	return si
 }
 
-// fillText is "12% of 1.8 GiB" (the data limit), "no SSD" without a
+// fillText is "12% of 1.80G" (the data limit), "no SSD" without a
 // special vdev.
 func (ps poolStatus) fillText() string {
 	switch {
@@ -275,7 +275,7 @@ func (ps poolStatus) fillText() string {
 	case ps.sp.Size == 0 || ps.sp.DataLimit() == 0:
 		return "no SSD"
 	}
-	return fmt.Sprintf("%.0f%% of %s", emergency.FillPct(ps.sp), mover.HumanBytes(ps.sp.DataLimit()))
+	return fmt.Sprintf("%.0f%% of %s", emergency.FillPct(ps.sp), ui.Bytes(ps.sp.DataLimit()))
 }
 
 // writesText, roomText and fullText are the forecast cells: a value,
@@ -287,7 +287,7 @@ func (ps poolStatus) writesText() string {
 	if ps.trend.PerDay <= 0 {
 		return "none"
 	}
-	return mover.HumanBytes(uint64(ps.trend.PerDay))
+	return ui.Bytes(uint64(ps.trend.PerDay))
 }
 
 // roomText is "-" when nothing stays on the SSD by day: no days to
@@ -368,7 +368,7 @@ func runText(r runlog.Run, now time.Time) string {
 	}
 	return fmt.Sprintf("%s, %s, %s: %s, moved %s (%s), %d skipped, %s",
 		kind, ui.WhenAt(r.Started, now), ui.Duration(r.Duration()), r.Result,
-		ui.Plural(r.Files, "file"), mover.HumanBytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
+		ui.Plural(r.Files, "file"), ui.Bytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
 }
 
 // startFix starts the installed but stopped daemon.
@@ -623,6 +623,6 @@ func runAttrs(r runlog.Run) []any {
 		attrs = append(attrs, "pool", p)
 	}
 	return append(attrs, "started", r.Started.Format(logx.Second), "duration", r.Duration().Round(time.Second),
-		"result", r.Result, "moved_files", r.Files, "moved", mover.HumanBytes(r.Bytes),
+		"result", r.Result, "moved_files", r.Files, "moved", ui.Bytes(r.Bytes),
 		"skipped", r.Skipped, "errors", r.Errors)
 }

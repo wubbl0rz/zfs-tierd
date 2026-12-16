@@ -26,7 +26,7 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("explain file: %d\n%s", r.code, r.raw)
 	}
 	e := r.must(t, "explain")
-	if e.str("action") != "skip" || e.str("reason") != "younger_than_min_age" || e.str("moves_at") == "" || e.str("on_hdd") != "0 B" {
+	if e.str("action") != "skip" || e.str("reason") != "younger_than_min_age" || e.str("moves_at") == "" || e.str("on_hdd") != "0B" {
 		t.Errorf("young file: %v", e)
 	}
 
@@ -62,7 +62,7 @@ func TestExplain(t *testing.T) {
 			got = append(got, l)
 		}
 	}
-	if len(got) != 2 || got[0].str("action") != "none" || got[0].str("on_ssd") != "0 B" ||
+	if len(got) != 2 || got[0].str("action") != "none" || got[0].str("on_ssd") != "0B" ||
 		got[1].str("reason") != "pinned" || got[1].str("pinned") != "*.db" {
 		t.Errorf("after the run: %v", got)
 	}

@@ -71,7 +71,7 @@ config() { # <schedule>
 	cat >/opt/zfs-tierd/config.yaml <<EOF
 schedule: "$1"
 batch:
-  max_bytes: 16MiB
+  max_bytes: 16M
   max_seconds: 5
   max_open_ratio: 0.33
 datasets:

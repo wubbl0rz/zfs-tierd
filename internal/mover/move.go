@@ -17,6 +17,7 @@ import (
 	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/rewrite"
 	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -472,8 +473,8 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		if res.poolStop != nil {
 			return stop(res.poolStop)
 		}
-		log.Debug("batch done", "bytes", HumanBytes(written), "units", len(batch),
-			"open", w.Closed.Sub(w.Opened).Round(time.Millisecond), "target", HumanBytes(target))
+		log.Debug("batch done", "bytes", ui.Bytes(written), "units", len(batch),
+			"open", w.Closed.Sub(w.Opened).Round(time.Millisecond), "target", ui.Bytes(target))
 
 		t0 := e.Now()
 		if nc := noEffectSample(batch, opt, checked, &res); nc != nil {
@@ -561,13 +562,13 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		}
 		if cloned > 0 {
 			res.Decoupled = cloned
-			log.Info(ClonedMovedMsg, "bytes", HumanBytes(cloned))
+			log.Info(ClonedMovedMsg, "bytes", ui.Bytes(cloned))
 		}
 	}
 
-	movedGroup := slog.Group("moved", "files", res.Moved.Files, "bytes", HumanBytes(res.Moved.Bytes))
+	movedGroup := slog.Group("moved", "files", res.Moved.Files, "bytes", ui.Bytes(res.Moved.Bytes))
 	if opt.ToSSD {
-		movedGroup = slog.Group("moved_to_ssd", "files", res.Corrected.Files, "bytes", HumanBytes(res.Corrected.Bytes))
+		movedGroup = slog.Group("moved_to_ssd", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes))
 	}
 	skippedDone := []any{"changed", res.SkippedChanged, "open_for_writing", res.SkippedOpen, "failed", res.Failed}
 	if n := p.unreadable(); n > 0 {
@@ -578,7 +579,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		slog.Group("windows", "count", len(res.Windows), "open_time", res.OpenTime.Round(time.Millisecond),
 			"run_time", e.Now().Sub(runStart).Round(time.Second)),
 		slog.Group("skipped", skippedDone...),
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", HumanBytes(res.Corrected.Bytes)),
+		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
 	}
 	if res.Stopped != "" {
 		done = append([]any{"stopped", res.Stopped}, done...)

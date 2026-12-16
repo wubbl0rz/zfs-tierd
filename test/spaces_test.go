@@ -59,7 +59,7 @@ func TestSpacesInDatasetNames(t *testing.T) {
 	// so the files count as written before the window.
 	time.Sleep(1100 * time.Millisecond)
 	h = humanWith(t, []string{shortCtimeTolerance}, "--config", cfg, "--now", "run-once")
-	if h.code != 0 || !strings.Contains(h.stdout, "moved 2 files, 5.0 MiB") {
+	if h.code != 0 || !strings.Contains(h.stdout, "moved 2 files, 5M") {
 		t.Fatalf("run-once: %s", h)
 	}
 	expectPlaces(t, placementPool(t, pool, sp, mnt+"sp ace"), map[string]place{"a b.bin": onHDD})

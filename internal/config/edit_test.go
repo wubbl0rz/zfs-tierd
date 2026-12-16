@@ -14,7 +14,7 @@ const commented = `# my tiering config
 schedule: "01:00-05:00"    # nights only
 
 batch:                     # tuned
-  max_bytes: 256MiB
+  max_bytes: 256M
   max_seconds: 3
 
 datasets:
@@ -77,7 +77,7 @@ func TestEditDatasetsRemoveFirstAndLastAddOne(t *testing.T) {
 schedule: "01:00-05:00"    # nights only
 
 batch:                     # tuned
-  max_bytes: 256MiB
+  max_bytes: 256M
   max_seconds: 3
 
 datasets:

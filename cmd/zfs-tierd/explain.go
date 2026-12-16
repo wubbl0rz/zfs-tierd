@@ -333,7 +333,7 @@ func (n newWrites) text(block uint64) string {
 	}
 	switch {
 	case n.ssb == 0 || block > n.ssb:
-		return fmt.Sprintf("HDDs: %s %s > special_small_blocks %s", what, config.Size(block).ZFS(), config.Size(n.ssb).ZFS())
+		return fmt.Sprintf("HDDs: %s %s > special_small_blocks %s", what, ui.Prop(block), ui.Prop(n.ssb))
 	case n.full:
 		return "HDDs: SSD full"
 	}
@@ -414,19 +414,19 @@ func where(e mover.Explained) string {
 	case total == 0:
 		return "no data blocks (empty file)"
 	case e.HDD == 0 && e.Unknown == 0:
-		return "SSD, " + mover.HumanBytes(e.SSD)
+		return "SSD, " + ui.Bytes(e.SSD)
 	case e.SSD == 0 && e.Unknown == 0:
-		return "HDDs, " + mover.HumanBytes(e.HDD)
+		return "HDDs, " + ui.Bytes(e.HDD)
 	}
 	var parts []string
 	if e.SSD > 0 {
-		parts = append(parts, fmt.Sprintf("%s on the SSD (%s)", mover.HumanBytes(e.SSD), pct(e.SSD)))
+		parts = append(parts, fmt.Sprintf("%s on the SSD (%s)", ui.Bytes(e.SSD), pct(e.SSD)))
 	}
 	if e.HDD > 0 {
-		parts = append(parts, fmt.Sprintf("%s on the HDDs (%s)", mover.HumanBytes(e.HDD), pct(e.HDD)))
+		parts = append(parts, fmt.Sprintf("%s on the HDDs (%s)", ui.Bytes(e.HDD), pct(e.HDD)))
 	}
 	if e.Unknown > 0 {
-		parts = append(parts, fmt.Sprintf("%s on a removed vdev (%s)", mover.HumanBytes(e.Unknown), pct(e.Unknown)))
+		parts = append(parts, fmt.Sprintf("%s on a removed vdev (%s)", ui.Bytes(e.Unknown), pct(e.Unknown)))
 	}
 	return "split: " + strings.Join(parts, ", ")
 }
@@ -436,15 +436,15 @@ func nextText(v verdictOf) string {
 	e := v.e
 	switch {
 	case e.Action == mover.ActMove && e.Partial:
-		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", mover.HumanBytes(e.Move), v.when(v.at))
+		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", ui.Bytes(e.Move), v.when(v.at))
 	case e.Action == mover.ActMove:
-		return fmt.Sprintf("moves %s to the HDDs, %s", mover.HumanBytes(e.Move), v.when(v.at))
+		return fmt.Sprintf("moves %s to the HDDs, %s", ui.Bytes(e.Move), v.when(v.at))
 	case v.stay != "" && e.Reason == mover.SkipYoung:
 		return "stays: " + v.stay + ", changed " + v.when(e.File.Ctime.Local())
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.Back > 0:
-		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", mover.HumanBytes(e.Back), e.Pinned)
+		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.Back), e.Pinned)
 	case e.SSD == 0 && e.HDD > 0:
 		return "nothing to move: already on the HDDs"
 	}
@@ -465,9 +465,9 @@ func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw
 	writes := nw.text(uint64(e.File.Blksize))
 	if x.out == nil {
 		attrs := []any{"path", arg, "dataset", d.Name, "member", e.Member.Name,
-			"on_ssd", mover.HumanBytes(e.SSD), "on_hdd", mover.HumanBytes(e.HDD), "action", cmp.Or(string(e.Action), "none")}
+			"on_ssd", ui.Bytes(e.SSD), "on_hdd", ui.Bytes(e.HDD), "action", cmp.Or(string(e.Action), "none")}
 		if e.Action == mover.ActMove {
-			attrs = append(attrs, "bytes", mover.HumanBytes(e.Move))
+			attrs = append(attrs, "bytes", ui.Bytes(e.Move))
 		}
 		if e.Reason != "" {
 			attrs = append(attrs, "reason", string(e.Reason))
@@ -513,10 +513,10 @@ func fileAttrs(v verdictOf) []any {
 		attrs = append(attrs, "kept_until", e.Kept.Until.Local().Format(logx.Minute))
 	}
 	if e.Shared > 0 {
-		attrs = append(attrs, "shared", mover.HumanBytes(e.Shared), "shared_with", e.SharedWith)
+		attrs = append(attrs, "shared", ui.Bytes(e.Shared), "shared_with", e.SharedWith)
 	}
 	if e.Back > 0 {
-		attrs = append(attrs, "back_to_ssd", mover.HumanBytes(e.Back))
+		attrs = append(attrs, "back_to_ssd", ui.Bytes(e.Back))
 	}
 	return attrs
 }
@@ -526,7 +526,7 @@ func fileAttrs(v verdictOf) []any {
 func extraLines(e mover.Explained, now time.Time) [][2]string {
 	var ls [][2]string
 	if e.Back > 0 && e.Action != "" {
-		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD (pinned by %q)", mover.HumanBytes(e.Back), e.Pinned)})
+		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD (pinned by %q)", ui.Bytes(e.Back), e.Pinned)})
 	}
 	if e.Shared > 0 && e.Action == mover.ActMove {
 		what := "snapshot"
@@ -534,9 +534,9 @@ func extraLines(e mover.Explained, now time.Time) [][2]string {
 			what = "clone origin"
 		}
 		if e.SharedWhy == mover.SkipBlockCloned {
-			ls = append(ls, [2]string{"stays", mover.HumanBytes(e.Shared) + " block-cloned"})
+			ls = append(ls, [2]string{"stays", ui.Bytes(e.Shared) + " block-cloned"})
 		} else {
-			ls = append(ls, [2]string{"stays", fmt.Sprintf("%s shared with %s %s", mover.HumanBytes(e.Shared), what, e.SharedWith)})
+			ls = append(ls, [2]string{"stays", fmt.Sprintf("%s shared with %s %s", ui.Bytes(e.Shared), what, e.SharedWith)})
 		}
 	}
 	if e.Kept != nil {
@@ -579,11 +579,11 @@ type stayGroup struct {
 }
 
 // text is the line of g in the summary of a directory:
-// "101 files, 505 MiB, first move Thu 17 Dec 02:00", "2 files, never move".
+// "101 files, 505M, first move Thu 17 Dec 02:00", "2 files, never move".
 func (g *stayGroup) text(now time.Time) string {
 	t := ui.Plural(g.files, "file")
 	if g.bytes > 0 {
-		t += ", " + mover.HumanBytes(g.bytes)
+		t += ", " + ui.Bytes(g.bytes)
 	}
 	switch {
 	case g.at.IsZero():
@@ -660,11 +660,11 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 	next := x.cfg.Schedule.NextStart(x.now)
 	writes := nw.text(0)
 	if x.out == nil {
-		attrs := []any{"path", arg, "dataset", d.Name, "member", it.Member, "files", s.files, "bytes", mover.HumanBytes(s.size),
-			"on_ssd", mover.HumanBytes(s.ssd), "on_hdd", mover.HumanBytes(s.hdd),
-			slog.Group("move", "files", s.move.Files, "bytes", mover.HumanBytes(s.move.Bytes)), "next_run", next.Format(logx.Minute)}
+		attrs := []any{"path", arg, "dataset", d.Name, "member", it.Member, "files", s.files, "bytes", ui.Bytes(s.size),
+			"on_ssd", ui.Bytes(s.ssd), "on_hdd", ui.Bytes(s.hdd),
+			slog.Group("move", "files", s.move.Files, "bytes", ui.Bytes(s.move.Bytes)), "next_run", next.Format(logx.Minute)}
 		if s.back.Files > 0 {
-			attrs = append(attrs, slog.Group("back_to_ssd", "files", s.back.Files, "bytes", mover.HumanBytes(s.back.Bytes)))
+			attrs = append(attrs, slog.Group("back_to_ssd", "files", s.back.Files, "bytes", ui.Bytes(s.back.Bytes)))
 		}
 		if writes != "" {
 			attrs = append(attrs, "new_writes", writes)
@@ -672,7 +672,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		x.log.Info("explain", attrs...)
 		for _, k := range s.stayOrder() {
 			g := s.stays[k]
-			attrs := []any{"path", arg, "reason", string(g.reason), "stays", k, "files", g.files, "on_ssd", mover.HumanBytes(g.bytes)}
+			attrs := []any{"path", arg, "reason", string(g.reason), "stays", k, "files", g.files, "on_ssd", ui.Bytes(g.bytes)}
 			switch {
 			case g.reason == mover.SkipKept && !g.at.IsZero():
 				attrs = append(attrs, "until", g.at.Format(logx.Minute))
@@ -683,7 +683,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		}
 		for _, v := range s.list {
 			x.log.Info("explain file", append([]any{"path", filepath.Join(v.e.Member.Mountpoint, v.e.File.Paths[0]),
-				"on_ssd", mover.HumanBytes(v.e.SSD), "on_hdd", mover.HumanBytes(v.e.HDD),
+				"on_ssd", ui.Bytes(v.e.SSD), "on_hdd", ui.Bytes(v.e.HDD),
 				"action", cmp.Or(string(v.e.Action), "none")}, fileAttrs(v)...)...)
 		}
 		return
@@ -692,21 +692,21 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 	if !it.Whole && !strings.HasSuffix(name, "/") {
 		name += "/"
 	}
-	lines := [][2]string{{"files", fmt.Sprintf("%d, %s", s.files, mover.HumanBytes(s.size))}}
-	pos := []string{mover.HumanBytes(s.ssd) + " on the SSD", mover.HumanBytes(s.hdd) + " on the HDDs"}
+	lines := [][2]string{{"files", fmt.Sprintf("%d, %s", s.files, ui.Bytes(s.size))}}
+	pos := []string{ui.Bytes(s.ssd) + " on the SSD", ui.Bytes(s.hdd) + " on the HDDs"}
 	if s.unknown > 0 {
-		pos = append(pos, mover.HumanBytes(s.unknown)+" on a removed vdev")
+		pos = append(pos, ui.Bytes(s.unknown)+" on a removed vdev")
 	}
 	lines = append(lines, [2]string{"where", strings.Join(pos, ", ")})
 	if s.move.Files > 0 {
 		lines = append(lines, [2]string{"next run", fmt.Sprintf("moves %s, %s, %s", ui.Plural(s.move.Files, "file"),
-			mover.HumanBytes(s.move.Bytes), ui.WhenAt(next, x.now))})
+			ui.Bytes(s.move.Bytes), ui.WhenAt(next, x.now))})
 	} else {
 		lines = append(lines, [2]string{"next run", "nothing to move"})
 	}
 	if s.back.Files > 0 {
 		lines = append(lines, [2]string{"correction", fmt.Sprintf("brings %s of %s back to the SSD (pinned)",
-			mover.HumanBytes(s.back.Bytes), ui.Plural(s.back.Files, "file"))})
+			ui.Bytes(s.back.Bytes), ui.Plural(s.back.Files, "file"))})
 	}
 	for _, k := range s.stayOrder() {
 		lines = append(lines, [2]string{k, s.stays[k].text(x.now)})
@@ -733,7 +733,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		ui.Col{Name: "REASON"})
 	var rows [][]string
 	for _, v := range s.list {
-		rows = append(rows, []string{ui.Safe(v.e.Shown), zeroBytes(v.e.SSD), zeroBytes(v.e.HDD), shortVerdict(v)})
+		rows = append(rows, []string{ui.Safe(v.e.Shown), ui.Bytes(v.e.SSD), ui.Bytes(v.e.HDD), shortVerdict(v)})
 	}
 	tb.Rows(rows)
 }
@@ -758,13 +758,6 @@ func shortVerdict(v verdictOf) string {
 		return "on the HDDs"
 	}
 	return "-"
-}
-
-func zeroBytes(n uint64) string {
-	if n == 0 {
-		return "0"
-	}
-	return mover.HumanBytes(n)
 }
 
 // dropAttr removes the attribute name from attrs (key, value pairs).

@@ -81,8 +81,8 @@ func TestMoveConfirm(t *testing.T) {
 	for answer, want := range map[string]bool{"y\n": true, "YES\n": true, " yes \n": true, "n\n": false, "\n": false, "": false, "yess\n": false} {
 		var out bytes.Buffer
 		o := ui.New(&out, &out, false, false, false)
-		got, err := askStart(context.Background(), o, strings.NewReader(answer), "Move 1 file (1.0 KiB) to the HDDs?")
-		if err != nil || got != want || !strings.HasPrefix(out.String(), "Move 1 file (1.0 KiB) to the HDDs? [y/N] ") {
+		got, err := askStart(context.Background(), o, strings.NewReader(answer), "Move 1 file (1K) to the HDDs?")
+		if err != nil || got != want || !strings.HasPrefix(out.String(), "Move 1 file (1K) to the HDDs? [y/N] ") {
 			t.Errorf("%q: %v %v %q", answer, got, err, out.String())
 		}
 	}
@@ -144,9 +144,9 @@ func TestMoveOverview(t *testing.T) {
 	for _, want := range []string{"move to the HDDs: 2 targets", "/tank/d/dir/", "tank/d (dataset)", "total",
 		"2 files younger than min_age: moved anyway",
 		"\nskipped: 2 in metadata, 2 no access, 1 in snapshot, 1 open, 1 pinned\nnot enough space for 1 file",
-		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB        0     1       1      2      5\n",
-		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB        1     1       1      2      6\n",
-		"\n2.0 MiB, takes under a minute\n"} {
+		"/tank/d/dir/          3      3M      0B     2    2M        0     1       1      2      5\n",
+		"total                 4      3M      1M     2    2M        1     1       1      2      6\n",
+		"\n2M, takes under a minute\n"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview lacks %q:\n%s", want, s)
 		}
@@ -163,7 +163,7 @@ func TestMoveOverview(t *testing.T) {
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	s = buf.String()
-	for _, want := range []string{"move to the SSD", "2.0 MiB, takes under a minute", "min_age of tank/d is 0: the next night moves them back to the HDDs"} {
+	for _, want := range []string{"move to the SSD", "2M, takes under a minute", "min_age of tank/d is 0: the next night moves them back to the HDDs"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("SSD overview lacks %q:\n%s", want, s)
 		}
@@ -193,11 +193,11 @@ func TestMoveOverview(t *testing.T) {
 		!strings.Contains(s, "\nheld on SSD until "+held(72*time.Hour)+": tank/e\n") {
 		t.Errorf("SSD overview with two min_ages:\n%s", s)
 	}
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2.0 MiB) to the SSD?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the SSD?" {
 		t.Errorf("question: %q", q)
 	}
 	tg.To = mover.ToHDD
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2.0 MiB) to the HDDs?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the HDDs?" {
 		t.Errorf("question: %q", q)
 	}
 }
@@ -213,10 +213,10 @@ func TestMoveFillLines(t *testing.T) {
 	q.Selection.Correct = []mover.Candidate{{Bytes: 256 << 20}}
 	none := &mover.Plan{Pool: "plain"}
 	plans := []*planned{{p: p}, {p: q}, {p: none}}
-	if got, want := fillLines(plans, true), []string{"SSD of tank: 33% → 58% of 3.0 GiB"}; !slices.Equal(got, want) {
+	if got, want := fillLines(plans, true), []string{"SSD of tank: 33% → 58% of 3G"}; !slices.Equal(got, want) {
 		t.Errorf("to the SSD: %q, want %q", got, want)
 	}
-	if got, want := fillLines(plans, false), []string{"SSD of tank: 33% → 8% of 3.0 GiB"}; !slices.Equal(got, want) {
+	if got, want := fillLines(plans, false), []string{"SSD of tank: 33% → 8% of 3G"}; !slices.Equal(got, want) {
 		t.Errorf("to the HDDs: %q, want %q", got, want)
 	}
 }

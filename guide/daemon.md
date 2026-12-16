@@ -28,7 +28,7 @@ Its runs run the hooks of the config (see [config](config.md)).
 02:00`); [`zfs-tierd status`](status.md) sums up the SSD fill and the
 last runs. `journalctl -u zfs-tierd` shows runs, reloads, emergency runs
 and every warning `check` would report. A run ends with its result and
-totals, e.g. `run finished: ok, moved 1203 files, 42.1 GiB in 1h12m`
+totals, e.g. `run finished: ok, moved 1203 files, 42.1G in 1h12m`
 with the skipped files, errors and the SSD fill before and after. A new
 time zone counts from the next wake-up or reload.
 

@@ -9,29 +9,61 @@ import (
 	"time"
 )
 
+// Sizes are read as zfs_nicestrtonum of libzfs 2.4.5 reads them
+// (checked against it), without its "MB" and "MiB" spellings.
 func TestParseSize(t *testing.T) {
 	for in, want := range map[string]Size{
-		"0": 0, "4096": 4096, "512MiB": 512 << 20, "1M": 1 << 20, "1m": 1 << 20,
-		"128K": 128 << 10, "1.5G": 3 << 29, "2TiB": 2 << 40, "64KB": 64 << 10,
+		"0": 0, "4096": 4096, "1M": 1 << 20, "1m": 1 << 20, "512M": 512 << 20, "128K": 128 << 10,
+		"1.5G": 3 << 29, "2T": 2 << 40, "1P": 1 << 50, "1E": 1 << 60, "512B": 512, "512b": 512, "0B": 0,
+		"1.3K": 1331, ".5K": 512, "1.": 1, "1.5": 1,
 	} {
 		if got, err := ParseSize(in); err != nil || got != want {
 			t.Errorf("%q: got %d, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"", "M", "-1", "1X", "0.5", "1.1K"} {
-		if _, err := ParseSize(in); err == nil {
-			t.Errorf("%q accepted", in)
+	for in, want := range map[string]string{
+		"512MiB":  "512MiB, write it as 512M",
+		"512MB":   "512MB, write it as 512M",
+		"512 MB":  "512 MB, write it as 512M",
+		"512 M":   "512 M, write it as 512M",
+		"1.5 gib": "1.5 gib, write it as 1.5G",
+		"2TiB":    "2TiB, write it as 2T",
+		"64kb":    "64kb, write it as 64K",
+		"512 B":   "512 B, write it as 512",
+		"":        `invalid size "", write it as 512M, 1.5G or 4096`,
+		"M":       `invalid size "M", write it as 512M, 1.5G or 4096`,
+		"-1":      `invalid size "-1", write it as 512M, 1.5G or 4096`,
+		"1X":      `invalid size "1X", write it as 512M, 1.5G or 4096`,
+		"1e3":     `invalid size "1e3", write it as 512M, 1.5G or 4096`,
+		"8E":      `size "8E" too large`,
+	} {
+		if _, err := ParseSize(in); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %q", in, err, want)
 		}
 	}
-	if s := Size(512 << 20).String(); s != "512MiB" {
+	if s := Size(512 << 20).String(); s != "512M" {
 		t.Error(s)
+	}
+}
+
+// A size in another spelling names its key and the ZFS form.
+func TestParseSizeKey(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\n"
+	for in, want := range map[string]string{
+		base + "batch:\n  max_bytes: 512MiB\n":                                   "line 3: batch.max_bytes: 512MiB, write it as 512M",
+		base + "datasets:\n  - name: tank/a\n    rules:\n      min_size: 1 MB\n": "line 5: datasets[0] (tank/a): rules.min_size: 1 MB, write it as 1M",
+		base + "datasets:\n  - ssd_value: lots\n    name: tank/b\n":              `line 3: datasets[0] (tank/b): ssd_value: invalid size "lots", write it as 512M, 1.5G or 4096`,
+	} {
+		if _, err := Parse([]byte(in)); err == nil || err.Error() != want {
+			t.Errorf("%v, want %q", err, want)
+		}
 	}
 }
 
 func TestSizeZFS(t *testing.T) {
 	for in, want := range map[Size]string{
 		0: "0", 512: "512", 4096: "4K", 512 << 10: "512K", 1 << 20: "1M",
-		3 << 19: "1536K", 12345: "12345", 1<<20 + 1: "1048577", 2 << 30: "2G", 1 << 40: "1T", 1 << 50: "1024T",
+		3 << 19: "1536K", 12345: "12345", 1<<20 + 1: "1048577", 2 << 30: "2G", 1 << 40: "1T", 1 << 50: "1P", 3 << 60: "3E",
 	} {
 		if got := in.ZFS(); got != want {
 			t.Errorf("Size(%d).ZFS() = %q, want %q", uint64(in), got, want)

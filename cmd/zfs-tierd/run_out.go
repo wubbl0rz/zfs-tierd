@@ -79,7 +79,7 @@ func size(n uint64) string {
 	if n == 0 {
 		return ""
 	}
-	return mover.HumanBytes(n)
+	return ui.Bytes(n)
 }
 
 // showProgress sets the progress line; out may be nil (slog mode).
@@ -151,7 +151,7 @@ func (r *report) fileTable(list []mover.FileOutcome) {
 	// The mover lists each file once (Result.Files).
 	rows := make([][]string, 0, len(list))
 	for _, o := range list {
-		rows = append(rows, []string{string(o.Action), o.Rel, mover.HumanBytes(uint64(o.Size)), size(o.SSD), o.Reason})
+		rows = append(rows, []string{string(o.Action), o.Rel, ui.Bytes(uint64(o.Size)), size(o.SSD), o.Reason})
 	}
 	r.out.NewTable(
 		ui.Col{Name: "ACTION"}, ui.Col{Name: "FILE"}, ui.Col{Name: "SIZE", Right: true},
@@ -205,9 +205,9 @@ func (r *report) summary(elapsed time.Duration) string {
 	if !r.run {
 		switch {
 		case r.files > 0 && r.correct > 0:
-			return fmt.Sprintf("would move %s, %s, correct %s", ui.Plural(r.files, "file"), mover.HumanBytes(r.bytes), ui.Plural(r.correct, "file"))
+			return fmt.Sprintf("would move %s, %s, correct %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes), ui.Plural(r.correct, "file"))
 		case r.files > 0:
-			return fmt.Sprintf("would move %s, %s", ui.Plural(r.files, "file"), mover.HumanBytes(r.bytes))
+			return fmt.Sprintf("would move %s, %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes))
 		case r.correct > 0:
 			return "nothing to move, would correct " + ui.Plural(r.correct, "file")
 		}
@@ -215,7 +215,7 @@ func (r *report) summary(elapsed time.Duration) string {
 	}
 	s := "nothing to move"
 	if r.files > 0 {
-		s = fmt.Sprintf("moved %s, %s in %s", ui.Plural(r.files, "file"), mover.HumanBytes(r.bytes), ui.Duration(elapsed))
+		s = fmt.Sprintf("moved %s, %s in %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes), ui.Duration(elapsed))
 	}
 	if r.correct > 0 {
 		s += ", corrected " + ui.Plural(r.correct, "file")
@@ -315,17 +315,14 @@ func (t *runTotal) prefix(name string) string {
 	return ""
 }
 
-// pair formats "1.2 / 5.0 GiB" (one unit if both share it); approx
-// marks the total as an estimate ("~5.0 GiB").
+// pair formats "1.20G / 5G"; approx marks the total as an estimate
+// ("~5G").
 func pair(done, total uint64, approx bool) string {
-	d, t := mover.HumanBytes(done), mover.HumanBytes(total)
-	if du, tu := d[strings.LastIndexByte(d, ' '):], t[strings.LastIndexByte(t, ' '):]; du == tu {
-		d = strings.TrimSuffix(d, du)
-	}
+	t := ui.Bytes(total)
 	if approx {
 		t = "~" + t
 	}
-	return d + " / " + t
+	return ui.Bytes(done) + " / " + t
 }
 
 // eta is the time left at the rate so far, "" if unknown.
@@ -344,9 +341,9 @@ func eta(done, total uint64, elapsed time.Duration, approx bool) string {
 const minName = 12
 
 // progressLine is the live line while a dataset is moved, e.g.
-// "tiertest/data  412.0 MiB / 1.5 GiB  27%  window 12  eta 0:29", or
+// "tiertest/data  412M / 1.50G  27%  window 12  eta 0:29", or
 // with the run's position (pos, nil without)
-// "[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:10"
+// "[2/5] tank/data  1.20G / 5G · total 3.40G / ~12G  28%  window 3  eta ~4:10"
 // (the percentage and eta of the run; ~ marks an estimate). elapsed is
 // the dataset's time so far. A line wider than width (0: unknown) drops
 // the window count, then shortens the dataset name from the left, then

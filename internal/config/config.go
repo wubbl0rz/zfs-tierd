@@ -212,7 +212,7 @@ func Parse(data []byte) (*Config, error) {
 	dec.KnownFields(true)
 	var c Config
 	if err := dec.Decode(&c); err != nil {
-		return nil, err
+		return nil, keyed(data, err)
 	}
 	// min_age's default is not 0: tell "min_age: 0" from a missing one.
 	var set struct {
@@ -235,6 +235,71 @@ func Parse(data []byte) (*Config, error) {
 		return nil, err
 	}
 	return &c, nil
+}
+
+// keyed names the key of a value that cannot be read: "line 22:
+// batch.max_bytes: 512MiB, write it as 512M".
+func keyed(data []byte, err error) error {
+	ne, ok := errors.AsType[*nodeError](err)
+	if !ok {
+		return err
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil {
+		return err
+	}
+	if k := keyAt(&doc, ne.Line, ne.Column, ""); k != "" {
+		return fmt.Errorf("line %d: %s: %w", ne.Line, k, ne.Err)
+	}
+	return err
+}
+
+// keyAt returns the key of the value at line and column below n,
+// prefixed with path: "batch.max_bytes", "datasets[0] (tank/a):
+// rules.min_size" (as Validate names a dataset's keys).
+func keyAt(n *yaml.Node, line, col int, path string) string {
+	switch n.Kind {
+	case yaml.DocumentNode:
+		for _, c := range n.Content {
+			if k := keyAt(c, line, col, path); k != "" {
+				return k
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			key, v := n.Content[i].Value, n.Content[i+1]
+			if path != "" && !strings.HasSuffix(path, ": ") {
+				key = path + "." + key
+			} else {
+				key = path + key
+			}
+			if v.Line == line && v.Column == col {
+				return key
+			}
+			if k := keyAt(v, line, col, key); k != "" {
+				return k
+			}
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			p := fmt.Sprintf("%s[%d]", path, i)
+			if c.Kind == yaml.MappingNode {
+				for j := 0; j+1 < len(c.Content); j += 2 {
+					if c.Content[j].Value == "name" {
+						p += " (" + c.Content[j+1].Value + ")"
+					}
+				}
+				p += ": "
+			}
+			if c.Line == line && c.Column == col {
+				return strings.TrimSuffix(p, ": ")
+			}
+			if k := keyAt(c, line, col, p); k != "" {
+				return k
+			}
+		}
+	}
+	return ""
 }
 
 func (c *Config) applyDefaults() {

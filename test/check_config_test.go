@@ -138,7 +138,7 @@ func mkds(t *testing.T, ds string, opts ...string) string {
 func writeConfig(t *testing.T, entries ...string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32MiB\n  max_seconds: 5\ndatasets:\n"
+	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32M\n  max_seconds: 5\ndatasets:\n"
 	for _, e := range entries {
 		if !strings.Contains(e, "ssd_value") {
 			e += "\n    ssd_value: 1M"
@@ -720,7 +720,7 @@ func TestConfigCommands(t *testing.T) {
 	// The config overview: the global options, no datasets.
 	h = human(t, "--config", cfg, "config")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "config: "+cfg+"\n  schedule       02:00-06:00\n"+
-		"  batch          512 MiB / 5s, open 50%\n  emergency      yes, 90% → 75%, min_age 1h, cooldown 2h\n") ||
+		"  batch          512M / 5s, open 50%\n  emergency      yes, 90% → 75%, min_age 1h, cooldown 2h\n") ||
 		!strings.HasSuffix(h.stdout, "\n  datasets       2: "+ready[0]+", "+ready[1]+"\n") ||
 		strings.Contains(h.stdout, "DATASET") {
 		t.Fatalf("config: %s", h)
@@ -906,7 +906,7 @@ func TestConfigEdit(t *testing.T) {
 
 schedule: "01:00-05:00"     # short nights
 batch:                      # tuned by hand
-  max_bytes: 64MiB
+  max_bytes: 64M
   max_seconds: 3            # careful
 
 datasets:
@@ -1118,10 +1118,10 @@ func TestRunHuman(t *testing.T) {
 		t.Errorf("dry run: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET "),
-		ds+" 2 5.0 MiB - 1 1 ready",
+		ds+" 2 5M - 1 1 ready",
 		off+" - - - - - disabled",
 		unm+" - - - - - unmounted")
-	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\nskipped: 1 pinned\n") {
+	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5M\nskipped: 1 pinned\n") {
 		t.Errorf("dry run summary:\n%s", h.stdout)
 	}
 
@@ -1130,13 +1130,13 @@ func TestRunHuman(t *testing.T) {
 		t.Errorf("--dry-run -v: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "ACTION "),
-		"move a.bin 2.0 MiB 2.0 MiB -",
-		"move sub/b.bin 3.0 MiB 3.0 MiB -",
-		"skip x.tmp 1.0 MiB 1.0 MiB pinned")
+		"move a.bin 2M 2M -",
+		"move sub/b.bin 3M 3M -",
+		"skip x.tmp 1M 1M pinned")
 	if !strings.HasPrefix(h.stdout, ds+"\nACTION ") {
 		t.Errorf("--dry-run -v: no dataset heading first:\n%s", h.stdout)
 	}
-	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\nskipped: 1 pinned\n") {
+	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5M\nskipped: 1 pinned\n") {
 		t.Errorf("--dry-run -v summary:\n%s", h.stdout)
 	}
 
@@ -1149,10 +1149,10 @@ func TestRunHuman(t *testing.T) {
 		t.Errorf("run-once: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET "),
-		ds+" 2 5.0 MiB - 1 * dur 1 done",
+		ds+" 2 5M - 1 * dur 1 done",
 		off+" - - - - - - - disabled",
 		unm+" - - - - - - - unmounted")
-	if !regexp.MustCompile(`\n\nmoved 2 files, 5\.0 MiB in (\d+s|\d+m\d\ds)\nskipped: 1 pinned\n$`).MatchString(h.stdout) {
+	if !regexp.MustCompile(`\n\nmoved 2 files, 5M in (\d+s|\d+m\d\ds)\nskipped: 1 pinned\n$`).MatchString(h.stdout) {
 		t.Errorf("run-once summary:\n%s", h.stdout)
 	}
 	if rows := tableRows(t, h.stdout, "DATASET "); len(rows) > 0 && len(rows[0]) > 6 && (rows[0][6] == "-" || rows[0][6] == "0") {
@@ -1166,7 +1166,7 @@ func TestRunHuman(t *testing.T) {
 	if h.code != 0 || h.stderr != "" {
 		t.Errorf("run-once -v: %s", h)
 	}
-	expectRows(t, tableRows(t, h.stdout, "ACTION "), "skip x.tmp 1.0 MiB 1.0 MiB pinned")
+	expectRows(t, tableRows(t, h.stdout, "ACTION "), "skip x.tmp 1M 1M pinned")
 	expectRows(t, tableRows(t, h.stdout, "DATASET "),
 		ds+" - - - 1 - dur 1 done",
 		off+" - - - - - - - disabled",

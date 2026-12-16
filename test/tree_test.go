@@ -92,12 +92,12 @@ func TestTree(t *testing.T) {
 		t.Fatalf("dry run: %s", h)
 	}
 	t.Logf("--dry-run -v:\n%s%s", h.stdout, h.stderr)
-	expectRows(t, tableRows(t, h.stdout, "DATASET "), ds+" 4 16.0 MiB - 3 4 ready")
+	expectRows(t, tableRows(t, h.stdout, "DATASET "), ds+" 4 16M - 3 4 ready")
 	expectRows(t, tableRows(t, h.stdout, "ACTION "),
-		"move below/b.bin 4.0 MiB 4.0 MiB -", "move later/l.bin 4.0 MiB 4.0 MiB -", "move root.bin 4.0 MiB 4.0 MiB -",
-		"move "+elsewhere+":e.bin 4.0 MiB 4.0 MiB -",
-		"skip below/keep/pinned-below.bin 1.0 MiB 1.0 MiB pinned", "skip keep/pinned.bin 1.0 MiB 1.0 MiB pinned",
-		"skip "+elsewhere+":keep/pinned-away.bin 1.0 MiB 1.0 MiB pinned")
+		"move below/b.bin 4M 4M -", "move later/l.bin 4M 4M -", "move root.bin 4M 4M -",
+		"move "+elsewhere+":e.bin 4M 4M -",
+		"skip below/keep/pinned-below.bin 1M 1M pinned", "skip keep/pinned.bin 1M 1M pinned",
+		"skip "+elsewhere+":keep/pinned-away.bin 1M 1M pinned")
 	for _, want := range []string{"member " + enc + " skipped: locked (key not loaded)"} {
 		if !strings.Contains(h.stdout, want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stdout)

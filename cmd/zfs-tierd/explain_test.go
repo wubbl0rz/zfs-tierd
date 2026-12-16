@@ -75,15 +75,15 @@ func TestExplainWords(t *testing.T) {
 
 	move := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, HDD: 3 << 20, Action: mover.ActMove, Move: 1 << 20, Partial: true}
 	v = x.verdict(d, move)
-	if got, want := nextText(v), "moves 1.0 MiB to the HDDs (its SSD part), Wed 16 Dec 02:00"; got != want {
+	if got, want := nextText(v), "moves 1M to the HDDs (its SSD part), Wed 16 Dec 02:00"; got != want {
 		t.Errorf("move: %q, want %q", got, want)
 	}
-	if got, want := where(move), "split: 1.0 MiB on the SSD (25%), 3.0 MiB on the HDDs (75%)"; got != want {
+	if got, want := where(move), "split: 1M on the SSD (25%), 3M on the HDDs (75%)"; got != want {
 		t.Errorf("where: %q, want %q", got, want)
 	}
 
 	pinned := mover.Explained{Member: m, File: file(now), HDD: 1 << 20, Back: 1 << 20, Pinned: "*.db"}
-	if got, want := nextText(x.verdict(d, pinned)), `brings 1.0 MiB back to the SSD: pinned by "*.db"`; got != want {
+	if got, want := nextText(x.verdict(d, pinned)), `brings 1M back to the SSD: pinned by "*.db"`; got != want {
 		t.Errorf("pinned on the HDDs: %q, want %q", got, want)
 	}
 	pinned = mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"}
@@ -187,13 +187,13 @@ func TestExplainDirLines(t *testing.T) {
 	}
 	x.showDir("/tank/data/x", mover.TargetItem{IsDir: true, Member: "tank/data"}, d, sum, newWrites{})
 	want := `/tank/data/x/
-  files        7, 7.0 MiB
-  where        8.0 MiB on the SSD, 0 B on the HDDs
+  files        7, 7M
+  where        8M on the SSD, 0B on the HDDs
   next run     nothing to move
-  young        3 files, 3.0 MiB, first move Wed 16 Dec 02:00
-  held on SSD  2 files, 2.0 MiB, until Thu 17 Dec 02:00 (first)
+  young        3 files, 3M, first move Wed 16 Dec 02:00
+  held on SSD  2 files, 2M, until Thu 17 Dec 02:00 (first)
   in metadata  1 file, never move
-  pinned       1 file, 3.0 MiB, never move
+  pinned       1 file, 3M, never move
   dataset      tank/data
 `
 	if got := o.String(); got != want {
@@ -215,7 +215,7 @@ func TestExplainFileLines(t *testing.T) {
 	}{
 		{mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: time.Date(2026, 12, 15, 17, 20, 0, 0, time.Local), Blksize: 128 << 10},
 			SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung}, `/tank/data/a
-  where       SSD, 1.0 MiB
+  where       SSD, 1M
   next run    stays: young, changed Tue 15 Dec 17:20
   moves       Thu 17 Dec 02:00
   dataset     tank/data
@@ -223,7 +223,7 @@ func TestExplainFileLines(t *testing.T) {
 `},
 		{mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: now.Add(-72 * time.Hour), Blksize: 4 << 20},
 			SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"}, `/tank/data/a
-  where       SSD, 1.0 MiB
+  where       SSD, 1M
   next run    stays: pinned
   dataset     tank/data
   new writes  HDDs: block size 4M > special_small_blocks 1M

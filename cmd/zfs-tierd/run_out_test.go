@@ -32,10 +32,10 @@ func TestReportDryRun(t *testing.T) {
 	r.finish(0)
 	want := "" +
 		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      3    1.5 GiB        -        2            3  ready\n" +
+		"tiertest/data      3      1.50G        -        2            3  ready\n" +
 		"tiertest/enc       -          -        -        -            -  locked\n" +
 		"\n" +
-		"would move 3 files, 1.5 GiB\n"
+		"would move 3 files, 1.50G\n"
 	if buf.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
 	}
@@ -71,10 +71,10 @@ func TestReportRunOnce(t *testing.T) {
 	r.finish(124 * time.Second)
 	want := "" +
 		"DATASET        FILES       SIZE  CORRECT  SKIPPED  WINDOWS  DURATION  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      3    1.5 GiB        1        2       41  2m04s               1  done\n" +
+		"tiertest/data      3      1.50G        1        2       41  2m04s               1  done\n" +
 		"tiertest/enc       -          -        -        -        -  -                   -  locked\n" +
 		"\n" +
-		"moved 3 files, 1.5 GiB in 2m04s, corrected 1 file\n"
+		"moved 3 files, 1.50G in 2m04s, corrected 1 file\n"
 	if buf.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
 	}
@@ -96,17 +96,17 @@ func TestReportVerbose(t *testing.T) {
 	want := "" +
 		"tiertest/data\n" +
 		"member tiertest/data/locked skipped: locked (encryption key not loaded)\n" +
-		"ACTION   FILE                          SIZE    ON SSD  REASON\n" +
-		"move     docs/report.pdf            4.0 MiB   4.0 MiB  -\n" +
-		"move     tiertest/data/away:x.bin   1.0 MiB   1.0 MiB  -\n" +
-		"correct  inbox/scan.pdf             2.0 MiB         -  window\n" +
-		"skip     z/skip.bin                12.0 MiB  12.0 MiB  pinned\n" +
+		"ACTION   FILE                      SIZE  ON SSD  REASON\n" +
+		"move     docs/report.pdf             4M      4M  -\n" +
+		"move     tiertest/data/away:x.bin    1M      1M  -\n" +
+		"correct  inbox/scan.pdf              2M       -  window\n" +
+		"skip     z/skip.bin                 12M     12M  pinned\n" +
 		"\n" +
 		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      1    4.0 MiB        1        1            2  ready\n" +
+		"tiertest/data      1         4M        1        1            2  ready\n" +
 		"tiertest/enc       -          -        -        -            -  locked\n" +
 		"\n" +
-		"would move 1 file, 4.0 MiB, correct 1 file\n"
+		"would move 1 file, 4M, correct 1 file\n"
 	if buf.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
 	}
@@ -122,7 +122,7 @@ func TestSummary(t *testing.T) {
 		{false, 0, 2, "nothing to move, would correct 2 files"},
 		{true, 0, 0, "nothing to move"},
 		{true, 0, 1, "nothing to move, corrected 1 file"},
-		{true, 1, 0, "moved 1 file, 1.0 MiB in 41s"},
+		{true, 1, 0, "moved 1 file, 1M in 41s"},
 	} {
 		r := &report{run: tc.run, files: tc.files, correct: tc.correct, bytes: uint64(tc.files) * mib}
 		if got := r.summary(41 * time.Second); got != tc.want {
@@ -143,25 +143,25 @@ func TestProgressLine(t *testing.T) {
 		want  string
 	}{
 		{"one dataset", p, 10 * time.Second, nil, 0,
-			"tiertest/data  412.0 MiB / 1.5 GiB  26%  window 12  eta 0:27"},
-		{"start", mover.Progress{Total: mib}, 0, nil, 0, "d  0 B / 1.0 MiB  0%"},
-		{"same unit", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib}, 0, nil, 0, "d  1.2 / 5.0 GiB  23%"},
+			"tiertest/data  412M / 1.50G  26%  window 12  eta 0:27"},
+		{"start", mover.Progress{Total: mib}, 0, nil, 0, "d  0B / 1M  0%"},
+		{"same unit", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib}, 0, nil, 0, "d  1.20G / 5G  23%"},
 		{"estimate", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
 			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 0,
-			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:13"},
+			"[2/5] tank/data  1.20G / 5G · total 3.40G / ~12G  28%  window 3  eta ~4:13"},
 		{"exact", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
 			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Elapsed: 100 * time.Second}, 0,
-			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / 12.0 GiB  28%  window 3  eta 4:13"},
+			"[2/5] tank/data  1.20G / 5G · total 3.40G / 12G  28%  window 3  eta 4:13"},
 		// A move to the SSD: no windows, otherwise the same line.
 		{"to the SSD", mover.Progress{Done: 512 * mib, Total: gib}, 0,
 			&runPos{I: 1, N: 2, Done: 512 * mib, Total: 3 * gib, Elapsed: 10 * time.Second}, 0,
-			"[1/2] tank/data  512.0 MiB / 1.0 GiB · total 512.0 MiB / 3.0 GiB  16%  eta 0:50"},
+			"[1/2] tank/data  512M / 1G · total 512M / 3G  16%  eta 0:50"},
 		{"fits", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
 			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 81,
-			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  window 3  eta ~4:13"},
+			"[2/5] tank/data  1.20G / 5G · total 3.40G / ~12G  28%  window 3  eta ~4:13"},
 		{"window dropped", mover.Progress{Done: gib * 12 / 10, Total: 5 * gib, Windows: 3}, 0,
 			&runPos{I: 2, N: 5, Done: gib * 34 / 10, Total: 12 * gib, Approx: true, Elapsed: 100 * time.Second}, 72,
-			"[2/5] tank/data  1.2 / 5.0 GiB · total 3.4 / ~12.0 GiB  28%  eta ~4:13"},
+			"[2/5] tank/data  1.20G / 5G · total 3.40G / ~12G  28%  eta ~4:13"},
 	} {
 		name := "tank/data"
 		if tc.pos == nil {
@@ -184,12 +184,12 @@ func TestProgressLineNarrow(t *testing.T) {
 	pos := &runPos{I: 3, N: 12, Done: 5 * gib, Total: 40 * gib, Approx: true, Elapsed: time.Minute}
 	name := "tank/vault/backups/hosts/workstation-01/home"
 	got := progressLine(name, pr, 0, pos, 80)
-	want := "[3/12] …kstation-01/home  1.0 / 2.0 GiB · total 5.0 / ~40.0 GiB  12%  eta ~7:00"
+	want := "[3/12] …ps/hosts/workstation-01/home  1G / 2G · total 5G / ~40G  12%  eta ~7:00"
 	if got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 	// Narrower: the dataset's own bytes go, the run's total stays.
-	if got, want := progressLine(name, pr, 0, pos, 60), "[3/12] …ion-01/home · total 5.0 / ~40.0 GiB  12%  eta ~7:00"; got != want {
+	if got, want := progressLine(name, pr, 0, pos, 60), "[3/12] …rkstation-01/home · total 5G / ~40G  12%  eta ~7:00"; got != want {
 		t.Errorf("width 60:\n got %q\nwant %q", got, want)
 	}
 	for _, w := range []int{80, 60, 40, 20} {
@@ -211,8 +211,8 @@ func TestStatusLine(t *testing.T) {
 		pos  *runPos
 		want string
 	}{
-		{pr, nil, "moving tank/data 1.2 / 5.0 GiB"},
-		{pr, pos, "[2/5] moving tank/data 1.2 / 5.0 GiB, total 3.4 / ~12.0 GiB"},
+		{pr, nil, "moving tank/data 1.20G / 5G"},
+		{pr, pos, "[2/5] moving tank/data 1.20G / 5G, total 3.40G / ~12G"},
 		{mover.Progress{}, pos, "[2/5] checking tank/data"},
 	} {
 		if got := statusLine("tank/data", tc.p, tc.pos); got != tc.want {
@@ -349,7 +349,7 @@ func TestRunFinishedLine(t *testing.T) {
 	if code := r.finish(ctx, 0, "tank 82% → 41%"); code != 0 {
 		t.Errorf("exit %d", code)
 	}
-	want := `msg="run finished: ok, moved 1203 files, 42.1 GiB in 1h12m" skipped=103 errors=0 failed_datasets=0 ssd_fill="tank 82% → 41%"`
+	want := `msg="run finished: ok, moved 1203 files, 42.1G in 1h12m" skipped=103 errors=0 failed_datasets=0 ssd_fill="tank 82% → 41%"`
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
@@ -381,9 +381,9 @@ func TestFinishedMsg(t *testing.T) {
 		bytes        uint64
 		want         string
 	}{
-		{"run finished", "partial", 1, 512, "run finished: partial, moved 1 file, 512 B in 2m04s"},
+		{"run finished", "partial", 1, 512, "run finished: partial, moved 1 file, 512B in 2m04s"},
 		{"run finished", "stopped", 0, 0, "run finished: stopped, nothing moved in 2m04s"},
-		{"emergency run finished", "no_progress", 0, 3 * mib, "emergency run finished: no progress, moved 3.0 MiB in 2m04s"},
+		{"emergency run finished", "no_progress", 0, 3 * mib, "emergency run finished: no progress, moved 3M in 2m04s"},
 	} {
 		if got := finishedMsg(tc.head, tc.result, tc.files, tc.bytes, 124*time.Second); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
@@ -410,7 +410,7 @@ func TestEmergencyFinishedLine(t *testing.T) {
 	var logs bytes.Buffer
 	rec := emergency.Run{Pool: "tank", Started: time.Now().Add(-4 * time.Minute), FillBefore: 92}
 	finishEmergency(slog.New(slog.NewTextHandler(&logs, nil)), "", rec, mover.Special{Size: 100, Alloc: 50, ReservePct: 25}, 3*mib, emergency.OutcomeDone)
-	if want := `msg="emergency run finished: done, moved 3.0 MiB in 4m00s" pool=tank outcome=done moved="3.0 MiB" fill_before=92% fill=67%`; !strings.Contains(logs.String(), want) {
+	if want := `msg="emergency run finished: done, moved 3M in 4m00s" pool=tank outcome=done moved=3M fill_before=92% fill=67%`; !strings.Contains(logs.String(), want) {
 		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -204,7 +205,7 @@ func (s *Shared) Notes(member string, now time.Time) []Note {
 	}
 	if s.Snapshots > 0 {
 		out = append(out, Note{SnapshotsMsg, []any{"member", member, "snapshots", s.Snapshots,
-			"used_by_snapshots", HumanBytes(s.UsedBySnapshots),
+			"used_by_snapshots", ui.Bytes(s.UsedBySnapshots),
 			"newest", age(now, s.Newest.Creation), "oldest", age(now, s.Oldest.Creation),
 			"snapshot_shared", s.Mode}})
 		if s.SnapTxg > 0 {

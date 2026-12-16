@@ -11,6 +11,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -203,13 +204,13 @@ func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env ch
 			d := &candidate{name: n, ssb: "-", rs: "-", ssdValue: config.DefaultSSDValue, root: root}
 			d.used, _ = strconv.ParseUint(pr["used"].Value, 10, 64)
 			if v, err := strconv.ParseUint(ssbProp.Value, 10, 64); err == nil {
-				d.ssb = config.Size(v).ZFS()
+				d.ssb = ui.Prop(v)
 			}
 			if ssb > 0 {
 				d.ssdValue = config.Size(ssb)
 			}
 			if v, err := strconv.ParseUint(pr["recordsize"].Value, 10, 64); err == nil {
-				d.rs = config.Size(v).ZFS()
+				d.rs = ui.Prop(v)
 			}
 			var nodes []zfs.TreeNode
 			for _, x := range names {
@@ -265,20 +266,3 @@ const poolGoneMsg = "pool gone while it was read, skipped"
 // addSSB is the special_small_blocks dataset add sets on a dataset that
 // is not ready: 16M, the maximum, covers every recordsize.
 const addSSB config.Size = config.DefaultSSDValue
-
-// shortSize formats bytes like zfs list: "512B", "12G", "2.1T", "10.5T".
-func shortSize(n uint64) string {
-	if n < 1024 {
-		return strconv.FormatUint(n, 10) + "B"
-	}
-	v, i := float64(n)/1024, 0
-	for v >= 1024 && i < 4 {
-		v /= 1024
-		i++
-	}
-	s := strconv.FormatFloat(v, 'f', 1, 64)
-	if v >= 100 {
-		s = strconv.FormatFloat(v, 'f', 0, 64)
-	}
-	return strings.TrimSuffix(s, ".0") + string("KMGTP"[i])
-}

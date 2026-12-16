@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Sizes are written as ZFS writes them, everywhere: `1.20G`, `505M`,
+  `512B`, `0B` like `zfs list` (was `1.2 GiB`), `512M` in `config`,
+  `config get` and `config set` (was `512MiB`). The config takes sizes
+  only in the form of `zfs set`: `512M`, `1.5G`, `4096`; `512MiB`,
+  `512MB` or `512 M` is an error (`line 22: batch.max_bytes: 512MiB,
+  write it as 512M`). Change such values with `zfs-tierd config edit`.
 - Shorter messages without explaining asides (STYLE rule 8):
   `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
   `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`
@@ -12,15 +18,15 @@
   `config edit` names `config set` and `EDITOR=vim`, an open window
   names `zfs-tierd recover`, an invalid config `zfs-tierd config edit`.
 - `explain`: a directory has one line per reason, labeled with the word
-  of `run-once` (`young  101 files, 505.0 MiB, first move Thu 17 Dec
-  02:00`, `pinned  12 files, 3.1 GiB, never move`, `held on SSD  …,
+  of `run-once` (`young  101 files, 505M, first move Thu 17 Dec
+  02:00`, `pinned  12 files, 3.10G, never move`, `held on SSD  …,
   until …`); a file says `stays: young, changed DATE` and `moves DATE`.
   `new writes` says `SSD`, `HDDs: recordsize 4M > special_small_blocks
   1M`, or (new) `HDDs: SSD full` when the SSD reached its data limit.
 - `move --to ssd` shows how long the files stay: the first schedule
   window after the keep entry expires (was now + min_age). Both
   directions show the SSD fill before and after in percent of the data
-  limit: `SSD of tank: 33% → 41% of 2.9 GiB`.
+  limit: `SSD of tank: 33% → 41% of 2.90G`.
 - `check --full` and the runs no longer list the files matched per
   pinned pattern; name patterns that match nothing are one note
   (`pinned "*.tmp", "*.part" match no file`).
@@ -72,13 +78,13 @@
   the `status` history.
 - Switches show as `yes`/`no` (`config`: `emergency yes, ...`, was
   `on`); `config set` takes `yes`/`no` and `on`/`off` for `true`/`false`.
-- The questions say what happens: `Move 3 files (1.2 GiB) to the HDDs?
+- The questions say what happens: `Move 3 files (1.20G) to the HDDs?
   [y/N]` (`move`), `Set special_small_blocks and add 2 datasets? [y/N]`
   (`dataset add`).
 - `status --days N` says in its help that it also sets the span of the
   emergency run count.
 - The closing log line of `run-once` and the daemon's runs carries the
-  result and totals: `run finished: ok, moved 1203 files, 42.1 GiB in
+  result and totals: `run finished: ok, moved 1203 files, 42.1G in
   1h12m` with `skipped`, `errors`, `failed_datasets` and the SSD fill
   before and after (`ssd_fill="tank 82% → 41%"`). The emergency run ends
   with `emergency run finished: ...` (was `emergency run done`).
@@ -179,7 +185,7 @@
 - Shorter config template: a few header lines and a one-line comment per
   option; the details are in the guide's new Options section of `config`.
 - `move` overview: short notes ("2 files younger than min_age: moved anyway",
-  "5.0 MiB, takes under a minute"); details are in the guide. YOUNG no
+  "5M, takes under a minute"); details are in the guide. YOUNG no
   longer counts files with nothing to move, and the total row includes
   files that did not fit.
 - `run-once` (also `--dry-run`) and `move` report files whose data ZFS

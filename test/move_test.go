@@ -120,7 +120,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("move: %d\n%s", r.code, r.raw)
 	}
-	if ov := r.must(t, "move overview"); ov.num("move.files") != 2 || ov.str("on_hdd") != "5.0 MiB" {
+	if ov := r.must(t, "move overview"); ov.num("move.files") != 2 || ov.str("on_hdd") != "5M" {
 		t.Errorf("overview: %v", ov)
 	}
 	if d := r.must(t, "mover done"); d.num("moved_to_ssd.files") != 2 || d.num("windows.count") != 0 {

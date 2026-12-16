@@ -47,9 +47,9 @@ up the files: bytes on the SSD and the HDDs, what the next run moves,
 and one line per reason files stay:
 
 ```
-  young        101 files, 505.0 MiB, first move Thu 17 Dec 02:00
-  held on SSD  3 files, 1.2 GiB, until Fri 18 Dec 02:00
-  pinned       12 files, 3.1 GiB, never move
+  young        101 files, 505M, first move Thu 17 Dec 02:00
+  held on SSD  3 files, 1.20G, until Fri 18 Dec 02:00
+  pinned       12 files, 3.10G, never move
   in metadata  2 files, never move
 ```
 

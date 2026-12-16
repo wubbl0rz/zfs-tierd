@@ -33,7 +33,7 @@ func TestSpaceGuardQuota(t *testing.T) {
 	if cut.str("level") != "WARN" || cut.num("files") != 1 || !strings.Contains(cut.str("limits"), "quota of "+ds) {
 		t.Errorf("cut: %v", cut)
 	}
-	if p := r.must(t, "plan"); p.str("skipped.no_space") != "1 (20.0 MiB)" {
+	if p := r.must(t, "plan"); p.str("skipped.no_space") != "1 (20M)" {
 		t.Errorf("plan: %v", p)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"big.bin": onSSD, "new.bin": onHDD})
@@ -133,10 +133,10 @@ func TestBlockCloned(t *testing.T) {
 		t.Errorf("check: no bclone note:\n%s", c.raw)
 	}
 	r := runOnce(t, cfg)
-	if p := r.must(t, "block clones will be copied apart"); p.str("bytes") != "16.0 MiB" {
+	if p := r.must(t, "block clones will be copied apart"); p.str("bytes") != "16M" {
 		t.Errorf("plan: %v", p)
 	}
-	if m := r.must(t, "block clones copied apart"); m.str("bytes") != "16.0 MiB" {
+	if m := r.must(t, "block clones copied apart"); m.str("bytes") != "16M" {
 		t.Errorf("moved: %v", m)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onHDD, "b.bin": onHDD})

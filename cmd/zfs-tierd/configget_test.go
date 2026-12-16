@@ -31,14 +31,14 @@ func TestConfigGet(t *testing.T) {
 	}{
 		{[]string{"schedule"}, "01:00-05:00\n"},
 		{[]string{"batch.max_seconds"}, "3\n"},
-		{[]string{"batch.max_bytes"}, "512MiB\n"},
+		{[]string{"batch.max_bytes"}, "512M\n"},
 		{[]string{"emergency.enabled"}, "true\n"},
 		{[]string{"hooks.after"}, "/usr/local/sbin/after\n"},
 		{[]string{"hooks.before"}, ""},
 		{[]string{"tiertest/media", "rules.min_age"}, "7d\n"},
 		{[]string{"tiertest/gone", "rules.min_age"}, "24h\n"},
 		{[]string{"tiertest/gone", "rules.max_size"}, "0\n"},
-		{[]string{"tiertest/media", "ssd_value"}, "16MiB\n"},
+		{[]string{"tiertest/media", "ssd_value"}, "16M\n"},
 		{[]string{"tiertest/gone", "rules.pinned"}, ""},
 	} {
 		if rc, stdout, stderr := runGet(t, path, tc.args...); rc != 0 || stdout != tc.want || strings.Contains(stderr, "error") {

@@ -70,7 +70,7 @@ func TemplateTrees(datasets []TemplateDataset) string {
 // and remove entries, and a comment at the indentation of an entry goes
 // with it).
 const templateHead = `# zfs-tierd configuration. Details: zfs-tierd help --guide
-# Sizes: 512MiB, 16M, 1G. Durations: 30m, 24h, 7d.
+# Sizes as ZFS writes them: 512M, 1.5G, 4096. Durations: 30m, 24h, 7d.
 # "zfs-tierd config" shows it; "zfs-tierd dataset add|remove DATASET"
 # changes the datasets. Apply a change: systemctl reload zfs-tierd
 
@@ -81,7 +81,7 @@ schedule: "02:00-06:00"
 # The mover moves files in batches, each in a short tiering window.
 batch:
   # Data per batch.
-  max_bytes: 512MiB
+  max_bytes: 512M
   # Longest time a window stays open, in seconds.
   max_seconds: 5
   # Share of the run time windows may be open; 1 = no pauses.

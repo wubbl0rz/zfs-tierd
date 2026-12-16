@@ -170,7 +170,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	budget := emergency.Budget(e, sp)
 	start := time.Now()
 	log.Warn("emergency run started: the SSD is filling up", append(fillAttrs(e, pool, sp),
-		"min_age", age.String(), "budget", mover.HumanBytes(budget), "until", deadline.Format(logx.Minute))...)
+		"min_age", age.String(), "budget", ui.Bytes(budget), "until", deadline.Format(logx.Minute))...)
 	if out != nil {
 		out.Println(emergencyStartLine(pool, emergency.FillPct(sp), e.StopAt))
 	}
@@ -257,19 +257,19 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 
 // The terminal lines of an emergency run, fills in percent of the data
 // limit: "emergency run on tank: SSD 92% → 75%" at the start,
-// "emergency run on tank: done, moved 12.0 GiB, SSD 92% → 74%" at the
+// "emergency run on tank: done, moved 12G, SSD 92% → 74%" at the
 // end, "emergency run on tank: SSD 92% → 75%, files older than 1h, up to
-// 12.0 GiB" for a dry run.
+// 12G" for a dry run.
 func emergencyStartLine(pool string, fill float64, stopAt config.Percent) string {
 	return fmt.Sprintf("emergency run on %s: SSD %.0f%% → %s", pool, fill, stopAt)
 }
 
 func emergencyEndLine(pool, outcome string, moved uint64, before, after float64) string {
-	return fmt.Sprintf("emergency run on %s: %s, moved %s, SSD %.0f%% → %.0f%%", pool, outcome, mover.HumanBytes(moved), before, after)
+	return fmt.Sprintf("emergency run on %s: %s, moved %s, SSD %.0f%% → %.0f%%", pool, outcome, ui.Bytes(moved), before, after)
 }
 
 func emergencyDryLine(pool string, fill float64, stopAt config.Percent, age config.Duration, budget uint64) string {
-	return fmt.Sprintf("%s, files older than %s, up to %s", emergencyStartLine(pool, fill, stopAt), age, mover.HumanBytes(budget))
+	return fmt.Sprintf("%s, files older than %s, up to %s", emergencyStartLine(pool, fill, stopAt), age, ui.Bytes(budget))
 }
 
 // finishEmergency logs the end of an emergency run and stores it.
@@ -279,7 +279,7 @@ func finishEmergency(log *slog.Logger, path string, rec emergency.Run, after mov
 		rec.FillAfter = emergency.FillPct(after)
 	}
 	log.Info(finishedMsg("emergency run finished", outcome, 0, moved, rec.Ended.Sub(rec.Started)),
-		"pool", rec.Pool, "outcome", outcome, "moved", mover.HumanBytes(moved),
+		"pool", rec.Pool, "outcome", outcome, "moved", ui.Bytes(moved),
 		"fill_before", fmt.Sprintf("%.0f%%", rec.FillBefore), "fill", fmt.Sprintf("%.0f%%", rec.FillAfter))
 	err := emergency.Update(path, rec.Ended, func(s *emergency.State) {
 		for i := len(s.Runs) - 1; i >= 0; i-- {
@@ -316,9 +316,9 @@ func logNoProgress(ctx context.Context, c *zfs.Client, log *slog.Logger, cfg *co
 			v, _ := strconv.ParseUint(props[n]["usedbysnapshots"].Value, 10, 64)
 			sum += v
 		}
-		snaps = append(snaps, d.Name+": "+mover.HumanBytes(sum))
+		snaps = append(snaps, d.Name+": "+ui.Bytes(sum))
 	}
-	attrs := []any{"pool", pool, "moved", mover.HumanBytes(tr.Moved), "freed", mover.HumanBytes(tr.Freed()),
+	attrs := []any{"pool", pool, "moved", ui.Bytes(tr.Moved), "freed", ui.Bytes(tr.Freed()),
 		"usedbysnapshots", strings.Join(snaps, ", "), "snapshot_shared", strings.Join(shared, ", ")}
 	for _, f := range fix {
 		attrs = append(attrs, "fix", f)
@@ -483,7 +483,7 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 			out.Println(emergencyDryLine(pool, emergency.FillPct(sp), cfg.Emergency.StopAt, age, budget))
 		} else {
 			log.Info("emergency run preview", append(fillAttrs(cfg.Emergency, pool, sp), "min_age", age.String(),
-				"budget", mover.HumanBytes(budget))...)
+				"budget", ui.Bytes(budget))...)
 		}
 		ecfg := emergencyConfig(cfg, pool, age, minAge != nil)
 		code = max(code, dryRunWith(ctx, log, out, c, ecfg, &mover.Emergency{Budget: budget}, lockPath))

@@ -43,8 +43,8 @@ func TestConfigSet(t *testing.T) {
 		{[]string{"tiertest/media", "enabled", "false"}, "  - name: tiertest/media\n", "  - name: tiertest/media\n    enabled: false\n",
 			"tiertest/media enabled: true → false"},
 		{[]string{"tiertest/gone", "rules.max_size", "4G"}, "  - name: tiertest/gone    # dataset destroyed since\n",
-			"  - name: tiertest/gone    # dataset destroyed since\n    rules:\n      max_size: 4G\n", "tiertest/gone rules.max_size: 0 → 4GiB"},
-		{[]string{"batch.max_bytes", "1G"}, "batch:\n", "batch:\n  max_bytes: 1G\n", "batch.max_bytes: 512MiB → 1GiB"},
+			"  - name: tiertest/gone    # dataset destroyed since\n    rules:\n      max_size: 4G\n", "tiertest/gone rules.max_size: 0 → 4G"},
+		{[]string{"batch.max_bytes", "1G"}, "batch:\n", "batch:\n  max_bytes: 1G\n", "batch.max_bytes: 512M → 1G"},
 		{[]string{"emergency.enabled", "false"}, "  max_seconds: 3\n", "  max_seconds: 3\nemergency:\n  enabled: false\n",
 			"emergency.enabled: true → false"},
 		// A list, set and emptied.
@@ -111,6 +111,8 @@ func TestConfigSetRefuses(t *testing.T) {
 		{[]string{"rewrite_flags.physical", "maybe"}, 1, "rewrite_flags.physical: invalid value maybe, expected auto, on or off"},
 		{[]string{"tiertest/media", "rules.pinned", "/abs"}, 1, `rules.pinned: invalid value ["/abs"], expected .gitignore patterns`},
 		{[]string{"tiertest/media", "rules.max_size", "1"}, 0, ""}, // min_size 0
+		{[]string{"batch.max_bytes", "512MiB"}, 1, "error: batch.max_bytes: 512MiB, write it as 512M: nothing written\n"},
+		{[]string{"tiertest/media", "ssd_value", "lots"}, 1, `ssd_value: invalid value "lots", expected a size (e.g. 16M): nothing written`},
 		{[]string{"tiertest/media", "rules.snapshot_shared", "keep"}, 1, "rules.snapshot_shared: invalid value keep, expected move or skip"},
 		{[]string{"tiertest/nope", "enabled", "false"}, 1, "tiertest/nope: not in the config  path="},
 		{[]string{"tiertest/nope", "enabled", "false"}, 1, "\n  zfs-tierd dataset add tiertest/nope\n"},

@@ -110,6 +110,7 @@ the file:
 
 - `rules.pinned` takes one VALUE per pattern and writes them as a list;
   no VALUE empties it. Quote patterns with `*` for the shell.
+- A size takes the form of `zfs set`: `512M`, `1.5G`, `4096`.
 - A switch (`enabled`, `emergency.enabled`) takes `true` or `false`,
   also `yes`/`no` or `on`/`off`; the file gets `true` or `false`.
 - Only the option's value changes; a missing option is added at its
@@ -138,6 +139,10 @@ the file:
 
 Each option has a one-line comment in the file. The details:
 
+- Sizes (`batch.max_bytes`, `ssd_value`, `rules.min_size`,
+  `rules.max_size`) are written as for `zfs set`: bytes (`4096`) or a
+  number with `K`, `M`, `G`, `T`, `P` or `E` (`512M`, `1.5G`). `512MiB`
+  or `512 MB` is an error that names the form to write.
 - `schedule`: the mover stops at the window's end, after the running
   batch.
 - `batch`: during a window other programs' writes go to the HDDs too;
@@ -205,7 +210,7 @@ correction of an unfinished night at its start; not without datasets.
 A hook never stops or fails the run. A script that cannot run is
 skipped; a non-zero exit, a timeout (its process group is killed) or a
 start error is a warning; the run's exit status stays. Its stdout is
-logged as INFO, its stderr as WARN, the first 20 lines or 4 KiB each.
+logged as INFO, its stderr as WARN, the first 20 lines or 4K each.
 `check` warns about a hook that would be skipped.
 
 The script:

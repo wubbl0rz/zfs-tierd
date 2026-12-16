@@ -44,12 +44,12 @@ func TestSparseFile(t *testing.T) {
 	cfg := config(t, ds, "")
 
 	dr := cli(t, nil, "--config", cfg, "run-once", "--dry-run")
-	if p := dr.must(t, "plan"); p.num("move.files") != 1 || p.str("move.bytes") != "2.0 MiB" || p.num("move.partial") != 1 {
+	if p := dr.must(t, "plan"); p.num("move.files") != 1 || p.str("move.bytes") != "2M" || p.num("move.partial") != 1 {
 		t.Errorf("dry run plan: %v", p)
 	}
 	r := runOnce(t, cfg)
 	done := r.must(t, "mover done")
-	if done.num("windows.count") > 2 || done.num("windows.count") == 0 || done.str("moved.bytes") != "2.0 MiB" {
+	if done.num("windows.count") > 2 || done.num("windows.count") == 0 || done.str("moved.bytes") != "2M" {
 		t.Errorf("mover done: %v", done)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"sparse.img": onHDD})
@@ -91,7 +91,7 @@ func TestInMetadata(t *testing.T) {
 	if p := r.must(t, "plan"); p.num("skipped.in_metadata") != 2 {
 		t.Errorf("run-once plan: %v", p)
 	}
-	if done := r.must(t, "mover done"); done.str("moved.bytes") != "1.0 MiB" {
+	if done := r.must(t, "mover done"); done.str("moved.bytes") != "1M" {
 		t.Errorf("mover done: %v", done)
 	}
 }

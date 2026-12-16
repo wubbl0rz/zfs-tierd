@@ -8,6 +8,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -77,7 +78,7 @@ type Room struct {
 	// limits `referenced`, which a move does not change (measured
 	// on ZFS 2.4.4); -1 if unknown.
 	Avail int64
-	// Why names the limit: "quota of tank/a (45.0 MiB)", or "pool".
+	// Why names the limit: "quota of tank/a (45M)", or "pool".
 	Why string
 }
 
@@ -107,7 +108,7 @@ func RoomOf(t *zfs.Tree, name string) Room {
 		r := Room{Avail: avail, Why: "available space of " + name}
 		if q, ok := propInt(p, "quota"); ok && q > 0 {
 			if used, ok := propInt(p, "used"); ok && q-used <= avail {
-				r.Why = fmt.Sprintf("quota of %s (%s)", name, HumanBytes(uint64(q)))
+				r.Why = fmt.Sprintf("quota of %s (%s)", name, ui.Bytes(uint64(q)))
 			}
 		}
 		rq, _ := propInt(p, "refquota")
@@ -127,7 +128,7 @@ func RoomOf(t *zfs.Tree, name string) Room {
 		}
 		if q, ok := propInt(p, "quota"); ok && q > 0 {
 			if used, ok := propInt(p, "used"); ok && q-used < pr.Avail {
-				return Room{Avail: max(q-used, 0), Why: fmt.Sprintf("quota of %s (%s)", name, HumanBytes(uint64(q)))}
+				return Room{Avail: max(q-used, 0), Why: fmt.Sprintf("quota of %s (%s)", name, ui.Bytes(uint64(q)))}
 			}
 		}
 		return pr
@@ -195,8 +196,8 @@ func (p *Plan) guardSpace(committed *spaceUse, record bool) {
 		}
 		room := max(m.Room.Avail-int64(committed.growth), 0)
 		budgets[i] = budget{left: room - int64(margin(uint64(room), minDatasetMargin)), known: true,
-			why: fmt.Sprintf("%s: %s available, %s kept free", m.Room.Why, HumanBytes(uint64(room)),
-				HumanBytes(margin(uint64(room), minDatasetMargin)))}
+			why: fmt.Sprintf("%s: %s available, %s kept free", m.Room.Why, ui.Bytes(uint64(room)),
+				ui.Bytes(margin(uint64(room), minDatasetMargin)))}
 	}
 	// The members whose quota a move in member i counts against: i and
 	// its ancestors in the tree.
@@ -215,7 +216,7 @@ func (p *Plan) guardSpace(committed *spaceUse, record bool) {
 		m := hddMargin(uint64(free), p.HDDSize)
 		hddLeft = free - int64(m)
 		hddWhy = fmt.Sprintf("HDD space of pool %s: %s free after the slop space, %s kept free", p.Pool,
-			HumanBytes(uint64(free)), HumanBytes(m))
+			ui.Bytes(uint64(free)), ui.Bytes(m))
 	}
 	cut := &Cut{}
 	limits := map[string]bool{}
@@ -301,7 +302,7 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 		m := margin(uint64(room), minSSDMargin)
 		ssdLeft = room - int64(m)
 		ssdWhy = fmt.Sprintf("SSD of pool %s: %s used of %s, data limit %s (%s=%g), %s kept free", p.Pool,
-			HumanBytes(sp.Alloc), HumanBytes(sp.Size), HumanBytes(sp.DataLimit()), ReserveParam, sp.ReservePct, HumanBytes(m))
+			ui.Bytes(sp.Alloc), ui.Bytes(sp.Size), ui.Bytes(sp.DataLimit()), ReserveParam, sp.ReservePct, ui.Bytes(m))
 	}
 	budgets := make([]int64, len(p.Members))
 	known := make([]bool, len(p.Members))
@@ -312,8 +313,8 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 		}
 		room := max(m.Room.Avail-int64(committed.growth), 0)
 		budgets[i], known[i] = room-int64(margin(uint64(room), minDatasetMargin)), true
-		whys[i] = fmt.Sprintf("%s: %s available, %s kept free", m.Room.Why, HumanBytes(uint64(room)),
-			HumanBytes(margin(uint64(room), minDatasetMargin)))
+		whys[i] = fmt.Sprintf("%s: %s available, %s kept free", m.Room.Why, ui.Bytes(uint64(room)),
+			ui.Bytes(margin(uint64(room), minDatasetMargin)))
 	}
 	cut := &Cut{}
 	limits := map[string]bool{}
@@ -401,17 +402,17 @@ func (e *Env) logCut(p *Plan) {
 		return
 	}
 	if c.ToSSD {
-		e.Log.Warn(SSDCutMsg, "dataset", p.Dataset.Name, "files", c.Files, "hdd_bytes", HumanBytes(c.Bytes),
+		e.Log.Warn(SSDCutMsg, "dataset", p.Dataset.Name, "files", c.Files, "hdd_bytes", ui.Bytes(c.Bytes),
 			"limits", strings.Join(c.Limits, "; "))
 		return
 	}
 	// The message and the fixes follow the limits reached: the HDD space
 	// alone has nothing to do with snapshots.
 	msg := HDDCutMsg
-	attrs := []any{"dataset", p.Dataset.Name, "files", c.Files, "ssd_bytes", HumanBytes(c.Bytes)}
+	attrs := []any{"dataset", p.Dataset.Name, "files", c.Files, "ssd_bytes", ui.Bytes(c.Bytes)}
 	if c.GrowthLimit {
 		msg = SpaceCutMsg
-		attrs = append(attrs, "needed", HumanBytes(c.Need))
+		attrs = append(attrs, "needed", ui.Bytes(c.Need))
 	}
 	attrs = append(attrs, "limits", strings.Join(c.Limits, "; "))
 	if c.HDDLimit {
@@ -452,8 +453,8 @@ func SpaceNote(t *zfs.Tree, member string, sh *Shared) *Note {
 	if free >= ref {
 		return nil
 	}
-	return &Note{SpaceNoteMsg, []any{"member", member, "referenced", HumanBytes(uint64(ref)),
-		"room", HumanBytes(uint64(room.Avail)), "limit", room.Why}}
+	return &Note{SpaceNoteMsg, []any{"member", member, "referenced", ui.Bytes(uint64(ref)),
+		"room", ui.Bytes(uint64(room.Avail)), "limit", room.Why}}
 }
 
 // hddSize returns the size of the normal class of vs (deflated, like

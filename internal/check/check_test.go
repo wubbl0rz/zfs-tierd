@@ -666,8 +666,8 @@ func TestZdbExtraNote(t *testing.T) {
 	}{
 		{0, 0, ""},
 		{300000, 0, ""}, // 381 MiB
-		{500000, 0, "zdb needs about 634.7 MiB more RAM (dedup in tiertest)"},
-		{0, 4000000, "zdb needs about 648.5 MiB more RAM (block cloning in tiertest)"},
+		{500000, 0, "zdb needs about 635M more RAM (dedup in tiertest)"},
+		{0, 4000000, "zdb needs about 648M more RAM (block cloning in tiertest)"},
 		{300000, 1000000, "(dedup and block cloning in tiertest)"},
 	} {
 		f := healthy(t)

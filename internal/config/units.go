@@ -11,29 +11,57 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Size is a byte count written as "512MiB", "1M" or "4096". All units are
-// binary (K = KiB = 1024), as in ZFS.
+// Size is a byte count, written as ZFS writes it: plain bytes ("4096")
+// or a number with a binary unit B, K, M, G, T, P or E ("512M",
+// "1.5G"), as `zfs set` reads it.
 type Size uint64
 
-var sizeRe = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([KMGTP]?)(?:I?B)?$`)
+// sizeRe is what zfs_nicestrtonum of OpenZFS accepts, without its
+// "512MB" and "512MiB" spellings: a fraction is cut to whole bytes.
+var sizeRe = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)([BbKkMmGgTtPpEe]?)$`)
 
-// ParseSize parses a size.
-func ParseSize(s string) (Size, error) {
-	m := sizeRe.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(s)))
-	if m == nil {
-		return 0, fmt.Errorf("invalid size %q (e.g. 512MiB, 1M, 4096)", s)
+// sizeLikeRe is a size in another spelling: "512MiB", "512 MB", "1 g".
+var sizeLikeRe = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)\s*(?:([KkMmGgTtPpEe])\s*(?:[Ii]?[Bb])?|[Bb]|[Bb]ytes?)$`)
+
+// SizeError is a size not written as ZFS writes it.
+type SizeError struct {
+	Value string
+	// Want is the value in ZFS form, "" if there is none.
+	Want string
+}
+
+func (e *SizeError) Error() string {
+	if e.Want != "" {
+		return fmt.Sprintf("%s, write it as %s", e.Value, e.Want)
 	}
-	n, err := strconv.ParseFloat(m[1], 64)
-	if err != nil {
-		return 0, fmt.Errorf("invalid size %q", s)
+	return fmt.Sprintf("invalid size %q, write it as 512M, 1.5G or 4096", e.Value)
+}
+
+// ParseSize parses a size in ZFS form.
+func ParseSize(s string) (Size, error) {
+	m := sizeRe.FindStringSubmatch(s)
+	if m == nil {
+		e := &SizeError{Value: s}
+		if l := sizeLikeRe.FindStringSubmatch(strings.TrimSpace(s)); l != nil {
+			e.Want = l[1] + strings.ToUpper(l[2])
+		}
+		return 0, e
 	}
 	shift := 0
 	if m[2] != "" {
-		shift = strings.Index("KMGTP", m[2]) + 1
+		shift = 10 * strings.Index("BKMGTPE", strings.ToUpper(m[2]))
 	}
-	v := n * math.Pow(1024, float64(shift))
-	if v != math.Trunc(v) || v > math.MaxInt64 {
-		return 0, fmt.Errorf("invalid size %q (not a whole number of bytes)", s)
+	if !strings.Contains(m[1], ".") {
+		n, err := strconv.ParseUint(m[1], 10, 64)
+		if err != nil || n > math.MaxInt64>>shift {
+			return 0, fmt.Errorf("size %q too large", s)
+		}
+		return Size(n << shift), nil
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	v := n * math.Pow(2, float64(shift))
+	if err != nil || v >= math.MaxInt64 {
+		return 0, fmt.Errorf("size %q too large", s)
 	}
 	return Size(v), nil
 }
@@ -41,35 +69,38 @@ func ParseSize(s string) (Size, error) {
 func (s *Size) UnmarshalYAML(n *yaml.Node) error {
 	v, err := ParseSize(n.Value)
 	if err != nil {
-		return fmt.Errorf("line %d: %w", n.Line, err)
+		return &nodeError{Line: n.Line, Column: n.Column, Err: err}
 	}
 	*s = v
 	return nil
 }
 
-func (s Size) String() string {
-	units := []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB"}
-	v, i := uint64(s), 0
-	for v >= 1024 && v%1024 == 0 && i < len(units)-1 {
-		v /= 1024
-		i++
-	}
-	return strconv.FormatUint(v, 10) + units[i]
-}
+// String writes s as the config does (ZFS).
+func (s Size) String() string { return s.ZFS() }
 
 // ZFS returns the size in ZFS shorthand as `zfs set` accepts it: "1M",
 // "512K", "2T". Sizes that are no exact multiple of a unit stay plain
 // bytes ("12345"), never "1.5M".
 func (s Size) ZFS() string {
 	v := uint64(s)
-	for i, u := range []string{"T", "G", "M", "K"} {
-		unit := uint64(1) << (10 * (4 - i))
-		if v != 0 && v%unit == 0 {
-			return strconv.FormatUint(v/unit, 10) + u
+	for i := 6; i > 0; i-- {
+		if unit := uint64(1) << (10 * i); v != 0 && v%unit == 0 {
+			return strconv.FormatUint(v/unit, 10) + "BKMGTPE"[i:i+1]
 		}
 	}
 	return strconv.FormatUint(v, 10)
 }
+
+// nodeError is a value of the file that cannot be read; Parse names its
+// key.
+type nodeError struct {
+	Line, Column int
+	Err          error
+}
+
+func (e *nodeError) Error() string { return fmt.Sprintf("line %d: %v", e.Line, e.Err) }
+
+func (e *nodeError) Unwrap() error { return e.Err }
 
 // Percent is a percentage, written "90%" (or "90"), 0 < p <= 100 (the
 // upper bound is checked by the option that uses it; a percentage of a

@@ -70,8 +70,8 @@ func TestStatusFresh(t *testing.T) {
 		return parseShow([]byte("LoadState=not-found\nActiveState=inactive\nStatusText=\n")), nil
 	}
 	got, code := runStatus(t, statusCfg(t), src, 0, now)
-	want := `POOL  SSD FILL              WRITES/DAY            ROOM        SSD FULL  EMERGENCY RUNS (7D)
-tank  30% of 100.0 GiB  after 2 nights  after 2 nights  after 3 nights  none
+	want := `POOL  SSD FILL         WRITES/DAY            ROOM        SSD FULL  EMERGENCY RUNS (7D)
+tank  30% of 100G  after 2 nights  after 2 nights  after 3 nights  none
 
 last run:  no run recorded yet
 daemon:    not running, no zfs-tierd.service
@@ -126,19 +126,19 @@ func TestStatusRuns(t *testing.T) {
 		return []zfs.Marked{{Dataset: "tank/data/child"}}, nil
 	}
 	got, code := runStatus(t, cfg, src, 7, now)
-	want := `POOL  SSD FILL          WRITES/DAY      ROOM     SSD FULL  EMERGENCY RUNS (7D)
-tank  30% of 100.0 GiB    15.0 GiB  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 done
+	want := `POOL  SSD FILL     WRITES/DAY      ROOM     SSD FULL  EMERGENCY RUNS (7D)
+tank  30% of 100G       15.0G  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 done
 
-last run:           emergency tank, Tue 15 Dec 10:00, 1m30s: partial, moved 1234 files (40.0 GiB), 12 skipped, 1 error
+last run:           emergency tank, Tue 15 Dec 10:00, 1m30s: partial, moved 1234 files (40G), 12 skipped, 1 error
 daemon:             active: idle, next run 02:00
 schedule:           02:00-06:00, next window Wed 16 Dec 02:00
 datasets:           2 (1 disabled)
 open window:        tank/data: zfs-tierd recover
 correction marker:  tank/data/child
 
-STARTED           KIND            FILES      SIZE  SKIPPED  ERRORS  STATUS
-Mon 14 Dec 02:00  night              12   3.0 GiB        2       -  stopped
-Tue 15 Dec 10:00  emergency tank   1234  40.0 GiB       12       1  partial
+STARTED           KIND            FILES  SIZE  SKIPPED  ERRORS  STATUS
+Mon 14 Dec 02:00  night              12    3G        2       -  stopped
+Tue 15 Dec 10:00  emergency tank   1234   40G       12       1  partial
 `
 	if code != 0 || got != want {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s", code, got, want)
@@ -161,8 +161,8 @@ func TestStatusLog(t *testing.T) {
 		t.Errorf("code %d", code)
 	}
 	for _, want := range []string{
-		`level=INFO msg="SSD fill" pool=tank fill="30% of 100.0 GiB" writes_per_day="after 2 nights" room="after 2 nights" ssd_full="after 3 nights" emergency_runs=0 emergency_days=1`,
-		`level=INFO msg="last run" kind=night started="2026-12-15 02:00:00+00:00" duration=59m0s result=ok moved_files=2 moved="2.0 KiB" skipped=0 errors=0`,
+		`level=INFO msg="SSD fill" pool=tank fill="30% of 100G" writes_per_day="after 2 nights" room="after 2 nights" ssd_full="after 3 nights" emergency_runs=0 emergency_days=1`,
+		`level=INFO msg="last run" kind=night started="2026-12-15 02:00:00+00:00" duration=59m0s result=ok moved_files=2 moved=2K skipped=0 errors=0`,
 		`level=INFO msg=daemon daemon="not running" schedule=02:00-06:00 datasets=2 disabled=1 window_end="2026-12-15 06:00+00:00" run_pid=42`,
 		`level=INFO msg=run kind=night`,
 	} {
@@ -180,7 +180,7 @@ func TestStatusUnreadableState(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
-	if code != 1 || !strings.Contains(got, "level=ERROR msg=\"cannot read the state\"") || !strings.Contains(got, "30% of 100.0 GiB") {
+	if code != 1 || !strings.Contains(got, "level=ERROR msg=\"cannot read the state\"") || !strings.Contains(got, "30% of 100G") {
 		t.Errorf("code %d:\n%s", code, got)
 	}
 }
@@ -231,15 +231,15 @@ func TestStatusForecastWords(t *testing.T) {
 		{"no run yet", false, emergency.Trend{}, "after 2 nights", "after 2 nights", "after 3 nights"},
 		{"one night", true, emergency.Trend{Nights: 1, Room: 50 * gib}, "after 1 night", "after 1 night", "after 2 nights"},
 		{"two nights", true, emergency.Trend{Nights: 2, Room: 50 * gib, Span: day, WriteSpan: 20 * time.Hour,
-			PerDay: 10 * gib, RoomDays: 5}, "10.0 GiB", "5.0 days", "after 1 night"},
+			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "after 1 night"},
 		{"three runs in one day", true, emergency.Trend{Nights: 3, Room: 50 * gib, Span: 12 * time.Hour, WriteSpan: 8 * time.Hour,
-			PerDay: 10 * gib, RoomDays: 5}, "10.0 GiB", "5.0 days", "after 2 nights"},
+			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "after 2 nights"},
 		{"not growing", true, emergency.Trend{Nights: 3, Room: 50 * gib, Span: 2 * day, WriteSpan: 40 * time.Hour},
 			"none", "-", "not growing"},
 		{"growing", true, emergency.Trend{Nights: 4, Room: 50 * gib, Span: 3 * day, WriteSpan: 60 * time.Hour,
-			PerDay: 10 * gib, RoomDays: 5, NightPerDay: 4 * gib, FullDays: 12.5}, "10.0 GiB", "5.0 days", "in ~12 days"},
+			PerDay: 10 * gib, RoomDays: 5, NightPerDay: 4 * gib, FullDays: 12.5}, "10G", "5.0 days", "in ~12 days"},
 		{"full", true, emergency.Trend{Nights: 1, Room: 0, WriteSpan: 20 * time.Hour, PerDay: 10 * gib},
-			"10.0 GiB", "none", "full"},
+			"10G", "none", "full"},
 	} {
 		ps := poolStatus{pool: "tank", trend: c.tr, hasTrend: c.has}
 		if w, r, f := ps.writesText(), ps.roomText(), ps.fullText(); w != c.writes || r != c.room || f != c.full {

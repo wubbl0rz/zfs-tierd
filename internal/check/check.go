@@ -25,6 +25,7 @@ import (
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ssd"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -1138,7 +1139,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	rs, err1 := strconv.ParseUint(props["recordsize"].Value, 10, 64)
 	ssb, err2 := strconv.ParseUint(props[zfs.PropSpecialSmallBlocks].Value, 10, 64)
 	if err2 == nil {
-		row.SSB = config.Size(ssb).ZFS()
+		row.SSB = ui.Prop(ssb)
 	}
 	if err1 != nil || err2 != nil {
 		f := r.add(slog.LevelError, name, fmt.Sprintf("unexpected recordsize %q or special_small_blocks %q",
@@ -1150,10 +1151,10 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	want := uint64(d.SSDValue)
 	if ssb != want && props[zfs.PropWindow].Source != "local" {
 		f := r.add(slog.LevelWarn, name, fmt.Sprintf("special_small_blocks is %s, config says %s",
-			config.Size(ssb).ZFS(), d.SSDValue.ZFS()),
-			"special_small_blocks", config.Size(ssb).String(), "ssd_value", d.SSDValue.String())
+			ui.Prop(ssb), d.SSDValue.String()),
+			"special_small_blocks", ui.Prop(ssb), "ssd_value", d.SSDValue.String())
 		f.Fix = []string{fmt.Sprintf("zfs set special_small_blocks=%s %s", d.SSDValue.ZFS(), shell.Quote(name))}
-		f.Short = fmt.Sprintf("special_small_blocks is %s (needs %s)", config.Size(ssb).ZFS(), d.SSDValue.ZFS())
+		f.Short = fmt.Sprintf("special_small_blocks is %s (needs %s)", ui.Prop(ssb), d.SSDValue.String())
 		if ssb == 0 {
 			f.Short = "special_small_blocks not set"
 		}
@@ -1161,7 +1162,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	recordsizeFindings(d, name, rs, r)
 	if rs < 1<<20 {
 		f := r.add(slog.LevelInfo, name, fmt.Sprintf("recordsize %s: slower inventory",
-			config.Size(rs).ZFS()), "recordsize", config.Size(rs).String())
+			ui.Prop(rs)), "recordsize", ui.Prop(rs))
 		f.Note = true
 	}
 	return usable
@@ -1176,11 +1177,11 @@ func recordsizeFindings(d config.Dataset, name string, rs uint64, r *Report) {
 		return
 	}
 	f := r.add(slog.LevelWarn, d.Name, fmt.Sprintf("recordsize %s of %s above ssd_value %s: its blocks go to the HDDs",
-		config.Size(rs).ZFS(), name, d.SSDValue.ZFS()),
-		"member", name, "recordsize", config.Size(rs).String(), "ssd_value", d.SSDValue.String())
-	f.Short = fmt.Sprintf("recordsize %s of %s is above special_small_blocks %s", config.Size(rs).ZFS(), name, d.SSDValue.ZFS())
+		ui.Prop(rs), name, d.SSDValue.String()),
+		"member", name, "recordsize", ui.Prop(rs), "ssd_value", d.SSDValue.String())
+	f.Short = fmt.Sprintf("recordsize %s of %s is above special_small_blocks %s", ui.Prop(rs), name, d.SSDValue.String())
 	if name == d.Name {
-		f.Short = fmt.Sprintf("recordsize %s is above special_small_blocks %s", config.Size(rs).ZFS(), d.SSDValue.ZFS())
+		f.Short = fmt.Sprintf("recordsize %s is above special_small_blocks %s", ui.Bytes(rs), d.SSDValue.String())
 	}
 	f.Fix = []string{
 		fmt.Sprintf("zfs set special_small_blocks=%s %s   # and ssd_value in the config", config.Size(rs).ZFS(), shell.Quote(d.Name)),

@@ -10,6 +10,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -487,7 +488,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		if !opt.ToSSD && e.Now().Sub(start) > correctBudget {
 			rest := todo[i:]
 			e.Log.Warn("correction run hit its time budget: rest at the next start",
-				"dataset", p.Dataset.Name, "budget", correctBudget, "files_left", len(rest), "bytes_left", HumanBytes(Bytes(rest)))
+				"dataset", p.Dataset.Name, "budget", correctBudget, "files_left", len(rest), "bytes_left", ui.Bytes(Bytes(rest)))
 			return false, nil
 		}
 		// Running programs are not probed (they are not writers): the
@@ -580,7 +581,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		res.corrected[c.key()] = true
 		progress()
 		e.recordCorrect(res, c, ActCorrected, "")
-		e.Log.Debug("brought back to SSD", "path", p.Abs(c), "bytes", HumanBytes(c.Bytes), "ranges", len(c.Ranges))
+		e.Log.Debug("brought back to SSD", "path", p.Abs(c), "bytes", ui.Bytes(c.Bytes), "ranges", len(c.Ranges))
 	}
 	return zdbOK, nil
 }

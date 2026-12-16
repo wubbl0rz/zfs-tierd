@@ -22,7 +22,8 @@ type Kind int
 // Kinds of values.
 const (
 	KindString Kind = iota // a string
-	KindUnit               // a size, duration or percentage
+	KindUnit               // a duration or percentage
+	KindSize               // a size in ZFS form
 	KindBool
 	KindInt
 	KindFloat
@@ -44,7 +45,7 @@ type Key struct {
 // keeps them in step with Config and Dataset.
 var Keys = []Key{
 	{Name: "schedule", Form: `HH:MM-HH:MM (e.g. 02:00-06:00)`},
-	{Name: "batch.max_bytes", Kind: KindUnit, Form: "a size (e.g. 512MiB)"},
+	{Name: "batch.max_bytes", Kind: KindSize, Form: "a size (e.g. 512M)"},
 	{Name: "batch.max_seconds", Kind: KindInt, Form: "whole seconds, at least 1"},
 	{Name: "batch.max_open_ratio", Kind: KindFloat, Form: "a number above 0, at most 1"},
 	{Name: "emergency.enabled", Kind: KindBool, Form: "true or false"},
@@ -58,10 +59,10 @@ var Keys = []Key{
 	{Name: "hooks.after", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.timeout", Kind: KindUnit, Form: "a duration from 1s to 1h (e.g. 60s)"},
 	{Name: "enabled", Dataset: true, Kind: KindBool, Form: "true or false"},
-	{Name: "ssd_value", Dataset: true, Kind: KindUnit, Form: "a size (e.g. 16M)"},
+	{Name: "ssd_value", Dataset: true, Kind: KindSize, Form: "a size (e.g. 16M)"},
 	{Name: "rules.min_age", Dataset: true, Kind: KindUnit, Form: "a duration (e.g. 24h, 7d, 0)"},
-	{Name: "rules.min_size", Dataset: true, Kind: KindUnit, Form: "a size (e.g. 1M, 0)"},
-	{Name: "rules.max_size", Dataset: true, Kind: KindUnit, Form: "a size, not below min_size (0: no limit)"},
+	{Name: "rules.min_size", Dataset: true, Kind: KindSize, Form: "a size (e.g. 1M, 0)"},
+	{Name: "rules.max_size", Dataset: true, Kind: KindSize, Form: "a size, not below min_size (0: no limit)"},
 	{Name: "rules.pinned", Dataset: true, Kind: KindList, Form: `.gitignore patterns (e.g. "*.tmp" cache/)`},
 	{Name: "rules.snapshot_shared", Dataset: true, Form: "move or skip"},
 }
@@ -146,6 +147,17 @@ func FormatValue(k Key, values []string) (string, error) {
 			return "", bad
 		}
 		return strconv.Itoa(n), nil
+	case KindSize:
+		if _, err := ParseSize(v); err != nil {
+			if se, ok := errors.AsType[*SizeError](err); ok && se.Want != "" {
+				return "", fmt.Errorf("%s: %w", k.Name, err)
+			}
+			return "", bad
+		}
+		if unitRe.MatchString(v) {
+			return v, nil
+		}
+		return yamlString(v), nil
 	case KindFloat:
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {

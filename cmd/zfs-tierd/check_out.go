@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"zfs-tierd/internal/check"
-	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -108,12 +107,12 @@ func printRecovered(out *ui.Out, ws []zfs.Recovered, ignored int, incomplete boo
 	}
 	rows := make([][]string, len(ws))
 	for i, w := range ws {
-		rows[i] = []string{w.Dataset, zfs.PropSpecialSmallBlocks, config.Size(w.Journal.Value).ZFS(), string(w.Journal.Source)}
+		rows[i] = []string{w.Dataset, zfs.PropSpecialSmallBlocks, ui.Prop(w.Journal.Value), string(w.Journal.Source)}
 		if k := w.Kept; k != nil {
 			// Changed while the window was open: kept (warning above).
 			v := k.Value
 			if n, err := strconv.ParseUint(v, 10, 64); err == nil {
-				v = config.Size(n).ZFS()
+				v = ui.Bytes(n)
 			}
 			rows[i][2], rows[i][3] = v, k.Source+" (kept)"
 		}

@@ -87,16 +87,6 @@ func poolFake(t *testing.T) *zfstest.Fake {
 	return f
 }
 
-func TestShortSize(t *testing.T) {
-	for n, want := range map[uint64]string{
-		0: "0B", 512: "512B", 1024: "1K", 1536: "1.5K", 12 << 30: "12G", 10<<40 + 1<<39: "10.5T", 200 << 20: "200M",
-	} {
-		if got := shortSize(n); got != want {
-			t.Errorf("%d: %q, want %q", n, got, want)
-		}
-	}
-}
-
 const treeCmd = "zfs get -j -p -r -t filesystem,volume " +
 	"type,guid,special_small_blocks,mounted,keystatus,keyformat,encryptionroot,mountpoint,canmount,recordsize,checksum,compression,dedup,readonly,origin,usedbysnapshots,receive_resume_token,written,createtxg,creation,acltype,xattr,atime,refquota,casesensitivity,available,used,quota,referenced "
 
@@ -288,7 +278,7 @@ func TestConfigOverview(t *testing.T) {
 	rc, stdout, stderr := runCmd(t, f, path, "config")
 	want := "config: " + path + `
   schedule       01:00-05:00
-  batch          512 MiB / 3s, open 50%
+  batch          512M / 3s, open 50%
   emergency      yes, 90% → 75%, min_age 1h, cooldown 2h
   rewrite_flags  physical auto, skip_cloned auto
   datasets       2: tiertest/media, tiertest/gone
@@ -313,7 +303,7 @@ hooks:
   timeout: 2m
 `, 0o644)
 	_, stdout, _ = runCmd(t, f, path, "config")
-	if w := "  batch          1 GiB / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off, skip_cloned auto\n" +
+	if w := "  batch          1G / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off, skip_cloned auto\n" +
 		"  hooks.after    /usr/local/sbin/ntfy, timeout 2m\n" +
 		"  datasets       none, tiering is off: zfs-tierd dataset add DATASET\n"; !strings.HasSuffix(stdout, w) {
 		t.Errorf("got\n%s\nwant suffix\n%s", stdout, w)

@@ -224,7 +224,7 @@ func TestSharedNotes(t *testing.T) {
 	if g := find(r, mover.CloneSnapsMsg); g != nil && !strings.Contains(g.Msg, "clones: tiertest/data/c1") {
 		t.Errorf("clones not named: %s", g.Msg)
 	}
-	if g := find(r, mover.SnapshotsMsg); g != nil && !strings.Contains(g.Msg, "used_by_snapshots: 2.0 MiB") {
+	if g := find(r, mover.SnapshotsMsg); g != nil && !strings.Contains(g.Msg, "used_by_snapshots: 2M") {
 		t.Errorf("space: %s", g.Msg)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/fsx"
+	"zfs-tierd/internal/ui"
 )
 
 // Large files open for writing at every plan: a VM disk
@@ -94,7 +95,7 @@ type OpenLong struct {
 func OpenLongAttrs(dataset string, files []OpenLong) []any {
 	var first []string
 	for _, f := range files[:min(len(files), 5)] {
-		first = append(first, fmt.Sprintf("%s (%s, %d nights)", f.Path, HumanBytes(uint64(f.Size)), f.Nights))
+		first = append(first, fmt.Sprintf("%s (%s, %d nights)", f.Path, ui.Bytes(uint64(f.Size)), f.Nights))
 	}
 	return []any{"dataset", dataset, "files", len(files), "first", first}
 }

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
-	"strings"
 	"syscall"
 	"unicode/utf8"
 
@@ -104,7 +103,7 @@ func cmdConfig(log *slog.Logger, out *ui.Out, path string) int {
 // Human forms of the global options, the same for both output modes.
 
 func batchText(b config.Batch) string {
-	return fmt.Sprintf("%s / %ds, open %s", spacedSize(b.MaxBytes), b.MaxSeconds,
+	return fmt.Sprintf("%s / %ds, open %s", b.MaxBytes, b.MaxSeconds,
 		strconv.FormatFloat(b.OpenRatio()*100, 'f', -1, 64)+"%")
 }
 
@@ -128,16 +127,6 @@ func hookList(cfg *config.Config) [][2]string {
 		}
 	}
 	return hs
-}
-
-// spacedSize is "512 MiB".
-func spacedSize(s config.Size) string {
-	t := s.String()
-	i := strings.IndexFunc(t, func(r rune) bool { return r < '0' || r > '9' })
-	if i <= 0 {
-		return t
-	}
-	return t[:i] + " " + t[i:]
 }
 
 // printConfig prints the path, the global options, the hooks and a

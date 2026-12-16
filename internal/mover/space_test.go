@@ -96,7 +96,7 @@ func TestGuardSpace(t *testing.T) {
 		t.Fatalf("kept %v", got)
 	}
 	c := p.Selection.Cut
-	if c == nil || c.Files != 1 || c.Need != 40*M || len(c.Limits) != 1 || !strings.HasPrefix(c.Limits[0], "quota of tank/d: 100.0 MiB available") ||
+	if c == nil || c.Files != 1 || c.Need != 40*M || len(c.Limits) != 1 || !strings.HasPrefix(c.Limits[0], "quota of tank/d: 100M available") ||
 		p.Selection.SkippedTally(SkipSpace).Files != 1 || len(p.Selection.SkippedFiles) != 1 || p.Selection.SkippedFiles[0].Reason != "no space" {
 		t.Fatalf("cut %+v skipped %+v", c, p.Selection.SkippedFiles)
 	}
@@ -121,7 +121,7 @@ func TestGuardSpace(t *testing.T) {
 	p = plan(-1, -1, 100*M, mk(0, 1, 50*M, 0), mk(0, 2, 20*M, 0))
 	p.HDDSize = 1400 * M
 	p.guardSpace(&spaceUse{}, false)
-	if got := inos(p); !reflect.DeepEqual(got, []uint64{1}) || !strings.HasSuffix(p.Selection.Cut.Limits[0], "100.0 MiB free after the slop space, 43.8 MiB kept free") {
+	if got := inos(p); !reflect.DeepEqual(got, []uint64{1}) || !strings.HasSuffix(p.Selection.Cut.Limits[0], "100M free after the slop space, 43.8M kept free") {
 		t.Fatalf("small hdd: kept %v cut %+v", got, p.Selection.Cut)
 	}
 	// Nothing known: nothing cut.
@@ -140,7 +140,7 @@ func TestLogCutNamesLimit(t *testing.T) {
 		Cut: &Cut{Files: 2, Bytes: 10 * M, Limits: []string{"HDD space of pool tank: …"}, HDDLimit: true}}}
 	env.logCut(p)
 	l := logs.String()
-	if !strings.Contains(l, `level=WARN msg="`+HDDCutMsg+`" dataset=tank/d files=2 ssd_bytes="10.0 MiB" limits="HDD space of pool tank: …" fix="zpool list -v tank`) ||
+	if !strings.Contains(l, `level=WARN msg="`+HDDCutMsg+`" dataset=tank/d files=2 ssd_bytes=10M limits="HDD space of pool tank: …" fix="zpool list -v tank`) ||
 		strings.Contains(l, "snapshot_shared") || strings.Contains(l, "second time") || strings.Contains(l, "needed") {
 		t.Errorf("hdd only:\n%s", l)
 	}
@@ -148,7 +148,7 @@ func TestLogCutNamesLimit(t *testing.T) {
 	p.Selection.Cut = &Cut{Files: 1, Bytes: M, Need: M, Limits: []string{"quota of tank/d"}, GrowthLimit: true}
 	env.logCut(p)
 	l = logs.String()
-	if !strings.Contains(l, `msg="`+SpaceCutMsg+`" dataset=tank/d files=1 ssd_bytes="1.0 MiB" needed="1.0 MiB"`) ||
+	if !strings.Contains(l, `msg="`+SpaceCutMsg+`" dataset=tank/d files=1 ssd_bytes=1M needed=1M`) ||
 		!strings.Contains(l, "# old snapshots") || strings.Contains(l, "zpool list") {
 		t.Errorf("growth only:\n%s", l)
 	}
@@ -179,9 +179,9 @@ func TestRoomOf(t *testing.T) {
 		node("tank/d/unknown", "available", "-"),
 	}}
 	for name, want := range map[string]Room{
-		"tank/d":         {1000, "quota of tank/d (4.9 KiB)"},
-		"tank/d/subvol":  {1000, "quota of tank/d (4.9 KiB)"},
-		"tank/d/q":       {50, "quota of tank/d/q (400 B)"},
+		"tank/d":         {1000, "quota of tank/d (4.88K)"},
+		"tank/d/subvol":  {1000, "quota of tank/d (4.88K)"},
+		"tank/d/q":       {50, "quota of tank/d/q (400B)"},
 		"tank/d/plain":   {100000000000, "available space of tank/d/plain"},
 		"tank/d/unknown": {Avail: -1},
 	} {
@@ -239,7 +239,7 @@ func TestTrackOpenNights(t *testing.T) {
 			t.Fatalf("run %d: warned %v\n%s", i, got, logs.String())
 		}
 	}
-	if !strings.Contains(logs.String(), `first="[images/101/vm-101-disk-0.qcow2 (32.0 GiB, 3 nights)]"`) || strings.Contains(logs.String(), "big.log") {
+	if !strings.Contains(logs.String(), `first="[images/101/vm-101-disk-0.qcow2 (32G, 3 nights)]"`) || strings.Contains(logs.String(), "big.log") {
 		t.Errorf("warning:\n%s", logs.String())
 	}
 	long, err := OpenLongFiles(dir)

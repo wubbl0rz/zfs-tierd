@@ -225,7 +225,7 @@ func config(t *testing.T, ds, extra string) string {
 	if !strings.Contains(extra, "rules:") {
 		entry += "    rules:\n      min_age: 0\n"
 	}
-	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32MiB\n  max_seconds: 5\ndatasets:\n" + entry + minAge0(extra)
+	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32M\n  max_seconds: 5\ndatasets:\n" + entry + minAge0(extra)
 	if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
 		t.Fatal(err)
 	}

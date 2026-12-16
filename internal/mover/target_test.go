@@ -308,7 +308,7 @@ func TestGuardSSD(t *testing.T) {
 	p.guardSSD(&spaceUse{}, false)
 	s := &p.Selection
 	if len(s.Correct) != 2 || s.Correct[1].Bytes != 10*M || s.Cut == nil || !s.Cut.ToSSD || s.Cut.Files != 1 ||
-		!strings.Contains(s.Cut.Limits[0], "SSD of pool tank: 700.0 MiB used of 1000.0 MiB, data limit 750.0 MiB") {
+		!strings.Contains(s.Cut.Limits[0], "SSD of pool tank: 700M used of 1000M, data limit 750M") {
 		t.Fatalf("cut: %+v %+v", s.Correct, s.Cut)
 	}
 	if tt := s.Targets[0]; tt.NoSpace != 1 || tt.Move.Files != 2 || tt.Move.Bytes != 30*M {

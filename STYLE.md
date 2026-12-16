@@ -17,8 +17,12 @@ config file. Most users read only the nightly log, so every line counts.
   is not the current one (`ui.When`). Durations: `41s`, `2m04s`,
   `1h12m`, `3d04h` (`ui.Duration`); config values as written (`24h`,
   `7d`). Log attributes keep `logx.Minute`/`logx.Second`.
+- Sizes as `zfs list` writes them: `512B`, `16M`, `1.20G`, `505M`
+  (`ui.Bytes`); recordsize and special_small_blocks as `zfs get` does:
+  `0`, `512`, `4K` (`ui.Prop`). The config takes the form of `zfs set`
+  only: `512M`, `1.5G`, `4096`; `512MiB` is an error naming `512M`.
 - A switch shows as `yes`/`no`; only the config file says `true`/`false`.
-- A question says what happens: `Move 3 files (1.2 GiB) to the HDDs? [y/N]`.
+- A question says what happens: `Move 3 files (1.20G) to the HDDs? [y/N]`.
 
 ### Table headers
 
@@ -90,7 +94,7 @@ The comments in the shipped config template:
 
 - One comment per option, one or two lines: what it does, the default,
   the unit. Details go to the guide.
-- A short header: what the file is, the units (`512MiB`, `30m`), how to
+- A short header: what the file is, the units (`512M`, `30m`), how to
   apply a change. No product tour.
 
 ## Code

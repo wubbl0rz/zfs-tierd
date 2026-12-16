@@ -38,7 +38,7 @@ func TestSetValueReplaces(t *testing.T) {
 		old, new     string
 	}{
 		{"", "schedule", []string{"22:00-04:00"}, `schedule: "01:00-05:00"    # nights only`, `schedule: 22:00-04:00    # nights only`},
-		{"", "batch.max_bytes", []string{"1G"}, "  max_bytes: 256MiB", "  max_bytes: 1G"},
+		{"", "batch.max_bytes", []string{"1G"}, "  max_bytes: 256M", "  max_bytes: 1G"},
 		{"", "batch.max_seconds", []string{"10"}, "  max_seconds: 3", "  max_seconds: 10"},
 		{"", "rewrite_flags.physical", []string{"on"}, "  physical: auto           # keep", `  physical: "on"           # keep`},
 		{"tank/a", "ssd_value", []string{"16M"}, "    ssd_value: 1M          # matches", "    ssd_value: 16M          # matches"},
@@ -161,6 +161,7 @@ func TestSetValueErrors(t *testing.T) {
 		{"batch.max_open_ratio", []string{"half"}},
 		{"batch.max_open_ratio", []string{"NaN"}},
 		{"schedule", []string{"01:00-\n02:00"}},
+		{"batch.max_bytes", []string{"lots"}},
 	} {
 		k, _ := FindKey(tc.key, false)
 		var ve *ValueError
@@ -272,7 +273,7 @@ datasets:
 	}
 	for _, tc := range []struct{ dataset, key, want string }{
 		{"", "schedule", "02:00-06:00"},
-		{"", "batch.max_bytes", "1GiB"},
+		{"", "batch.max_bytes", "1G"},
 		{"", "batch.max_seconds", strconv.Itoa(DefaultMaxSeconds)},
 		{"", "emergency.enabled", "true"},
 		{"", "emergency.start_at", "90%"},
@@ -342,6 +343,25 @@ func TestFormatValueBool(t *testing.T) {
 	for _, in := range []string{"1", "y", "enabled", ""} {
 		if got, err := FormatValue(k, []string{in}); err == nil {
 			t.Errorf("%q accepted as %q", in, got)
+		}
+	}
+}
+
+// A size takes the ZFS form only; another spelling names it.
+func TestFormatValueSize(t *testing.T) {
+	k, _ := FindKey("batch.max_bytes", false)
+	for in, want := range map[string]string{"512M": "512M", "1.5G": "1.5G", "4096": "4096", "0": "0", "1g": "1g", ".5K": ".5K"} {
+		if got, err := FormatValue(k, []string{in}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", in, got, err, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"512MiB": "batch.max_bytes: 512MiB, write it as 512M",
+		"1 GB":   "batch.max_bytes: 1 GB, write it as 1G",
+		"lots":   `batch.max_bytes: invalid value "lots", expected a size (e.g. 512M)`,
+	} {
+		if got, err := FormatValue(k, []string{in}); err == nil || err.Error() != want {
+			t.Errorf("%q: %q %v, want %q", in, got, err, want)
 		}
 	}
 }

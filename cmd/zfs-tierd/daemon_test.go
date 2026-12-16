@@ -233,7 +233,7 @@ func (h *harness) start(n *sdnotify.Notifier) {
 		},
 		move: func(ctx context.Context, cfg *config.Config, deadline time.Time, status func(string)) int {
 			h.runs <- deadline
-			status("moving tiertest/data 412.0 MiB / 1.5 GiB")
+			status("moving tiertest/data 412M / 1.50G")
 			if h.hang {
 				select {} // unkillable: ignores ctx
 			}
@@ -599,7 +599,7 @@ func TestDaemonNotify(t *testing.T) {
 		got = append(got, string(buf[:k]))
 	}
 	want := []string{"STATUS=recovering open windows", "READY=1", "STATUS=idle, next run 02:00",
-		"STATUS=run started", "STATUS=moving tiertest/data 412.0 MiB / 1.5 GiB", "STOPPING=1", "STATUS=stopping"}
+		"STATUS=run started", "STATUS=moving tiertest/data 412M / 1.50G", "STOPPING=1", "STATUS=stopping"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("notifications:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}

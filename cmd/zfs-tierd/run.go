@@ -335,7 +335,7 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 // enabled dataset of cfg until deadline. It logs
 // "run started" and "run finished" and returns the exit code of run-once
 // (runExit). status, if set, receives a short progress text ("[1/2] moving
-// tiertest/data 412.0 MiB / 1.5 GiB, total …") for the daemon's STATUS line. g
+// tiertest/data 412M / 1.50G, total …") for the daemon's STATUS line. g
 // is the guard of the correction of unfinished nights before (nil: a new
 // one). The run's summary (runSum) comes with ctx.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
@@ -698,14 +698,14 @@ func (r *runner) finish(ctx context.Context, prior int, fill string) int {
 }
 
 // finishedMsg is the closing line of a run, e.g.
-// "run finished: ok, moved 1203 files, 42.1 GiB in 1h12m".
+// "run finished: ok, moved 1203 files, 42.1G in 1h12m".
 func finishedMsg(head, result string, files int, bytes uint64, elapsed time.Duration) string {
 	s := head + ": " + strings.ReplaceAll(result, "_", " ")
 	if files > 0 {
-		return s + fmt.Sprintf(", moved %s, %s in %s", ui.Plural(files, "file"), mover.HumanBytes(bytes), ui.Duration(elapsed))
+		return s + fmt.Sprintf(", moved %s, %s in %s", ui.Plural(files, "file"), ui.Bytes(bytes), ui.Duration(elapsed))
 	}
 	if bytes > 0 {
-		return s + fmt.Sprintf(", moved %s in %s", mover.HumanBytes(bytes), ui.Duration(elapsed))
+		return s + fmt.Sprintf(", moved %s in %s", ui.Bytes(bytes), ui.Duration(elapsed))
 	}
 	return s + ", nothing moved in " + ui.Duration(elapsed)
 }
@@ -734,8 +734,8 @@ func planBytes(t *mover.Target, pd *planned) uint64 {
 }
 
 // statusLine is the daemon's STATUS while a dataset is moved, e.g.
-// "moving tiertest/data 412.0 MiB / 1.5 GiB", with the run's position
-// (pos, nil without) "[2/5] moving tank/data 1.2 / 5.0 GiB, total 3.4 / ~12.0 GiB".
+// "moving tiertest/data 412M / 1.50G", with the run's position
+// (pos, nil without) "[2/5] moving tank/data 1.20G / 5G, total 3.40G / ~12G".
 func statusLine(name string, p mover.Progress, pos *runPos) string {
 	head := ""
 	if pos != nil {

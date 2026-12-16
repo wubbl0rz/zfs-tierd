@@ -185,7 +185,7 @@ func schedule(covering bool) string {
 func daemonConfig(t *testing.T, ds, sched string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	c := fmt.Sprintf("schedule: %q\nbatch:\n  max_bytes: 32MiB\n  max_seconds: 5\ndatasets:\n  - name: %s\n    rules:\n      min_age: 0\n", sched, ds)
+	c := fmt.Sprintf("schedule: %q\nbatch:\n  max_bytes: 32M\n  max_seconds: 5\ndatasets:\n  - name: %s\n    rules:\n      min_age: 0\n", sched, ds)
 	if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
 		t.Fatal(err)
 	}

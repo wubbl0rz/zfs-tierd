@@ -526,7 +526,7 @@ func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	p("dataset add will run:\n")
 	for _, d := range toSet {
 		cmd := fmt.Sprintf("zfs set %s=%s %s", zfs.PropSpecialSmallBlocks, v, shell.Quote(d.name))
-		if d.ssb != "-" && d.ssb != "0" {
+		if d.ssb != "-" && d.ssb != ui.Prop(0) {
 			cmd += "   # now " + d.ssb
 		}
 		p("  %s\n", cmd)

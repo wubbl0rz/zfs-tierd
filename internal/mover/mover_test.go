@@ -219,14 +219,6 @@ func TestSplitUnits(t *testing.T) {
 	}
 }
 
-func TestHumanBytes(t *testing.T) {
-	for n, want := range map[uint64]string{0: "0 B", 1023: "1023 B", 1024: "1.0 KiB", 3 * M / 2: "1.5 MiB", 5 << 40: "5.0 TiB"} {
-		if got := HumanBytes(n); got != want {
-			t.Errorf("%d: %s", n, got)
-		}
-	}
-}
-
 // Every plan notes before the zdb run when dedup and block cloning in
 // the pool make the inventory need more than 512 MiB extra;
 // the cloned blocks are the ones just read (zdb -TTTT), the dedup table
@@ -241,9 +233,9 @@ func TestZdbExtraNote(t *testing.T) {
 	}{
 		{0, 0, ""},
 		{403000, 0, ""}, // just below 512 MiB
-		{404000, 0, "zdb needs about 512.8 MiB more RAM (dedup in tank)"},
+		{404000, 0, "zdb needs about 513M more RAM (dedup in tank)"},
 		{0, 3150000, ""},
-		{0, 6400000, "about 1.0 GiB more RAM (block cloning in tank)"},
+		{0, 6400000, "about 1.01G more RAM (block cloning in tank)"},
 		{1, 4000000, "(dedup and block cloning in tank)"},
 	} {
 		f := zfstest.New(t)

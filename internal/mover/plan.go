@@ -21,6 +21,7 @@ import (
 	"zfs-tierd/internal/rewrite"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -1265,7 +1266,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	for _, r := range []Reason{SkipPinned, SkipImmutable, SkipAppendOnly, SkipQuota, SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged,
 		SkipUnparseable, SkipIndirect, SkipLinkUnread, SkipSpace, SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned, SkipKept, SkipBudget} {
 		if t := s.SkippedTally(r); t.Files > 0 {
-			skipped = append(skipped, string(r), fmt.Sprintf("%d (%s)", t.Files, HumanBytes(t.Bytes)))
+			skipped = append(skipped, string(r), fmt.Sprintf("%d (%s)", t.Files, ui.Bytes(t.Bytes)))
 		}
 	}
 	if n := p.unreadable(); n > 0 {
@@ -1280,7 +1281,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	var shared []any
 	for _, r := range []Reason{SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned} {
 		if t := s.Shared[r]; t != nil && t.Files > 0 {
-			shared = append(shared, string(r), fmt.Sprintf("%d files (%s)", t.Files, HumanBytes(t.Bytes)))
+			shared = append(shared, string(r), fmt.Sprintf("%d files (%s)", t.Files, ui.Bytes(t.Bytes)))
 		}
 	}
 	// Groups: one line each on a terminal, move.files=… in text and JSON.
@@ -1288,14 +1289,14 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 		"dataset", p.Dataset.Name,
 		"members", len(p.Members),
 		"already_on_hdd", s.OnHDD.Files,
-		slog.Group("move", "files", len(s.Move), "bytes", HumanBytes(Bytes(s.Move)), "whole", whole, "partial", partial),
-		slog.Group("correct", "files", len(s.Correct), "bytes", HumanBytes(Bytes(s.Correct))),
+		slog.Group("move", "files", len(s.Move), "bytes", ui.Bytes(Bytes(s.Move)), "whole", whole, "partial", partial),
+		slog.Group("correct", "files", len(s.Correct), "bytes", ui.Bytes(Bytes(s.Correct))),
 		slog.Group("skipped", skipped...),
 		slog.Group("kept_shared", shared...),
 		slog.Group("durations", "inventory", p.InventoryTime.Round(time.Millisecond), "scan", p.ScanTime.Round(time.Millisecond)),
 	}
 	if g := growthOf(s.Move); g > 0 {
-		attrs = append(attrs, "stored_twice", HumanBytes(g))
+		attrs = append(attrs, "stored_twice", ui.Bytes(g))
 	}
 	if e.Target != nil {
 		attrs = append(attrs, "move_to", string(e.Target.To))
@@ -1317,10 +1318,10 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 		e.Log.Info(IndirectPoolMsg, "pool", p.Pool, "indirect_vdevs", len(p.Indirect))
 	}
 	if c := clonedOf(s.Move); c > 0 && !e.SkipCloned {
-		e.Log.Info(ClonedPlanMsg, "dataset", p.Dataset.Name, "bytes", HumanBytes(c))
+		e.Log.Info(ClonedPlanMsg, "dataset", p.Dataset.Name, "bytes", ui.Bytes(c))
 	}
 	if s.Indirect.Files > 0 {
-		e.Log.Warn(IndirectMsg, "dataset", p.Dataset.Name, "files", s.Indirect.Files, "bytes", HumanBytes(s.Indirect.Bytes),
+		e.Log.Warn(IndirectMsg, "dataset", p.Dataset.Name, "files", s.Indirect.Files, "bytes", ui.Bytes(s.Indirect.Bytes),
 			"fix", IndirectFix)
 	}
 	e.trackOpen(p)
@@ -1382,11 +1383,11 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	for i := range s.Move {
 		c := &s.Move[i]
-		e.Log.Debug("would move", "path", p.Abs(c), "bytes", HumanBytes(c.Bytes), "whole", c.Whole(), "ranges", len(c.Ranges))
+		e.Log.Debug("would move", "path", p.Abs(c), "bytes", ui.Bytes(c.Bytes), "whole", c.Whole(), "ranges", len(c.Ranges))
 	}
 	for i := range s.Correct {
 		c := &s.Correct[i]
-		e.Log.Debug("would bring back to SSD", "path", p.Abs(c), "bytes", HumanBytes(c.Bytes))
+		e.Log.Debug("would bring back to SSD", "path", p.Abs(c), "bytes", ui.Bytes(c.Bytes))
 	}
 }
 
@@ -1437,7 +1438,7 @@ func ZdbExtraNote(pool string, dedupEntries, clonedBlocks uint64) (msg string, a
 	default:
 		why = "block cloning"
 	}
-	msg = fmt.Sprintf("zdb needs about %s more RAM (%s in %s)", HumanBytes(extra), why, pool)
+	msg = fmt.Sprintf("zdb needs about %s more RAM (%s in %s)", ui.Bytes(extra), why, pool)
 	return msg, []any{"dedup_entries", dedupEntries, "cloned_blocks", clonedBlocks}, true
 }
 
@@ -1446,7 +1447,7 @@ const ZdbExtraFix = "systemctl edit zfs-tierd   # raise MemoryMax= if set"
 
 // BcloneAttrs are the log attributes of BcloneMsg.
 func BcloneAttrs(used, saved uint64) []any {
-	return []any{"bcloneused", HumanBytes(used), "bclonesaved", HumanBytes(saved)}
+	return []any{"bcloneused", ui.Bytes(used), "bclonesaved", ui.Bytes(saved)}
 }
 
 // growthOf sums the growth of cs (space guard).
@@ -1478,20 +1479,6 @@ const (
 	WindowOpenMsg = "tiering window still open"
 	WindowOpenFix = "zfs-tierd recover"
 )
-
-// HumanBytes formats a byte count with binary units.
-func HumanBytes(n uint64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := uint64(unit), 0
-	for m := n / unit; m >= unit && exp < 4; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTP"[exp])
-}
 
 // IsSkip reports whether err only means "skip this dataset".
 func IsSkip(err error) bool {

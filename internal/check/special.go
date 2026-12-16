@@ -13,9 +13,9 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/emergency"
-	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ssd"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -180,10 +180,10 @@ func wear(ctx context.Context, c *zfs.Client, pool string, vs []zfs.TopVdev, env
 			attrs = append(attrs, "percentage_used", w.PercentUsed)
 		}
 		if w.Written > 0 {
-			attrs = append(attrs, "written", mover.HumanBytes(w.Written))
+			attrs = append(attrs, "written", ui.Bytes(w.Written))
 		}
 		if daily > 0 {
-			attrs = append(attrs, "writes_per_day", mover.HumanBytes(uint64(daily)))
+			attrs = append(attrs, "writes_per_day", ui.Bytes(uint64(daily)))
 		}
 		years, basis, ok := ssd.YearsLeft(w, daily)
 		switch {

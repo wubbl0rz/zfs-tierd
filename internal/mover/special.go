@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -68,8 +69,8 @@ func (s Special) Full() bool { return s.Size > 0 && s.Alloc >= s.DataLimit() }
 
 // Attrs are the log attributes of s.
 func (s Special) Attrs() []any {
-	return []any{"special_used", HumanBytes(s.Alloc), "special_size", HumanBytes(s.Size),
-		"data_limit", fmt.Sprintf("%s (%.0f%%, %s=%g)", HumanBytes(s.DataLimit()), 100-s.ReservePct, ReserveParam, s.ReservePct)}
+	return []any{"special_used", ui.Bytes(s.Alloc), "special_size", ui.Bytes(s.Size),
+		"data_limit", fmt.Sprintf("%s (%.0f%%, %s=%g)", ui.Bytes(s.DataLimit()), 100-s.ReservePct, ReserveParam, s.ReservePct)}
 }
 
 // Messages about pinned data and the special class.
@@ -91,8 +92,8 @@ func PinnedFit(dataset string, pinned uint64, sp Special) *PatternMsg {
 		return nil
 	}
 	return &PatternMsg{Level: slog.LevelWarn, Msg: PinnedTooBigMsg,
-		Attrs: append([]any{"dataset", dataset, "pinned", HumanBytes(pinned)}, sp.Attrs()...),
-		Text:  fmt.Sprintf("%s (pinned %s, room %s)", PinnedTooBigMsg, HumanBytes(pinned), HumanBytes(sp.DataLimit()))}
+		Attrs: append([]any{"dataset", dataset, "pinned", ui.Bytes(pinned)}, sp.Attrs()...),
+		Text:  fmt.Sprintf("%s (pinned %s, room %s)", PinnedTooBigMsg, ui.Bytes(pinned), ui.Bytes(sp.DataLimit()))}
 }
 
 // specialFull reads the special class of p's pool now: true if it is

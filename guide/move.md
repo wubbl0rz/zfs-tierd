@@ -38,11 +38,11 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 and the HDDs, what moves, what is already there, open, pinned, young
 and other skipped files, the skipped files by reason as in
 [run-once](run-once.md) (`skipped: 1 open, 1 in snapshot, 2 in
-metadata`), an estimated time (at 100 MiB/s with the pauses of
+metadata`), an estimated time (at 100M/s with the pauses of
 `batch.max_open_ratio`), and the SSD fill before and after,
-in percent of its data limit (`SSD of tank: 33% → 41% of 2.9 GiB`).
+in percent of its data limit (`SSD of tank: 33% → 41% of 2.90G`).
 Then it asks, for example,
-`Move 3 files (1.2 GiB) to the HDDs? [y/N]`.
+`Move 3 files (1.20G) to the HDDs? [y/N]`.
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files.

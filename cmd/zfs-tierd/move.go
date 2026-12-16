@@ -146,9 +146,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	case asked:
 		// Planned again under the lock: the numbers that are moved now.
 		ov := makeOverview(target, plans)
-		log.Info("planned again under the mover lock", "files", ov.files, "bytes", mover.HumanBytes(ov.bytes))
+		log.Info("planned again under the mover lock", "files", ov.files, "bytes", ui.Bytes(ov.bytes))
 		if out != nil {
-			out.Println(fmt.Sprintf("planned again: %s, %s", ui.Plural(ov.files, "file"), mover.HumanBytes(ov.bytes)))
+			out.Println(fmt.Sprintf("planned again: %s, %s", ui.Plural(ov.files, "file"), ui.Bytes(ov.bytes)))
 		}
 	case !a.yes:
 		// The overview was shown before the lock: nothing to ask.
@@ -262,14 +262,14 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 	return 2, false
 }
 
-// moveQuestion is the question before a move: "Move 3 files (1.2 GiB)
+// moveQuestion is the question before a move: "Move 3 files (1.20G)
 // to the HDDs?".
 func moveQuestion(o overview, to mover.Tier) string {
 	where := "the HDDs"
 	if to == mover.ToSSD {
 		where = "the SSD"
 	}
-	return fmt.Sprintf("Move %s (%s) to %s?", ui.Plural(o.files, "file"), mover.HumanBytes(o.bytes), where)
+	return fmt.Sprintf("Move %s (%s) to %s?", ui.Plural(o.files, "file"), ui.Bytes(o.bytes), where)
 }
 
 // askStart asks question with "[y/N]" (on stdout, or stderr in log
@@ -489,7 +489,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		note("%s", l)
 	}
 	if o.shared > 0 {
-		note("%s shared with a snapshot or clone: stays", mover.HumanBytes(o.shared))
+		note("%s shared with a snapshot or clone: stays", ui.Bytes(o.shared))
 	}
 	if n := o.sum(func(x mover.TargetTally) int { return x.NoSpace }); n > 0 {
 		note("not enough space for %s: %s", ui.Plural(n, "file"), strings.Join(o.cuts, "; "))
@@ -498,7 +498,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	if o.bytes == 0 {
 		note("nothing to move")
 	} else {
-		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
+		note("%s, takes %s", ui.Bytes(o.bytes), roughly(took))
 	}
 	for _, l := range fillLines(plans, toSSD) {
 		note("%s", l)
@@ -533,12 +533,12 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		for i, it := range o.items {
 			x := o.tally[i]
 			log.Info("move overview", "target", it.Arg, "dataset", it.Dataset, "member", it.Member, "move_to", string(t.To),
-				"files", x.Files, "on_ssd", mover.HumanBytes(x.SSD), "on_hdd", mover.HumanBytes(x.HDD),
-				slog.Group("move", "files", x.Move.Files, "bytes", mover.HumanBytes(x.Move.Bytes)),
+				"files", x.Files, "on_ssd", ui.Bytes(x.SSD), "on_hdd", ui.Bytes(x.HDD),
+				slog.Group("move", "files", x.Move.Files, "bytes", ui.Bytes(x.Move.Bytes)),
 				"already_there", x.Already, "open", x.Open, "pinned", x.Pinned, "young", x.Young, "other", x.OtherCount(), "no_space", x.NoSpace,
 				"in_metadata", x.Metadata)
 		}
-		log.Info("move estimate", "move_to", string(t.To), "files", o.files, "bytes", mover.HumanBytes(o.bytes),
+		log.Info("move estimate", "move_to", string(t.To), "files", o.files, "bytes", ui.Bytes(o.bytes),
 			"windows", windows, "duration", roughly(took))
 		for _, l := range lines {
 			log.Info(l)
@@ -580,13 +580,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 }
 
 func overviewRow(name string, x mover.TargetTally) []string {
-	zero := func(n uint64) string {
-		if n == 0 {
-			return "0"
-		}
-		return mover.HumanBytes(n)
-	}
-	return []string{name, fmt.Sprint(x.Files), zero(x.SSD), zero(x.HDD), fmt.Sprint(x.Move.Files), zero(x.Move.Bytes),
+	return []string{name, fmt.Sprint(x.Files), ui.Bytes(x.SSD), ui.Bytes(x.HDD), fmt.Sprint(x.Move.Files), ui.Bytes(x.Move.Bytes),
 		fmt.Sprint(x.Already), fmt.Sprint(x.Open), fmt.Sprint(x.Pinned), fmt.Sprint(x.Young), fmt.Sprint(x.OtherCount() + x.NoSpace + x.Metadata)}
 }
 
@@ -602,7 +596,7 @@ func roughly(d time.Duration) string {
 }
 
 // fillLines are the SSD fill of each pool before and after the move, in
-// percent of its data limit: "SSD of tank: 33% → 41% of 2.9 GiB".
+// percent of its data limit: "SSD of tank: 33% → 41% of 2.90G".
 func fillLines(plans []*planned, toSSD bool) []string {
 	var pools []string
 	sps := map[string]mover.Special{}
@@ -632,7 +626,7 @@ func fillLines(plans []*planned, toSSD bool) []string {
 		after := sp
 		after.Alloc = uint64(max(int64(sp.Alloc)+delta[pool], 0))
 		ls = append(ls, fmt.Sprintf("SSD of %s: %.0f%% → %.0f%% of %s", pool,
-			emergency.FillPct(sp), emergency.FillPct(after), mover.HumanBytes(sp.DataLimit())))
+			emergency.FillPct(sp), emergency.FillPct(after), ui.Bytes(sp.DataLimit())))
 	}
 	return ls
 }

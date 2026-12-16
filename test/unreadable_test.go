@@ -42,7 +42,7 @@ func TestUnreadableDir(t *testing.T) {
 	dr := cliEnv(t, env, nil, "--config", cfg, "run-once", "--dry-run")
 	expect("dry run", dr)
 	if p := dr.must(t, "plan"); dr.code != 0 || p.num("move.files") != 1 || p.num("skipped.unreadable") != 1 ||
-		p.str("skipped.link_unreadable") != "1 (1.0 MiB)" {
+		p.str("skipped.link_unreadable") != "1 (1M)" {
 		t.Errorf("dry run exit %d, plan %v", dr.code, p)
 	}
 	r := cliEnv(t, env, nil, "--config", cfg, "--now", "run-once")

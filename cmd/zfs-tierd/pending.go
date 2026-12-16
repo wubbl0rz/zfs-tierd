@@ -161,7 +161,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 			}
 			if out != nil && err == nil {
 				out.Println(fmt.Sprintf("%s: unfinished night corrected: %s back to the SSD (%s)",
-					ds, ui.Plural(res.Corrected.Files, "file"), mover.HumanBytes(res.Corrected.Bytes)))
+					ds, ui.Plural(res.Corrected.Files, "file"), ui.Bytes(res.Corrected.Bytes)))
 			}
 			if ps != nil {
 				break
@@ -423,7 +423,7 @@ func finishMarked(ctx context.Context, log *slog.Logger, c *zfs.Client, store ni
 		return
 	}
 	log.Info(mover.MarkerDoneMsg, "dataset", tree, "members", done,
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", mover.HumanBytes(res.Corrected.Bytes)))
+		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)))
 	if err := c.ClearPending(ctx, done); err != nil {
 		fix := make([]string, len(done))
 		for i, d := range done {

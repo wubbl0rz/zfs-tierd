@@ -95,7 +95,7 @@ func fillSpecial(t *testing.T, pool, mp string, pct float64) int {
 func emgConfig(t *testing.T, ds, emergency string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	c := fmt.Sprintf("schedule: %q\nbatch:\n  max_bytes: 16MiB\n  max_seconds: 5\n  max_open_ratio: 1\n"+
+	c := fmt.Sprintf("schedule: %q\nbatch:\n  max_bytes: 16M\n  max_seconds: 5\n  max_open_ratio: 1\n"+
 		"emergency:\n%s\ndatasets:\n  - name: %s\n    ssd_value: 1M\n    rules:\n      min_age: 24h\n", schedule(false), emergency, ds)
 	if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
 		t.Fatal(err)

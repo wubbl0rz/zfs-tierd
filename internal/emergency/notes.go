@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"zfs-tierd/internal/logx"
-	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/ui"
 )
 
 // Note is a finding about a pool for check and the nightly log: most
@@ -68,7 +68,7 @@ func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
 			fix = append(fix, NoProgressFix(d))
 		}
 		out = append(out, Note{Level: slog.LevelWarn, Msg: NoProgressMsg,
-			Attrs: []any{"pool", pool, "started", r.Started.Format(logx.Minute), "moved", mover.HumanBytes(r.Moved),
+			Attrs: []any{"pool", pool, "started", r.Started.Format(logx.Minute), "moved", ui.Bytes(r.Moved),
 				"fill_before", pct(r.FillBefore), "fill_after", pct(r.FillAfter)},
 			Fix: fix})
 	}
@@ -171,8 +171,8 @@ func (s *State) trend(pool string) []Note {
 	var out []Note
 	if t.PerDay > 0 && t.Room > 0 {
 		hours := t.RoomDays * 24
-		attrs := []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(t.PerDay)),
-			"room_after_night", mover.HumanBytes(uint64(t.Room))}
+		attrs := []any{"pool", pool, "growth_per_day", ui.Bytes(uint64(t.PerDay)),
+			"room_after_night", ui.Bytes(uint64(t.Room))}
 		if hours < 24 {
 			out = append(out, Note{Level: slog.LevelWarn, Msg: FillDayMsg,
 				Attrs: append(attrs, "full_after", fmt.Sprintf("%.0fh", hours)),
@@ -184,7 +184,7 @@ func (s *State) trend(pool string) []Note {
 	}
 	if t.NightPerDay > 0 {
 		n := Note{Level: slog.LevelInfo, Msg: FillTrendMsg,
-			Attrs: []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(t.NightPerDay)),
+			Attrs: []any{"pool", pool, "growth_per_day", ui.Bytes(uint64(t.NightPerDay)),
 				"full_in_days", fmt.Sprintf("%.0f", t.FullDays), "nights", t.Nights}}
 		if t.FullDays < TrendWarnDays {
 			n.Level = slog.LevelWarn

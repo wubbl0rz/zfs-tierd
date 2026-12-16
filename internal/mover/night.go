@@ -12,6 +12,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/night"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -271,7 +272,7 @@ func (e *Env) CorrectPending(ctx context.Context, d config.Dataset, configured [
 		res.Stopped = "unfinished"
 	}
 	e.Log.Info("correction of the unfinished night done", "dataset", d.Name,
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", HumanBytes(res.Corrected.Bytes)),
+		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
 		"finished", finished)
 	return res, nil
 }

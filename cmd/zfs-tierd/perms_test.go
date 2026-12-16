@@ -109,3 +109,14 @@ func TestInvalidConfigFix(t *testing.T) {
 		t.Errorf("got\n%s", got)
 	}
 }
+
+// A size not in ZFS form names its key, the ZFS form and config edit.
+func TestSizeConfigError(t *testing.T) {
+	path := writeConfigFile(t, "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 512MiB\ndatasets: []\n", 0o600)
+	var b bytes.Buffer
+	loadConfig(slog.New(logx.NewPretty(&b, slog.LevelWarn, false)), path, t.TempDir())
+	// HasSuffix: the first load in a test binary may warn about the binary.
+	if got, want := b.String(), "error: "+path+": line 3: batch.max_bytes: 512MiB, write it as 512M\n  zfs-tierd config edit\n"; !strings.HasSuffix(got, "\n"+want) && got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}

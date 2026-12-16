@@ -281,7 +281,7 @@ func TestSigtermAfterFailure(t *testing.T) {
 	writeRandom(t, mp+"/huge.bin", 300*MiB)
 	poolSync(t)
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32MiB\n  max_seconds: 5\ndatasets:\n" +
+	c := "schedule: \"02:00-06:00\"\nbatch:\n  max_bytes: 32M\n  max_seconds: 5\ndatasets:\n" +
 		"  - name: " + itPool(t) + "/it-sigfail-missing\n    rules:\n      min_age: 0\n" +
 		"  - name: " + ds + "\n    rules:\n      min_age: 0\n"
 	if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
@@ -331,7 +331,7 @@ func TestChangedBigFile(t *testing.T) {
 
 	r := runOnce(t, cfg)
 	p := r.must(t, "plan")
-	if p.num("move.partial") != 1 || p.str("move.bytes") != "2.0 MiB" {
+	if p.num("move.partial") != 1 || p.str("move.bytes") != "2M" {
 		t.Errorf("plan: %v", p)
 	}
 	if pl := placement(t, ds, mp)["big.bin"]; pl != onHDD {

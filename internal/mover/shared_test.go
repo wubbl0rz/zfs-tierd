@@ -82,7 +82,7 @@ func TestSharedOf(t *testing.T) {
 		t.Errorf("clone notes %+v", notes)
 	}
 	notes = sh["tank/data"].Notes("tank/data", t0.Add(25*time.Hour))
-	if len(notes) != 2 || notes[0].Msg != SnapshotsMsg || !strings.Contains(notes[0].Text(), "used_by_snapshots: 1.0 MiB; newest: 24h ago; oldest: 25h ago; snapshot_shared: skip") ||
+	if len(notes) != 2 || notes[0].Msg != SnapshotsMsg || !strings.Contains(notes[0].Text(), "used_by_snapshots: 1M; newest: 24h ago; oldest: 25h ago; snapshot_shared: skip") ||
 		notes[1].Msg != SnapSkipMsg {
 		t.Errorf("snapshot notes %+v", notes)
 	}

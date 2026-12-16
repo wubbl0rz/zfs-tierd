@@ -19,7 +19,7 @@ import (
 // pendingRules: new.bin (256K) stays where it is by min_size, so no
 // later night moves or corrects it from the inventory; a.bin (1 MiB) is
 // moved and opens a window.
-const pendingRules = "    rules:\n      min_age: 0\n      min_size: 512KiB\n"
+const pendingRules = "    rules:\n      min_age: 0\n      min_size: 512K\n"
 
 // pendingSetup creates the dataset with a.bin and returns it.
 func pendingSetup(t *testing.T, name string) (ds, mp, cfg string) {
