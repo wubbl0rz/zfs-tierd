@@ -21,12 +21,14 @@ directory; it runs no `zdb` and reads no files of the datasets.
 - the daemon (`systemctl` state and status line, or the daemon lock
   without systemd), a run in progress, the schedule and the next window;
 - the number of configured datasets;
-- open windows, correction markers and unfinished nights, if any.
+- open windows, correction markers and unfinished nights, if any;
+- the paths moved to the SSD by hand, if any (see below).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
 - `--days N`: also list the runs of the last N days
+- `-v, --verbose`: list every file
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -38,14 +40,42 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 - `WRITES/DAY`: what stays on the SSD per day between two nightly runs.
 - `ROOM`: how many days of such writes fit after the last nightly run;
   under one day, emergency runs follow.
-- `FULL IN`: when the fill left after the nightly runs reaches the data
-  limit at its trend (3 runs over 2 days needed); `not growing` if it
-  does not grow.
+- `SSD FULL`: when the fill left after the nightly runs reaches the
+  data limit at its trend (`in ~12 days`); `not growing` if it does not
+  grow, `full` if no room is left.
 - `EMERGENCY RUNS`: count in the last 7 days (or `--days N`), with the
   last one and its outcome.
 
-`-` means not enough samples yet: they are taken before and after every
-nightly run. `check` and the nightly log report the same trend.
+The samples are taken before and after every nightly run. Until there
+are enough, a cell says how many nightly runs are still missing
+(`after 2 nights`): `WRITES/DAY` and `ROOM` need two runs, `SSD FULL`
+three runs over two days. `WRITES/DAY` is `none` if nothing stays on
+the SSD between the runs; `ROOM` is then `-`. `check` and the nightly
+log report the same trend.
+
+## Daemon
+
+- `active: idle, next run 02:00`: the status line of the running daemon.
+- `not running; start it: systemctl enable --now zfs-tierd`: the unit
+  is installed but stopped (`failed; ...` after a failure).
+- `not running (no zfs-tierd.service; see the install guide)`: the
+  binary runs without its unit.
+- `running (pid N)`: a daemon runs outside systemd.
+
+The unit comes with the package; see [install](install.md).
+
+## Moved to the SSD by hand
+
+```
+moved to the SSD by hand:  3 paths; first back to the HDDs on Fri 18 Dec 02:00
+```
+
+The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
+window after the earliest of them expires (`moved back` when they all
+expire together). Expired entries are not counted. `-v` lists every
+path with its window. No size: status does not look at the paths.
+A keep list that cannot be read is one warning; the nightly runs ignore
+it too.
 
 ## Results
 
@@ -69,6 +99,7 @@ one run; its after hook gets the same result and counts (see
 ```
 zfs-tierd status
 zfs-tierd status --days 7   # also list the runs of a week
+zfs-tierd status -v         # also list the paths moved to the SSD
 zfs-tierd status --log-format json
 ```
 

@@ -218,7 +218,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		if !ok {
 			return 1
 		}
-		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days)
+		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days, o.verbose)
 	case "run-once":
 		if o.dryRun {
 			// --now is accepted and has no effect: a dry run ignores the window.

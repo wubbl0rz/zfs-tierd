@@ -81,6 +81,13 @@ func pct(f float64) string { return fmt.Sprintf("%.0f%%", f) }
 // MinTrendSpan: the fill trend needs samples over at least this time.
 const MinTrendSpan = 6 * time.Hour
 
+// MinTrendNights and MinTrendDays: the trend of the fill left after the
+// runs needs that many runs over that many days.
+const (
+	MinTrendNights = 3
+	MinTrendDays   = 2
+)
+
 // TrendWarnDays: a growing low point that reaches the data limit in
 // fewer days is a warning, else a note.
 const TrendWarnDays = 30
@@ -90,17 +97,22 @@ const TrendWarnDays = 30
 type Trend struct {
 	// PerDay is the daily growth between the end of a nightly run and
 	// the start of the next one (the writes of a day that stay on the
-	// SSD) in bytes, 0 if unknown; RoomDays is how many days of such
-	// writes fit into Room, the room left after the last run.
-	PerDay   float64
-	Room     int64
-	RoomDays float64
+	// SSD) in bytes, 0 if unknown or not growing; RoomDays is how many
+	// days of such writes fit into Room, the room left after the last
+	// run (0 if Room is not positive). WriteSpan is the time between
+	// runs PerDay is measured over.
+	PerDay    float64
+	Room      int64
+	RoomDays  float64
+	WriteSpan time.Duration
 	// NightPerDay is the daily growth of the fill left after the runs
 	// (at least 3 runs over 2 days), 0 if unknown or not growing;
 	// FullDays is when it reaches the data limit.
 	NightPerDay float64
 	FullDays    float64
 	Nights      int
+	// Span is the time from the first to the last sample after a run.
+	Span time.Duration
 }
 
 // Trend computes the fill trend of pool; false without a sample after a
@@ -129,15 +141,18 @@ func (s *State) Trend(pool string) (Trend, bool) {
 		return Trend{}, false
 	}
 	last := afters[len(afters)-1]
-	t := Trend{Room: int64(last.Limit) - int64(last.Alloc), Nights: len(afters)}
-	if span >= MinTrendSpan && grow > 0 && t.Room > 0 {
+	t := Trend{Room: int64(last.Limit) - int64(last.Alloc), Nights: len(afters),
+		WriteSpan: span, Span: last.Time.Sub(afters[0].Time)}
+	if span >= MinTrendSpan && grow > 0 {
 		t.PerDay = float64(grow) / span.Hours() * 24
-		t.RoomDays = float64(t.Room) / t.PerDay
+		if t.Room > 0 {
+			t.RoomDays = float64(t.Room) / t.PerDay
+		}
 	}
-	if len(afters) >= 3 {
+	if len(afters) >= MinTrendNights {
 		first := afters[0]
 		days := last.Time.Sub(first.Time).Hours() / 24
-		if days >= 2 && last.Alloc > first.Alloc && t.Room > 0 {
+		if days >= MinTrendDays && last.Alloc > first.Alloc && t.Room > 0 {
 			t.NightPerDay = float64(last.Alloc-first.Alloc) / days
 			t.FullDays = float64(t.Room) / t.NightPerDay
 		}
@@ -154,7 +169,7 @@ func (s *State) trend(pool string) []Note {
 		return nil
 	}
 	var out []Note
-	if t.PerDay > 0 {
+	if t.PerDay > 0 && t.Room > 0 {
 		hours := t.RoomDays * 24
 		attrs := []any{"pool", pool, "growth_per_day", mover.HumanBytes(uint64(t.PerDay)),
 			"room_after_night", mover.HumanBytes(uint64(t.Room))}

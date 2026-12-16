@@ -39,11 +39,15 @@
   or fails the run: a failure, a timeout (`hooks.timeout`, default 60 s;
   its process group is killed) or an unsafe script is a warning. `check`
   warns about a hook that would be skipped.
-- New command `zfs-tierd status [--days N]`: one screen with the SSD fill
-  per pool against its data limit and when it fills up (from the fill
-  trend `check` reports), the emergency runs, the last run (kind,
-  result, moved, skipped, errors, duration), the daemon, the next window,
-  open windows and correction markers; `--days N` lists the runs of the
+- New command `zfs-tierd status [--days N] [-v]`: one screen with the SSD
+  fill per pool against its data limit and when it fills up (`SSD FULL`:
+  `in ~12 days`, `not growing`, or `after 2 nights` while the fill trend
+  `check` reports still lacks nightly runs), the emergency runs, the last
+  run (kind, result, moved, skipped, errors, duration), the daemon (with
+  `systemctl enable --now zfs-tierd` when the unit is installed but
+  stopped), the next window, open windows, correction markers and the
+  paths moved to the SSD by `move --to ssd` with the night they go back
+  (`-v`: every path); `--days N` lists the runs of the
   last N days. `run-once` and the daemon (emergency runs included) keep
   the last 200 runs of up to 90 days in `runs.jsonl` in the state
   directory.

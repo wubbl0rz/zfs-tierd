@@ -279,3 +279,27 @@ func TestTrend(t *testing.T) {
 		t.Errorf("notes and trend differ: %v", ns)
 	}
 }
+
+// The spans status uses to say how many nights the forecast still
+// needs; the daily writes are known even when no room is left.
+func TestTrendSpans(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	const gib = 1 << 30
+	const day = 24 * time.Hour
+	s := &State{}
+	lim := uint64(50 * gib)
+	for i, a := range []uint64{40, 50} {
+		night := now.Add(time.Duration(i-2) * day)
+		s.AddSample("tank", Sample{Time: night.Add(-time.Hour), When: SampleBefore, Alloc: (a + 10) * gib, Limit: lim})
+		s.AddSample("tank", Sample{Time: night, When: SampleAfter, Alloc: a * gib, Limit: lim})
+	}
+	tr, ok := s.Trend("tank")
+	if !ok || tr.Span != day || tr.WriteSpan != 23*time.Hour || tr.Room != 0 || tr.PerDay <= 0 || tr.RoomDays != 0 {
+		t.Fatalf("trend %+v %v", tr, ok)
+	}
+	for _, n := range s.Notes("tank", nil, now) {
+		if n.Msg == FillDayMsg || n.Msg == FillDaysMsg {
+			t.Errorf("room note without room: %v", n)
+		}
+	}
+}
