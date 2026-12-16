@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `status --short`: one line per pool for MOTD, tmux or a status bar
+  (`tank: SSD 62%, last run ok 41.0 GiB, next Thu 17 Dec 02:00`);
+  trouble shows as words on the line (`full`, `last run failed`,
+  `daemon failed`, `open window`, `state unreadable`).
 - Shorter messages without explaining asides (STYLE rule 8):
   `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
   `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`

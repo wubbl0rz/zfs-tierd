@@ -60,6 +60,7 @@ type opts struct {
 	yes, dryRun bool
 	guide       bool // help --guide
 	days        int  // status --days
+	short       bool // status --short
 }
 
 func run(args []string) int {
@@ -228,6 +229,9 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
 			return 1
+		}
+		if o.short {
+			return cmdStatusShort(ctx, log, os.Stdout, newZFS(log), cfg, o.lock)
 		}
 		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days, o.verbose)
 	case "run-once":
@@ -622,6 +626,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.BoolVar(&o.emergency, flagEmergency.name, false, "")
 	fs.BoolVar(&o.guide, flagGuide.name, false, "")
 	fs.IntVar(&o.days, flagDays.name, 0, "")
+	fs.BoolVar(&o.short, flagShort.name, false, "")
 	var minAge string
 	fs.StringVar(&minAge, flagMinAge.name, "", "")
 	var help, showVersion bool
@@ -691,6 +696,10 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, fmt.Sprintf("%s needs %s", c.fullName(), c.args)), true
 	case flagSet(fs, flagDays.name) && o.days < 1:
 		return o, usageError(stderr, c, "--days must be at least 1"), true
+	case o.short && flagSet(fs, flagDays.name):
+		return o, usageError(stderr, c, "--short and --days exclude each other: drop one"), true
+	case o.short && o.verbose:
+		return o, usageError(stderr, c, fmt.Sprintf("--short and %s exclude each other: drop one", verboseSpelling(fs))), true
 	case o.recoverInterval < time.Second:
 		return o, usageError(stderr, c, "--recover-interval must be at least 1s"), true
 	case c.name == "completion" && len(o.args) != 1:
@@ -762,6 +771,14 @@ func flagSet(fs *flag.FlagSet, name string) bool {
 	set := false
 	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
 	return set
+}
+
+// verboseSpelling is -v or --verbose, as given.
+func verboseSpelling(fs *flag.FlagSet) string {
+	if flagSet(fs, flagVerbose.name) {
+		return "--verbose"
+	}
+	return "-v"
 }
 
 // flagSpelling returns "-v" for one-letter flags, "--name" otherwise.
