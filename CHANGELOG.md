@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The memory sizing in guide/daemon.md and the unit counts the files of
+  all pools together: a run holds the inventories of all pools at once.
 - Messages, help and guides follow STYLE.md more closely:
   - One word per thing: the paths of `move --to ssd` are `kept on SSD`
     in `status`, `explain`, the `skipped:` line and the log; the
