@@ -245,8 +245,9 @@ emergency runs, the daemon and the next window. Change nothing.`,
 		examples: []string{
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",
+			"zfs-tierd status -v         # also list the paths moved to the SSD",
 		},
-		flags: []flagSpec{flagDays},
+		flags: []flagSpec{flagDays, flagVerbose},
 	},
 	{
 		name:  "daemon",

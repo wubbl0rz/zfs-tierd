@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,7 +35,9 @@ type statusInfo struct {
 	last *runlog.Run
 	// days > 0: runs are those of the last days days.
 	days int
-	runs []runlog.Run
+	// verbose: list every path of the keep list.
+	verbose bool
+	runs    []runlog.Run
 	// The daemon and the schedule.
 	daemon                  daemonState
 	runPID                  int
@@ -44,6 +48,9 @@ type statusInfo struct {
 	datasets, disabled      int
 	windows, markers, night []string
 	badNights               []string
+	// kept is the keep list of move --to ssd, unexpired entries, by
+	// the time they go back to the HDDs.
+	kept []keptPath
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -58,11 +65,19 @@ type poolStatus struct {
 	emergency []emergency.Run // within emergencyDays, oldest first
 }
 
+// keptPath is one entry of the keep list: the path moved to the SSD by
+// hand and the first window after the entry expires.
+type keptPath struct {
+	path string
+	back time.Time
+}
+
 // daemonState is what systemd and the daemon lock tell.
 type daemonState struct {
 	// unit: systemd knows zfs-tierd.service; active is its ActiveState,
-	// text its StatusText.
-	unit         bool
+	// text its StatusText. noUnit: there is no zfs-tierd.service (or no
+	// systemd at all).
+	unit, noUnit bool
 	active, text string
 	// pid of the process holding the daemon lock (running).
 	pid     int
@@ -114,7 +129,7 @@ func parseShow(b []byte) map[string]string {
 // cmdStatus shows the SSD fill and its forecast per pool, the last run,
 // the daemon and the schedule; with days > 0 also the runs of the last
 // days days. Exit 1 if a state file cannot be read.
-func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string, days int) int {
+func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string, days int, verbose bool) int {
 	src := statusSources{
 		special:  func(ctx context.Context, pool string) (mover.Special, error) { return readSpecial(ctx, c, pool) },
 		windows:  c.OpenWindows,
@@ -123,12 +138,13 @@ func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 		holder:   func(p string) (int, bool) { return runActive(log, p) },
 		lockPath: lockPath,
 	}
-	return statusWith(ctx, log, out, cfg, src, days, time.Now())
+	return statusWith(ctx, log, out, cfg, src, days, verbose, time.Now())
 }
 
 // statusWith is status with the readers src at now.
-func statusWith(ctx context.Context, log *slog.Logger, out *ui.Out, cfg *config.Config, src statusSources, days int, now time.Time) int {
+func statusWith(ctx context.Context, log *slog.Logger, out *ui.Out, cfg *config.Config, src statusSources, days int, verbose bool, now time.Time) int {
 	si := gatherStatus(ctx, log, cfg, src, days, now)
+	si.verbose = verbose
 	if out != nil {
 		printStatus(out, si)
 	} else {
@@ -185,9 +201,12 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		si.runs = runlog.Since(runs, now.Add(-time.Duration(days)*24*time.Hour))
 	}
 
-	if m, err := src.systemd(ctx); err == nil && m["LoadState"] == "loaded" {
+	switch m, err := src.systemd(ctx); {
+	case err == nil && m["LoadState"] == "loaded":
 		si.daemon.unit, si.daemon.active, si.daemon.text = true, m["ActiveState"], m["StatusText"]
-	} else if err != nil {
+	case err == nil && m["LoadState"] == "not-found", errors.Is(err, exec.ErrNotFound):
+		si.daemon.noUnit = true
+	case err != nil:
 		log.Debug("cannot ask systemd about zfs-tierd.service", "err", err)
 	}
 	si.daemon.pid, si.daemon.running = src.holder(filepath.Join(filepath.Dir(src.lockPath), daemonLockName))
@@ -222,6 +241,17 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 			si.markers = append(si.markers, m.Dataset)
 		}
 	}
+	// The keep list is only read: its paths are not looked at, so no size.
+	keep, err := mover.LoadKeep(cfg.StateDir)
+	if err != nil {
+		log.Warn(mover.KeepUnreadableMsg, "err", err)
+	}
+	for _, e := range keep {
+		if !e.Until.Before(now) {
+			si.kept = append(si.kept, keptPath{path: e.Path, back: movesAt(cfg.Schedule, e.Until, now)})
+		}
+	}
+	slices.SortStableFunc(si.kept, func(a, b keptPath) int { return a.back.Compare(b.back) })
 	nights, bad, err := night.Store{Dir: cfg.StateDir}.All()
 	if err != nil {
 		si.errs = append(si.errs, err)
@@ -259,36 +289,70 @@ func (ps poolStatus) fillText() string {
 	return fmt.Sprintf("%.0f%% of %s", emergency.FillPct(ps.sp), mover.HumanBytes(ps.sp.DataLimit()))
 }
 
-// writesText, roomText and fullText are the forecast cells; "-"
-// without enough samples.
+// writesText, roomText and fullText are the forecast cells: a value,
+// or how many nightly runs it still needs ("after 2 nights").
 func (ps poolStatus) writesText() string {
-	if !ps.hasTrend || ps.trend.PerDay <= 0 {
-		return "-"
+	if n := ps.writeNights(); n > 0 {
+		return nightsText(n)
+	}
+	if ps.trend.PerDay <= 0 {
+		return "none"
 	}
 	return mover.HumanBytes(uint64(ps.trend.PerDay))
 }
 
+// roomText is "-" when nothing stays on the SSD by day: no days to
+// count, and WRITES/DAY already says "none".
 func (ps poolStatus) roomText() string {
-	if !ps.hasTrend || ps.trend.PerDay <= 0 {
+	switch n := ps.writeNights(); {
+	case n > 0:
+		return nightsText(n)
+	case ps.trend.Room <= 0:
+		return "none"
+	case ps.trend.PerDay <= 0:
 		return "-"
 	}
 	return daysText(ps.trend.RoomDays)
 }
 
 func (ps poolStatus) fullText() string {
+	switch n := ps.fullNights(); {
+	case ps.hasTrend && ps.trend.Room <= 0:
+		return "full"
+	case n > 0:
+		return nightsText(n)
+	case ps.trend.NightPerDay <= 0:
+		return "not growing"
+	}
+	return "in ~" + daysText(ps.trend.FullDays)
+}
+
+// writeNights is how many nightly runs WRITES/DAY still needs: the
+// writes are measured from the end of one run to the start of the next.
+func (ps poolStatus) writeNights() int {
 	switch {
 	case !ps.hasTrend:
-		return "-"
-	case ps.trend.Room <= 0:
-		return "full"
-	case ps.trend.NightPerDay <= 0:
-		if ps.trend.Nights >= 3 {
-			return "not growing"
-		}
-		return "-"
+		return 2
+	case ps.trend.WriteSpan < emergency.MinTrendSpan:
+		return 1
 	}
-	return "~" + daysText(ps.trend.FullDays)
+	return 0
 }
+
+// fullNights is how many nightly runs SSD FULL still needs, one a day.
+func (ps poolStatus) fullNights() int {
+	if !ps.hasTrend {
+		return emergency.MinTrendNights
+	}
+	n := emergency.MinTrendNights - ps.trend.Nights
+	if short := time.Duration(emergency.MinTrendDays)*24*time.Hour - ps.trend.Span; short > 0 {
+		n = max(n, int((short+24*time.Hour-1)/(24*time.Hour)))
+	}
+	return max(n, 0)
+}
+
+// nightsText is "after 2 nights".
+func nightsText(n int) string { return "after " + ui.Plural(n, "night") }
 
 // daysText is "0.4 days", "12 days".
 func daysText(d float64) string {
@@ -318,22 +382,57 @@ func runText(r runlog.Run) string {
 		ui.Plural(r.Files, "file"), mover.HumanBytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
 }
 
-// daemonText describes the daemon: "active: idle, next run 02:00",
-// "not running".
-func (si *statusInfo) daemonText() string {
+// startFix starts the installed but stopped daemon.
+const startFix = "systemctl enable --now zfs-tierd"
+
+// noUnitText is the daemon of a binary installed without its unit.
+const noUnitText = "not running (no zfs-tierd.service; see the install guide)"
+
+// daemonState describes the daemon: "active: idle, next run 02:00",
+// "not running"; fix is the command that starts it, if it applies.
+func (si *statusInfo) daemonState() (state, fix string) {
 	d := si.daemon
 	switch {
 	case d.unit && d.active == "active" && d.text != "":
-		return "active: " + d.text
+		return "active: " + d.text, ""
 	case d.unit && d.running:
-		return fmt.Sprintf("%s, running outside systemd (pid %d)", d.active, d.pid)
+		return fmt.Sprintf("%s, running outside systemd (pid %d)", d.active, d.pid), ""
+	case d.unit && d.active == "inactive":
+		return "not running", startFix
+	case d.unit && d.active == "failed":
+		return "failed", startFix
 	case d.unit:
-		return d.active
+		return d.active, ""
 	case d.running:
-		return fmt.Sprintf("running (pid %d)", d.pid)
+		return fmt.Sprintf("running (pid %d)", d.pid), ""
 	}
-	return "not running"
+	return "not running", ""
 }
+
+// daemonText is the daemon line: the state and how to start it.
+func (si *statusInfo) daemonText() string {
+	state, fix := si.daemonState()
+	switch {
+	case fix != "":
+		return state + "; start it: " + fix
+	case si.daemon.noUnit && !si.daemon.running:
+		return noUnitText
+	}
+	return state
+}
+
+// keptText is "3 paths; moved back to the HDDs on Fri 18 Dec 02:00".
+func (si *statusInfo) keptText() string {
+	first := si.kept[0].back
+	when := "moved back"
+	if !si.kept[len(si.kept)-1].back.Equal(first) {
+		when = "first back"
+	}
+	return fmt.Sprintf("%s; %s to the HDDs on %s", ui.Plural(len(si.kept), "path"), when, first.Format(explainWhen))
+}
+
+// keptMsg names the keep list on the status screen and in the log.
+const keptMsg = "moved to the SSD by hand"
 
 // scheduleText is "02:00-06:00, next window 2026-12-16 02:00" or
 // "02:00-06:00, in the window until 06:00".
@@ -363,7 +462,7 @@ func printStatus(out *ui.Out, si *statusInfo) {
 			rows[i] = []string{ps.pool, ps.fillText(), ps.writesText(), ps.roomText(), ps.fullText(), ps.emergencyText()}
 		}
 		out.NewTable(ui.Col{Name: "POOL"}, ui.Col{Name: "SSD FILL"}, ui.Col{Name: "WRITES/DAY", Right: true},
-			ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "FULL IN", Right: true},
+			ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "SSD FULL", Right: true},
 			ui.Col{Name: fmt.Sprintf("EMERGENCY RUNS (%dD)", si.emergencyDays)}).Rows(rows)
 		out.Println("")
 	}
@@ -389,12 +488,28 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	for _, p := range si.night {
 		kv = append(kv, [2]string{"unfinished night", p + ": corrected at the next run"})
 	}
+	if len(si.kept) > 0 {
+		kv = append(kv, [2]string{keptMsg, si.keptText()})
+		if si.verbose {
+			dw := 0
+			for _, k := range si.kept {
+				dw = max(dw, len(k.back.Format(explainWhen)))
+			}
+			for _, k := range si.kept {
+				kv = append(kv, [2]string{"", fmt.Sprintf("%-*s  %s", dw, k.back.Format(explainWhen), k.path)})
+			}
+		}
+	}
 	w := 0
 	for _, l := range kv {
 		w = max(w, len(l[0])+1)
 	}
 	for _, l := range kv {
-		out.Printf("%-*s  %s\n", w, l[0]+":", ui.Safe(l[1]))
+		k := l[0]
+		if k != "" {
+			k += ":"
+		}
+		out.Printf("%-*s  %s\n", w, k, ui.Safe(l[1]))
 	}
 	if si.days == 0 {
 		return
@@ -424,10 +539,16 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		if ps.err != nil {
 			attrs = append(attrs, "err", ps.err)
 		}
-		if ps.hasTrend && ps.trend.PerDay > 0 {
-			attrs = append(attrs, "writes_per_day", ps.writesText(), "room_days", fmt.Sprintf("%.1f", ps.trend.RoomDays))
+		// The words of the screen, and the numbers when known.
+		attrs = append(attrs, "writes_per_day", ps.writesText())
+		if r := ps.roomText(); r != "-" {
+			attrs = append(attrs, "room", r)
 		}
-		if ps.hasTrend && ps.trend.NightPerDay > 0 {
+		if ps.trend.RoomDays > 0 && ps.writeNights() == 0 {
+			attrs = append(attrs, "room_days", fmt.Sprintf("%.1f", ps.trend.RoomDays))
+		}
+		attrs = append(attrs, "ssd_full", ps.fullText())
+		if ps.trend.NightPerDay > 0 && ps.fullNights() == 0 {
 			attrs = append(attrs, "full_in_days", fmt.Sprintf("%.0f", ps.trend.FullDays))
 		}
 		attrs = append(attrs, "emergency_runs", len(ps.emergency), "emergency_days", si.emergencyDays)
@@ -442,7 +563,15 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	} else {
 		log.Info("last run", runAttrs(*si.last)...)
 	}
-	attrs := []any{"daemon", si.daemonText(), "schedule", si.schedule, "datasets", si.datasets, "disabled", si.disabled}
+	state, fix := si.daemonState()
+	attrs := []any{"daemon", state}
+	if fix != "" {
+		attrs = append(attrs, "fix", fix)
+	}
+	if si.daemon.noUnit && !si.daemon.running {
+		attrs = append(attrs, "unit", "none")
+	}
+	attrs = append(attrs, "schedule", si.schedule, "datasets", si.datasets, "disabled", si.disabled)
 	if si.inWindow {
 		attrs = append(attrs, "window_end", si.windowEnd.Format(logx.Minute))
 	} else {
@@ -464,6 +593,18 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	for _, p := range si.night {
 		log.Warn("unfinished night: corrected at the next run", "pool", p)
+	}
+	if n := len(si.kept); n > 0 {
+		key := "back_to_hdds"
+		if !si.kept[n-1].back.Equal(si.kept[0].back) {
+			key = "first_back_to_hdds"
+		}
+		log.Info(keptMsg, "paths", n, key, si.kept[0].back.Format(logx.Minute))
+		if si.verbose {
+			for _, k := range si.kept {
+				log.Info(keptMsg, "path", k.path, "back_to_hdds", k.back.Format(logx.Minute))
+			}
+		}
 	}
 	for _, r := range si.runs {
 		log.Info("run", runAttrs(r)...)
