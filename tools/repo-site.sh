@@ -1,7 +1,9 @@
 # shellcheck shell=sh disable=SC2034 # used where it is sourced
 # Sourced by tools/release.sh, tools/repo.sh and tools/pages-check.sh:
-# what they must agree on. The apt repository is flat (deb URL ./):
-# site_files, the .debs of the newest $keep releases, nothing else.
+# what they must agree on. The site holds key_files and the folder
+# $debdir: a flat apt repository (deb822 URIs ${repo_url}$debdir/,
+# Suites ./) of deb_files and the .debs of the newest $keep releases,
+# nothing else. The rest of the site stays free for pages of its own.
 
 repo_url=https://wubbl0rz.github.io/zfs-tierd/
 homepage=https://github.com/wubbl0rz/zfs-tierd
@@ -9,7 +11,9 @@ ghrepo=wubbl0rz/zfs-tierd
 arches='amd64 arm64'
 # Releases with their .debs in the repository, the new one included.
 keep=5
-site_files='Packages Packages.gz Release InRelease Release.gpg zfs-tierd.asc zfs-tierd.gpg'
+key_files='zfs-tierd.asc zfs-tierd.gpg'
+debdir=deb
+deb_files='Packages Packages.gz Release InRelease Release.gpg'
 # A release's version: X.Y.Z, or X.Y.Z-rcN (a pre-release: on the release
 # page only, never in the repository).
 relversion='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc[1-9][0-9]*)?$'

@@ -583,7 +583,7 @@ if [ -n "$final" ]; then
 	done
 	repo --prepare "$version" "/o/$tag" "/o/.repo-$tag/old" "/o/.repo-$tag" ||
 		die "the repository was not built (above)"
-	cp "$work/site/Release" "$signdir/Release"
+	cp "$work/site/$debdir/Release" "$signdir/Release"
 	tosign="$tosign Release"
 	sigs="$sigs InRelease Release.gpg"
 fi
@@ -650,8 +650,8 @@ mkdir -p "$good"
 data_of() {
 	case $1 in
 	SHA256SUMS.asc) echo "det /o/$tag/SHA256SUMS" ;;
-	InRelease) echo "clear /o/.repo-$tag/site/Release" ;;
-	Release.gpg) echo "det /o/.repo-$tag/site/Release" ;;
+	InRelease) echo "clear /o/.repo-$tag/site/$debdir/Release" ;;
+	Release.gpg) echo "det /o/.repo-$tag/site/$debdir/Release" ;;
 	esac
 }
 waited=0

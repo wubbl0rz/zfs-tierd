@@ -80,7 +80,7 @@ func (b *repoBox) build(t *testing.T) string {
 		t.Fatalf("--prepare: %v\n%s", err, out)
 	}
 	b.signSums(t, filepath.Join(b.dir, "new"))
-	rel := read(t, filepath.Join(w, "site/Release"))
+	rel := read(t, filepath.Join(w, "site/deb/Release"))
 	write(t, filepath.Join(w, "sign/InRelease"), fakeClear(testFpr, "10", rel), 0o644)
 	write(t, filepath.Join(w, "sign/Release.gpg"), fakeSig(testFpr, "8", rel), 0o644)
 	out, err := b.run(t, "repo.sh", "--finish", "1.1.0", filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
@@ -229,8 +229,9 @@ func TestRepoGood(t *testing.T) {
 		}
 		names = append(names, f.name)
 	}
-	if got, want := strings.Join(names, " "), "InRelease Packages Packages.gz Release Release.gpg zfs-tierd.asc zfs-tierd.gpg "+
-		"zfs-tierd_1.0.0_amd64.deb zfs-tierd_1.0.0_arm64.deb zfs-tierd_1.1.0_amd64.deb zfs-tierd_1.1.0_arm64.deb"; got != want {
+	if got, want := strings.Join(names, " "), "deb/InRelease deb/Packages deb/Packages.gz deb/Release deb/Release.gpg "+
+		"deb/zfs-tierd_1.0.0_amd64.deb deb/zfs-tierd_1.0.0_arm64.deb deb/zfs-tierd_1.1.0_amd64.deb deb/zfs-tierd_1.1.0_arm64.deb "+
+		"zfs-tierd.asc zfs-tierd.gpg"; got != want {
 		t.Errorf("files: %s\nwant: %s", got, want)
 	}
 	if out, err := b.check(t, raw, "v1.1.0"); err != nil || !strings.Contains(out, "versions 1.1.0 1.0.0") {
@@ -251,7 +252,7 @@ func TestRepoGood(t *testing.T) {
 func TestPagesCheckRefuses(t *testing.T) {
 	b := newRepoBox(t)
 	fs, _ := readTarGz(t, b.build(t))
-	rel := get(fs, "Release")
+	rel := get(fs, "deb/Release")
 	for _, c := range []struct {
 		name string
 		f    func([]tarFile) []tarFile
@@ -263,26 +264,31 @@ func TestPagesCheckRefuses(t *testing.T) {
 		}, "not a plain file"},
 		{"folder", func(c []tarFile) []tarFile { return append(c, tarFile{name: "sub/", flag: tar.TypeDir}) }, "not a plain file"},
 		{"unsafe name", func(c []tarFile) []tarFile { return set(c, "../x", []byte("x")) }, "unsafe name"},
-		{"InRelease by another key", func(c []tarFile) []tarFile { return set(c, "InRelease", []byte(fakeClear(otherFpr, "10", rel))) },
+		{"InRelease by another key", func(c []tarFile) []tarFile { return set(c, "deb/InRelease", []byte(fakeClear(otherFpr, "10", rel))) },
 			"InRelease: not a good signature of Release by the repository key " + testFpr},
 		{"InRelease of another text", func(c []tarFile) []tarFile {
-			return set(c, "InRelease", []byte(fakeClear(testFpr, "10", append([]byte("Old: 1\n"), rel...))))
+			return set(c, "deb/InRelease", []byte(fakeClear(testFpr, "10", append([]byte("Old: 1\n"), rel...))))
 		}, "InRelease: its text is not this Release"},
-		{"Release.gpg over SHA-1", func(c []tarFile) []tarFile { return set(c, "Release.gpg", []byte(fakeSig(testFpr, "2", rel))) },
+		{"Release.gpg over SHA-1", func(c []tarFile) []tarFile { return set(c, "deb/Release.gpg", []byte(fakeSig(testFpr, "2", rel))) },
 			"Release.gpg: not signed over SHA-256 or stronger"},
 		{"a .deb changed", func(c []tarFile) []tarFile {
-			return set(c, "zfs-tierd_1.0.0_amd64.deb", get(c, "zfs-tierd_1.1.0_amd64.deb"))
+			return set(c, "deb/zfs-tierd_1.0.0_amd64.deb", get(c, "deb/zfs-tierd_1.1.0_amd64.deb"))
 		}, "zfs-tierd_1.0.0_amd64.deb does not match v1.0.0's SHA256SUMS"},
-		{"a .deb missing", func(c []tarFile) []tarFile { return drop(c, "zfs-tierd_1.0.0_arm64.deb") }, "no zfs-tierd_1.0.0_arm64.deb"},
+		{"a .deb missing", func(c []tarFile) []tarFile { return drop(c, "deb/zfs-tierd_1.0.0_arm64.deb") }, "no deb/zfs-tierd_1.0.0_arm64.deb"},
 		{"an index.html", func(c []tarFile) []tarFile { return set(c, "index.html", []byte("x")) }, "a file no rule covers: index.html"},
+		{"a key in deb/", func(c []tarFile) []tarFile { return set(c, "deb/zfs-tierd.asc", get(c, "zfs-tierd.asc")) },
+			"a file no rule covers: deb/zfs-tierd.asc"},
+		{"Packages at the top", func(c []tarFile) []tarFile { return set(c, "Packages", get(c, "deb/Packages")) },
+			"a file no rule covers: Packages"},
+		{"deeper folder", func(c []tarFile) []tarFile { return set(c, "deb/x/y", []byte("x")) }, "unsafe name: deb/x/y"},
 		{"zfs-tierd.asc changed", func(c []tarFile) []tarFile { return set(c, "zfs-tierd.asc", []byte(fakePubKey(otherFpr))) },
 			"zfs-tierd.asc is not deploy/apt/zfs-tierd.asc"},
 		{"zfs-tierd.gpg changed", func(c []tarFile) []tarFile { return set(c, "zfs-tierd.gpg", []byte("FAKERING "+otherFpr+"\n")) },
 			"zfs-tierd.gpg is not the key"},
 		{"Packages changed", func(c []tarFile) []tarFile {
-			return set(c, "Packages", append(get(c, "Packages"), []byte("\n")...))
+			return set(c, "deb/Packages", append(get(c, "deb/Packages"), []byte("\n")...))
 		}, "Packages does not match Release"},
-		{"Release.gpg missing", func(c []tarFile) []tarFile { return drop(c, "Release.gpg") }, "no Release.gpg"},
+		{"Release.gpg missing", func(c []tarFile) []tarFile { return drop(c, "deb/Release.gpg") }, "no deb/Release.gpg"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out, err := b.check(t, tamper(t, fs, c.f), "v1.1.0")
@@ -323,9 +329,9 @@ func TestRepoPrepare(t *testing.T) {
 	if !strings.Contains(out, "the repository in "+w+"/site: v1.1.0 v1.0.0 v0.4.0 v0.3.0 v0.2.0") {
 		t.Errorf("not the newest five:\n%s", out)
 	}
-	gone(t, filepath.Join(w, "site/zfs-tierd_0.1.0_amd64.deb"))
-	there(t, filepath.Join(w, "site/zfs-tierd_0.2.0_amd64.deb"))
-	pk := string(read(t, filepath.Join(w, "site/Packages")))
+	gone(t, filepath.Join(w, "site/deb/zfs-tierd_0.1.0_amd64.deb"))
+	there(t, filepath.Join(w, "site/deb/zfs-tierd_0.2.0_amd64.deb"))
+	pk := string(read(t, filepath.Join(w, "site/deb/Packages")))
 	if n := strings.Count(pk, "Package: zfs-tierd\n"); n != 10 {
 		t.Errorf("%d entries in Packages, want 10:\n%s", n, pk)
 	}
