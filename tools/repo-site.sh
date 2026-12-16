@@ -9,14 +9,15 @@ repo_url=https://wubbl0rz.github.io/zfs-tierd/
 homepage=https://github.com/wubbl0rz/zfs-tierd
 ghrepo=wubbl0rz/zfs-tierd
 arches='amd64 arm64'
-# Releases with their .debs in the repository, the new one included.
+# Releases with their .debs in the repository, the new one included;
+# pre-releases count.
 keep=5
 key_files='zfs-tierd.asc zfs-tierd.gpg'
 debdir=deb
 deb_files='Packages Packages.gz Release InRelease Release.gpg'
-# A release's version: X.Y.Z, or X.Y.Z-rcN (a pre-release: on the release
-# page only, never in the repository).
-relversion='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc[1-9][0-9]*)?$'
+# A release's version: X.Y.Z, or a pre-release X.Y.Z-alpha.N, -beta.N or
+# -rc.N (N from 1). Pre-releases are in the repository too.
+relversion='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?$'
 finalversion='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 # debs VERSION: the .debs of a release.
@@ -26,13 +27,16 @@ debs() {
 	done
 }
 
-# vsort: the versions on stdin (X.Y.Z or X.Y.Z-rcN), newest first; a
-# release candidate before its release.
+# vsort: the release versions on stdin (relversion), newest first:
+# X.Y.Z-alpha.N before -beta.N before -rc.N before X.Y.Z, N by number.
 vsort() {
 	awk -F'[.-]' '{
-		rc = ($4 == "") ? 999999 : substr($4, 3)
-		printf "%09d %09d %09d %09d %s\n", $1, $2, $3, rc, $0
-	}' | sort -r | awk '{ print $5 }'
+		s = 4
+		if ($4 == "alpha") s = 1
+		if ($4 == "beta") s = 2
+		if ($4 == "rc") s = 3
+		printf "%09d %09d %09d %d %09d %s\n", $1, $2, $3, s, $5, $0
+	}' | sort -r | awk '{ print $6 }'
 }
 
 # keyfpr KEYFILE HOME: the fingerprint of the one key in KEYFILE (an

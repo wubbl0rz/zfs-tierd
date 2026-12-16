@@ -10,8 +10,9 @@ import (
 // The Pages workflow: every action pinned by its commit (with the
 // version as a comment), no permissions but the job's three, no
 // secrets, no pull_request trigger, checkout without credentials, the
-// check run from the tag's tools, nothing for a pre-release; the old
-// release workflow is gone.
+// check run from the tag's tools, pre-releases published like finals
+// (no prerelease condition, their tags accepted); the old release
+// workflow is gone.
 func TestPagesWorkflow(t *testing.T) {
 	b, err := os.ReadFile("../.github/workflows/pages.yml")
 	if err != nil {
@@ -33,7 +34,7 @@ func TestPagesWorkflow(t *testing.T) {
 		"    permissions:\n      contents: read\n      pages: write\n      id-token: write\n    environment:\n      name: github-pages\n",
 		"\nconcurrency:\n  group: pages\n",
 		"  release:\n    types: [published]\n  workflow_dispatch:\n",
-		"    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}\n",
+		"grep -Eqx 'v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\\.[1-9][0-9]*)?' ||\n",
 		"          ref: refs/tags/${{ env.TAG }}\n          persist-credentials: false\n",
 		"run: tools/pages-check.sh --gh \"$GITHUB_REPOSITORY\" \"$TAG\" \"$RUNNER_TEMP/releases\" \"$RUNNER_TEMP/site\"\n",
 		"          path: ${{ runner.temp }}/site\n",
@@ -45,7 +46,19 @@ func TestPagesWorkflow(t *testing.T) {
 	if n := strings.Count(wf, "permissions:"); n != 2 {
 		t.Errorf("%d permissions: blocks, want 2 (top level, the job)", n)
 	}
-	for _, bad := range []string{"pull_request", "secrets.", "write-all", "read-all", "contents: write"} {
+	// The tag check is relversion of tools/repo-site.sh, with its v.
+	site, err := os.ReadFile("repo-site.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^relversion='\^(.*)\$'$`).FindStringSubmatch(string(site))
+	if m == nil {
+		t.Fatal("tools/repo-site.sh has no relversion")
+	}
+	if w := "grep -Eqx 'v" + m[1] + "' ||\n"; !strings.Contains(wf, w) {
+		t.Errorf("pages.yml lacks the tag check %q", w)
+	}
+	for _, bad := range []string{"pull_request", "secrets.", "write-all", "read-all", "contents: write", "prerelease", "\n    if:"} {
 		if strings.Contains(wf, bad) {
 			t.Errorf("pages.yml has %q", bad)
 		}

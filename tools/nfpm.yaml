@@ -1,8 +1,8 @@
 # The .deb of a release (tools/release/Dockerfile, stage packages, runs
 # tools/release/package.sh, which runs nfpm in a staging folder that
 # holds everything named below). ZFS_TIERD_VERSION is the release's
-# version (1.2.0 or 1.2.0-rc1: nfpm makes the pre-release 1.2.0~rc1 for
-# dpkg), ZFS_TIERD_ARCH amd64 or arm64.
+# version (1.2.0 or 1.2.0-beta.1: nfpm makes the pre-release 1.2.0~beta.1,
+# which dpkg sorts before 1.2.0), ZFS_TIERD_ARCH amd64 or arm64.
 #
 # A native package: no revision (no "release:"), Version is the version.
 # No conffiles: nothing is installed in /etc. postinst creates

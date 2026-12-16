@@ -110,7 +110,7 @@ case $mode in
 esac
 
 version=$1 new=$2 old=$3 work=$4
-echo "$version" | grep -Eq "$finalversion" || die "$version is not X.Y.Z: a pre-release has no repository"
+echo "$version" | grep -Eq "$relversion" || die "$version is no release version" "X.Y.Z, or X.Y.Z-beta.N (also alpha, rc)"
 for d in "$new" "$old"; do
 	[ -d "$d" ] || die "$d is no folder"
 done
@@ -120,13 +120,13 @@ if [ "$mode" = --prepare ]; then
 	command -v dpkg-scanpackages >/dev/null || die "no dpkg-scanpackages (dpkg-dev)"
 	[ -f "$new/SHA256SUMS" ] || die "$new/SHA256SUMS is missing"
 	sumsok "$new" "$version"
-	# The older releases: final versions older than this one, newest
-	# first, each signed and matching.
+	# The older releases (pre-releases too): older than this one,
+	# newest first, each signed and matching.
 	vs=$(for d in "$old"/v*/; do
 		[ -d "$d" ] || continue
 		v=${d%/}
 		v=${v##*/v}
-		echo "$v" | grep -Eq "$finalversion" || die "$d: not a release's folder (vX.Y.Z)"
+		echo "$v" | grep -Eq "$relversion" || die "$d: not a release's folder (vX.Y.Z, vX.Y.Z-beta.N)"
 		echo "$v"
 	done | vsort)
 	picked=$version

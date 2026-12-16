@@ -20,14 +20,20 @@ import (
 
 type repoBox struct {
 	dir, tools, bin string
+	nv              string // the new release's version
 }
 
 // newRepoBox: the repo tools with the fake key, the releases 1.0.0
-// (older, signed) and 1.1.0 (new) in rel/.
+// (older, signed, in old/) and 1.1.0 (new, in new/).
 func newRepoBox(t *testing.T) *repoBox {
+	return newRepoBoxV(t, "1.1.0")
+}
+
+// newRepoBoxV: newRepoBox with the new release nv.
+func newRepoBoxV(t *testing.T, nv string) *repoBox {
 	t.Helper()
 	d := t.TempDir()
-	b := &repoBox{dir: d, tools: filepath.Join(d, "src"), bin: filepath.Join(d, "bin")}
+	b := &repoBox{dir: d, tools: filepath.Join(d, "src"), bin: filepath.Join(d, "bin"), nv: nv}
 	linkTools(t, b.bin, realTools...)
 	installFakeGpg(t, b.bin)
 	for _, f := range []string{"tools/repo.sh", "tools/pages-check.sh"} {
@@ -41,8 +47,16 @@ func newRepoBox(t *testing.T) *repoBox {
 	write(t, filepath.Join(d, "mkdebs"), mkDebs, 0o755)
 	b.mkdebs(t, "1.0.0", filepath.Join(d, "old/v1.0.0"))
 	b.signSums(t, filepath.Join(d, "old/v1.0.0"))
-	b.mkdebs(t, "1.1.0", filepath.Join(d, "new"))
+	b.mkdebs(t, nv, filepath.Join(d, "new"))
 	return b
+}
+
+// oldRelease: the signed release v in old/.
+func (b *repoBox) oldRelease(t *testing.T, v string) {
+	t.Helper()
+	d := filepath.Join(b.dir, "old/v"+v)
+	b.mkdebs(t, v, d)
+	b.signSums(t, d)
 }
 
 func (b *repoBox) env() []string {
@@ -76,21 +90,21 @@ func (b *repoBox) run(t *testing.T, script string, args ...string) (string, erro
 func (b *repoBox) build(t *testing.T) string {
 	t.Helper()
 	w := filepath.Join(b.dir, "work")
-	if out, err := b.run(t, "repo.sh", "--prepare", "1.1.0", filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w); err != nil {
+	if out, err := b.run(t, "repo.sh", "--prepare", b.nv, filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w); err != nil {
 		t.Fatalf("--prepare: %v\n%s", err, out)
 	}
 	b.signSums(t, filepath.Join(b.dir, "new"))
 	rel := read(t, filepath.Join(w, "site/deb/Release"))
 	write(t, filepath.Join(w, "sign/InRelease"), fakeClear(testFpr, "10", rel), 0o644)
 	write(t, filepath.Join(w, "sign/Release.gpg"), fakeSig(testFpr, "8", rel), 0o644)
-	out, err := b.run(t, "repo.sh", "--finish", "1.1.0", filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
+	out, err := b.run(t, "repo.sh", "--finish", b.nv, filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
 	if err != nil {
 		t.Fatalf("--finish: %v\n%s", err, out)
 	}
 	if !strings.Contains(out, "the site checked into") {
 		t.Errorf("--finish did not run pages-check.sh:\n%s", out)
 	}
-	return filepath.Join(b.dir, "new/zfs-tierd-repo-v1.1.0.tar.gz")
+	return filepath.Join(b.dir, "new/zfs-tierd-repo-v"+b.nv+".tar.gz")
 }
 
 // releases: a RELEASES folder for pages-check.sh with tarball tb.
@@ -100,16 +114,17 @@ func (b *repoBox) releases(t *testing.T, tb []byte) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"1.0.0", "1.1.0"} {
-		src := filepath.Join(b.dir, "old/v"+v)
-		if v == "1.1.0" {
-			src = filepath.Join(b.dir, "new")
+	olds, _ := filepath.Glob(filepath.Join(b.dir, "old/v*"))
+	for _, src := range append(olds, filepath.Join(b.dir, "new")) {
+		v := filepath.Base(src)
+		if v == "new" {
+			v = "v" + b.nv
 		}
 		for _, f := range []string{"SHA256SUMS", "SHA256SUMS.asc"} {
-			write(t, filepath.Join(r, "v"+v, f), string(read(t, filepath.Join(src, f))), 0o644)
+			write(t, filepath.Join(r, v, f), string(read(t, filepath.Join(src, f))), 0o644)
 		}
 	}
-	write(t, filepath.Join(r, "v1.1.0/zfs-tierd-repo-v1.1.0.tar.gz"), string(tb), 0o644)
+	write(t, filepath.Join(r, "v"+b.nv, "zfs-tierd-repo-v"+b.nv+".tar.gz"), string(tb), 0o644)
 	return r
 }
 
@@ -298,7 +313,7 @@ func TestPagesCheckRefuses(t *testing.T) {
 }
 
 // The trust anchor: a release's SHA256SUMS must be signed by the key;
-// a pre-release's tag has no repository.
+// a tag must be a release's; the tarball must hold the tag's .debs.
 func TestPagesCheckSums(t *testing.T) {
 	b := newRepoBox(t)
 	_, raw := readTarGz(t, b.build(t))
@@ -307,10 +322,18 @@ func TestPagesCheckSums(t *testing.T) {
 	out, err := b.run(t, "pages-check.sh", "v1.1.0", r, filepath.Join(r, "site"))
 	mustFail(t, out, err, "v1.0.0: SHA256SUMS.asc: not a good signature of SHA256SUMS")
 	gone(t, filepath.Join(r, "site"))
-	out, err = b.check(t, raw, "v1.1.0-rc1")
-	mustFail(t, out, err, "v1.1.0-rc1 is a pre-release: it has no apt repository")
-	out, err = b.check(t, raw, "1.1.0")
-	mustFail(t, out, err, "not a release's tag")
+	for _, tag := range []string{"1.1.0", "v1.1.0-rc1", "v1.1.0-beta.0", "v1.1.0-gamma.1"} {
+		out, err = b.check(t, raw, tag)
+		mustFail(t, out, err, "not a release's tag: \""+tag+"\" (v1.2.3, v1.2.3-beta.1)")
+	}
+	// A pre-release's tag with the final's tarball.
+	r = b.releases(t, raw)
+	for _, f := range []string{"SHA256SUMS", "SHA256SUMS.asc", "zfs-tierd-repo-v1.1.0.tar.gz"} {
+		write(t, filepath.Join(r, "v1.1.0-beta.1", strings.Replace(f, "v1.1.0", "v1.1.0-beta.1", 1)),
+			string(read(t, filepath.Join(r, "v1.1.0", f))), 0o644)
+	}
+	out, err = b.run(t, "pages-check.sh", "v1.1.0-beta.1", r, filepath.Join(r, "site"))
+	mustFail(t, out, err, "no .debs of v1.1.0-beta.1 in zfs-tierd-repo-v1.1.0-beta.1.tar.gz (only 1.0.0 1.1.0)")
 }
 
 // --prepare checks the older releases and keeps the newest ones only.
@@ -339,9 +362,91 @@ func TestRepoPrepare(t *testing.T) {
 	write(t, filepath.Join(b.dir, "old/v0.4.0/zfs-tierd_0.4.0_amd64.deb"), "x", 0o644)
 	out, err = b.run(t, "repo.sh", "--prepare", "1.1.0", filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
 	mustFail(t, out, err, "zfs-tierd_0.4.0_amd64.deb does not match its SHA256SUMS")
-	// A pre-release has no repository.
-	out, err = b.run(t, "repo.sh", "--prepare", "1.1.0-rc1", filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
-	mustFail(t, out, err, "1.1.0-rc1 is not X.Y.Z")
+	// Not a release's version.
+	for _, v := range []string{"1.1.0-rc1", "1.1.0-beta.0", "1.1.0-gamma.1"} {
+		out, err = b.run(t, "repo.sh", "--prepare", v, filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), w)
+		mustFail(t, out, err, v+" is no release version", "X.Y.Z, or X.Y.Z-beta.N (also alpha, rc)")
+	}
+}
+
+// A pre-release's repository: the newest five releases, pre-releases
+// counted, built, packed and passing pages-check.sh.
+func TestRepoPrerelease(t *testing.T) {
+	b := newRepoBoxV(t, "1.1.0-beta.2")
+	for _, v := range []string{"0.9.0", "1.1.0-alpha.1", "1.1.0-alpha.2", "1.1.0-beta.1"} {
+		b.oldRelease(t, v)
+	}
+	fs, raw := readTarGz(t, b.build(t))
+	var names []string
+	for _, f := range fs {
+		names = append(names, f.name)
+	}
+	if got, want := strings.Join(names, " "), "deb/InRelease deb/Packages deb/Packages.gz deb/Release deb/Release.gpg "+
+		"deb/zfs-tierd_1.0.0_amd64.deb deb/zfs-tierd_1.0.0_arm64.deb "+
+		"deb/zfs-tierd_1.1.0-alpha.1_amd64.deb deb/zfs-tierd_1.1.0-alpha.1_arm64.deb "+
+		"deb/zfs-tierd_1.1.0-alpha.2_amd64.deb deb/zfs-tierd_1.1.0-alpha.2_arm64.deb "+
+		"deb/zfs-tierd_1.1.0-beta.1_amd64.deb deb/zfs-tierd_1.1.0-beta.1_arm64.deb "+
+		"deb/zfs-tierd_1.1.0-beta.2_amd64.deb deb/zfs-tierd_1.1.0-beta.2_arm64.deb "+
+		"zfs-tierd.asc zfs-tierd.gpg"; got != want {
+		t.Errorf("files: %s\nwant: %s", got, want)
+	}
+	if !strings.Contains(string(get(fs, "deb/Packages")), "\nVersion: 1.1.0~beta.2\n") {
+		t.Errorf("Packages lacks Version: 1.1.0~beta.2:\n%s", get(fs, "deb/Packages"))
+	}
+	out, err := b.check(t, raw, "v1.1.0-beta.2")
+	if err != nil || !strings.Contains(out, "versions 1.1.0-beta.2 1.1.0-beta.1 1.1.0-alpha.2 1.1.0-alpha.1 1.0.0,") {
+		t.Fatalf("pages-check.sh: %v\n%s", err, out)
+	}
+	// An older folder newer than the new release stops it.
+	b.oldRelease(t, "1.1.0-beta.10")
+	out, err = b.run(t, "repo.sh", "--prepare", b.nv, filepath.Join(b.dir, "new"), filepath.Join(b.dir, "old"), filepath.Join(b.dir, "work"))
+	mustFail(t, out, err, "old/v1.1.0-beta.10 is newer than 1.1.0-beta.2")
+}
+
+// The release versions: X.Y.Z or X.Y.Z-(alpha|beta|rc).N, ordered alpha
+// < beta < rc < final, N by number; dpkg orders their Debian versions
+// (nfpm: X.Y.Z~PRE) the same way.
+func TestRepoSiteVersions(t *testing.T) {
+	sh := func(script string, args ...string) (string, error) {
+		cmd := exec.Command("sh", append([]string{"-c", ". tools/repo-site.sh; " + script, "sh"}, args...)...)
+		cmd.Dir = ".."
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	for v, ok := range map[string]bool{
+		"0.1.0": true, "0.1.0-alpha.1": true, "0.1.0-beta.1": true, "0.1.0-rc.1": true, "10.20.30-beta.12": true,
+		"0.1.0-beta1": false, "0.1.0-beta.0": false, "0.1.0-beta.01": false, "0.1.0-gamma.1": false,
+		"0.1.0-rc1": false, "0.1.0-rc": false, "0.1.0-beta.1.2": false, "01.1.0": false, "0.1": false,
+	} {
+		_, err := sh(`echo "$1" | grep -Eq "$relversion"`, v)
+		if (err == nil) != ok {
+			t.Errorf("relversion %s: %v, want ok %v", v, err, ok)
+		}
+	}
+	want := []string{"0.0.9", "0.1.0-alpha.1", "0.1.0-alpha.2", "0.1.0-beta.1", "0.1.0-beta.9", "0.1.0-beta.10",
+		"0.1.0-rc.1", "0.1.0-rc.2", "0.1.0", "0.1.1-alpha.1", "0.1.1", "0.2.0-beta.1", "0.10.0", "1.0.0-rc.1", "1.0.0"}
+	shuffled := []string{want[5], want[0], want[13], want[8], want[2], want[11], want[4], want[14], want[1],
+		want[7], want[10], want[3], want[12], want[6], want[9]}
+	out, err := sh(`printf '%s\n' "$@" | vsort`, shuffled...)
+	if err != nil {
+		t.Fatalf("vsort: %v\n%s", err, out)
+	}
+	var newest []string
+	for i := len(want) - 1; i >= 0; i-- {
+		newest = append(newest, want[i])
+	}
+	if got := strings.Fields(out); strings.Join(got, " ") != strings.Join(newest, " ") {
+		t.Errorf("vsort: %v\nwant: %v", got, newest)
+	}
+	if _, err := exec.LookPath("dpkg"); err != nil {
+		t.Skip("no dpkg")
+	}
+	for i := 1; i < len(want); i++ {
+		a, b := strings.Replace(want[i-1], "-", "~", 1), strings.Replace(want[i], "-", "~", 1)
+		if out, err := exec.Command("dpkg", "--compare-versions", a, "lt", b).CombinedOutput(); err != nil {
+			t.Errorf("dpkg: %s is not before %s: %v %s", a, b, err, out)
+		}
+	}
 }
 
 // --key: the placeholder and a fingerprint missing in guide/install.md
