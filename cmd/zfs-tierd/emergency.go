@@ -486,7 +486,7 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 				"budget", mover.HumanBytes(budget))...)
 		}
 		ecfg := emergencyConfig(cfg, pool, age, minAge != nil)
-		code = max(code, dryRunWith(ctx, log, out, c, ecfg, &mover.Emergency{Budget: budget}, lockPath))
+		code = max(code, dryRunWith(ctx, log, out, c, ecfg, &mover.Emergency{Budget: budget}, lockPath, nil))
 	}
 	return code
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -28,8 +29,10 @@ import (
 // like a night with the mover's own code, takes no lock and changes
 // nothing (zpool sync aside). Exit 0 when every path was explained, 1 if
 // a plan failed or a path cannot be explained (does not exist, leads
-// through a symlink, ...).
-func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, verbose bool, paths []string) int {
+// through a symlink, ...). With jsonOut, write one JSON document there
+// instead of printing (out is nil then).
+func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, verbose bool,
+	paths []string, jsonOut io.Writer) int {
 	cfg, ok := loadConfig(log, configPath, stateDir)
 	if !ok {
 		return 1
@@ -43,15 +46,36 @@ func cmdExplain(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		busy: runWindows(ctx, log, c, lockPath), g: newGuard(log, c, cfg, false), mountinfo: scan.MountInfo}
 	x.res = &mover.Resolver{ZFS: c, MountInfo: x.mountinfo, Datasets: cfg.Datasets, Mountpoints: true,
 		Warn: func(msg string, attrs ...any) { log.Info(msg, dropAttr(attrs, "fix")...) }}
+	return x.all(ctx, paths, jsonOut)
+}
+
+// all explains every path; with jsonOut, as one document there.
+func (x *explainer) all(ctx context.Context, paths []string, jsonOut io.Writer) int {
+	if jsonOut != nil {
+		x.js = newExplainDoc(x.now)
+	}
 	code := 0
 	for i, p := range paths {
 		if ctx.Err() != nil {
 			return 1 // run turns it into the code of the signal
 		}
-		if out != nil && i > 0 {
-			out.Println("")
+		if x.out != nil && i > 0 {
+			x.out.Println("")
 		}
+		n := x.js.len()
 		code = max(code, x.explain(ctx, p))
+		if x.js.len() == n {
+			x.js.add(explainErrorDoc{Path: p, Kind: "error"})
+		}
+	}
+	if ctx.Err() != nil {
+		return 1
+	}
+	if x.js != nil {
+		if err := writeJSON(jsonOut, x.js); err != nil {
+			x.log.Error("cannot write the JSON document", "err", err)
+			return 1
+		}
 	}
 	return code
 }
@@ -71,7 +95,31 @@ type explainer struct {
 	verbose bool
 	// mountinfo is the mount table (scan.MountInfo).
 	mountinfo string
+	// js collects the document of --json (nil: none).
+	js *explainDoc
 }
+
+// outsideReason says why the mover never looks at a path: key is the
+// stable reason of --json, why its words, ds the dataset that holds it
+// ("" if none) and fix the one command that changes it ("" if none).
+type outsideReason struct {
+	key, why, ds, fix string
+}
+
+// Keys of outsideReason.
+const (
+	outsideDisabled       = "disabled"
+	outsideNotInTree      = "not_in_tree"
+	outsideMemberSkipped  = "member_skipped"
+	outsideRunInProgress  = "run_in_progress"
+	outsidePoolSkipped    = "pool_skipped"
+	outsideDatasetSkipped = "dataset_skipped"
+	outsideLocked         = "locked"
+	outsideNotMounted     = "not_mounted"
+	outsideNotOnZFS       = "not_on_zfs"
+	outsideNotConfigured  = "not_configured"
+	outsideNotAddable     = "not_addable"
+)
 
 // explain explains one path and returns its exit code.
 func (x *explainer) explain(ctx context.Context, arg string) int {
@@ -79,14 +127,14 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 	var te *mover.TargetError
 	switch {
 	case errors.As(err, &te) && te.Outside:
-		why, ds, fix := te.Msg, "", te.Fix
+		r := outsideReason{outsideMemberSkipped, te.Msg, "", te.Fix}
 		switch d := x.disabledOf(ctx, arg); {
 		case d != "":
-			why, ds, fix = "disabled in the config", d, "zfs-tierd config set "+shell.Quote(d)+" enabled true"
+			r = outsideReason{outsideDisabled, "disabled in the config", d, "zfs-tierd config set " + shell.Quote(d) + " enabled true"}
 		case te.Msg == mover.NotInTreeMsg:
-			why, ds, fix = x.whyOutside(ctx, arg)
+			r = x.whyOutside(ctx, arg)
 		}
-		x.outside(arg, why, ds, fix)
+		x.outside(arg, r)
 		return 0
 	case errors.As(err, &te):
 		logTargetError(x.log, te)
@@ -102,11 +150,11 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 		}
 	}
 	if j, ok := x.busy[d.Name]; ok {
-		x.outside(arg, "a run is moving its files now (journal "+j+")", d.Name, "explain again after the run")
+		x.outside(arg, outsideReason{outsideRunInProgress, "a run is moving its files now (journal " + j + ")", d.Name, "explain again after the run"})
 		return 0
 	}
 	if skip, bad := x.g.enter(ctx, d.Pool()); skip != "" {
-		x.outside(arg, "pool "+d.Pool()+": "+skip+", nothing moves", d.Name, "zfs-tierd check")
+		x.outside(arg, outsideReason{outsidePoolSkipped, "pool " + d.Pool() + ": " + skip + ", nothing moves", d.Name, "zfs-tierd check"})
 		if bad {
 			return 1
 		}
@@ -165,7 +213,7 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 func (x *explainer) planFailed(ctx context.Context, arg string, d config.Dataset, err error) int {
 	showProgress(x.out, "")
 	if mover.IsSkip(err) {
-		x.outside(arg, "skipped: "+strings.TrimPrefix(err.Error(), "skipped: "), d.Name, "zfs-tierd check")
+		x.outside(arg, outsideReason{outsideDatasetSkipped, "skipped: " + strings.TrimPrefix(err.Error(), "skipped: "), d.Name, "zfs-tierd check"})
 		return 0
 	}
 	if stoppedBy(ctx, err) {
@@ -198,9 +246,13 @@ func (x *explainer) disabledOf(ctx context.Context, arg string) string {
 	return ""
 }
 
-// outside shows a path the mover never looks at, why, the dataset
-// that holds it and the fix ("" if none).
-func (x *explainer) outside(arg, why, ds, fix string) {
+// outside shows a path the mover never looks at and why.
+func (x *explainer) outside(arg string, r outsideReason) {
+	why, ds, fix := r.why, r.ds, r.fix
+	if x.js != nil {
+		x.js.add(explainOutsideDoc{Path: arg, Kind: "never_moved", Reason: r.key, Detail: why, Dataset: optString(ds), Fix: optString(fix)})
+		return
+	}
 	if x.out == nil {
 		attrs := []any{"path", arg, "reason", why}
 		if ds != "" {
@@ -226,40 +278,41 @@ func (x *explainer) outside(arg, why, ds, fix string) {
 // whyOutside says why the mover never looks at arg, which lies in no
 // enabled configured tree: not on ZFS, on a filesystem that is not
 // mounted or locked, or on a dataset dataset add refuses or would add
-// (with the words of dataset add). ds is the dataset that holds it ("" if
-// none), fix the one command that changes it ("" if none).
-func (x *explainer) whyOutside(ctx context.Context, arg string) (why, ds, fix string) {
+// (with the words of dataset add).
+func (x *explainer) whyOutside(ctx context.Context, arg string) outsideReason {
 	abs, err := filepath.Abs(arg)
 	if err != nil {
-		return mover.NotInTreeMsg, "", ""
+		return outsideReason{key: outsideNotInTree, why: mover.NotInTreeMsg}
 	}
 	point, src, fstype, ok, err := scan.MountUnder(x.mountinfo, abs)
 	if err != nil || !ok {
 		x.log.Debug("cannot read the mount table", "err", err)
-		return mover.NotInTreeMsg, "", ""
+		return outsideReason{key: outsideNotInTree, why: mover.NotInTreeMsg}
 	}
 	if name, locked, ok := x.unmountedAt(ctx, abs, point); ok {
 		if locked {
-			return "locked", name, "zfs mount -l " + shell.Quote(name)
+			return outsideReason{outsideLocked, "locked", name, "zfs mount -l " + shell.Quote(name)}
 		}
-		return "not mounted", name, "zfs mount " + shell.Quote(name)
+		return outsideReason{outsideNotMounted, "not mounted", name, "zfs mount " + shell.Quote(name)}
 	}
 	if fstype != "zfs" {
-		return fmt.Sprintf("not on ZFS (%s at %s)", fstype, point), "", ""
+		return outsideReason{key: outsideNotOnZFS, why: fmt.Sprintf("not on ZFS (%s at %s)", fstype, point)}
 	}
 	sc, err := scanCandidates(ctx, x.log, x.c, check.SystemEnv())
 	if err != nil {
 		x.log.Debug("cannot list datasets", "err", err)
-		return mover.NotInTreeMsg, src, ""
+		return outsideReason{key: outsideNotInTree, why: mover.NotInTreeMsg, ds: src}
 	}
 	if d := sc.find(src); d != nil && d.state == stateReady {
-		return "not configured", src, "zfs-tierd dataset add " + shell.Quote(src)
+		return outsideReason{outsideNotConfigured, "not configured", src, "zfs-tierd dataset add " + shell.Quote(src)}
 	}
-	reason, fixes := sc.whyNotAdd(src, x.cfg.Names())
+	r := outsideReason{key: outsideNotAddable, ds: src}
+	var fixes []string
+	r.why, fixes = sc.whyNotAdd(src, x.cfg.Names())
 	if len(fixes) > 0 {
-		fix = fixes[0]
+		r.fix = fixes[0]
 	}
-	return reason, src, fix
+	return r
 }
 
 // unmountedAt returns the filesystem whose mountpoint holds abs, more
@@ -320,21 +373,46 @@ func (x *explainer) newWrites(ctx context.Context, member string) newWrites {
 	return newWrites{ssb: ssb, recordsize: rs, full: err == nil && sp.Full(), known: true}
 }
 
+// Why new writes go to the HDDs (newWrites.dest).
+const (
+	writesAboveSSB = "above_special_small_blocks"
+	writesSSDFull  = "ssd_full"
+)
+
+// dest says where writes of blocks of size block go (0: the
+// recordsize): hddWhy is "" for the SSD, else why the HDDs; ok is false
+// if unknown.
+func (n newWrites) dest(block uint64) (hddWhy string, ok bool) {
+	if !n.known {
+		return "", false
+	}
+	if block == 0 {
+		block = n.recordsize
+	}
+	switch {
+	case n.ssb == 0 || block > n.ssb:
+		return writesAboveSSB, true
+	case n.full:
+		return writesSSDFull, true
+	}
+	return "", true
+}
+
 // text says where writes of blocks of size block go (0: the
 // recordsize): "SSD", "HDDs: SSD full" or
 // "HDDs: recordsize 4M > special_small_blocks 1M".
 func (n newWrites) text(block uint64) string {
-	if !n.known {
-		return ""
-	}
+	why, ok := n.dest(block)
 	what := "block size"
 	if block == 0 {
 		block, what = n.recordsize, "recordsize"
 	}
 	switch {
-	case n.ssb == 0 || block > n.ssb:
+	case !ok:
+		return ""
+	case why == writesAboveSSB:
 		return fmt.Sprintf("HDDs: %s %s > special_small_blocks %s", what, config.Size(block).ZFS(), config.Size(n.ssb).ZFS())
-	case n.full:
+	case why == writesSSDFull:
 		return "HDDs: SSD full"
 	}
 	return "SSD"
@@ -462,6 +540,10 @@ func dsText(d config.Dataset, e mover.Explained) string {
 // showFile shows the verdict of one file.
 func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw newWrites) {
 	v := x.verdict(d, e)
+	if x.js != nil {
+		x.js.add(fileDocOf(arg, d, v, nw))
+		return
+	}
 	writes := nw.text(uint64(e.File.Blksize))
 	if x.out == nil {
 		attrs := []any{"path", arg, "dataset", d.Name, "member", e.Member.Name,
@@ -658,6 +740,10 @@ func (s *dirSum) stayOrder() []string {
 // --verbose every file.
 func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s *dirSum, nw newWrites) {
 	next := x.cfg.Schedule.NextStart(x.now)
+	if x.js != nil {
+		x.js.add(dirDocOf(arg, it, d, s, nw, next))
+		return
+	}
 	writes := nw.text(0)
 	if x.out == nil {
 		attrs := []any{"path", arg, "dataset", d.Name, "member", it.Member, "files", s.files, "bytes", mover.HumanBytes(s.size),

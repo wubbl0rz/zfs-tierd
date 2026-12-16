@@ -40,6 +40,7 @@ windows and warns.
 - `--emergency`: emergency run: oldest files of pools above stop_at
 - `--dry-run`: show the overview only, move nothing
 - `-v, --verbose`: list every file
+- `--json`: print one JSON document for scripts
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -66,23 +67,23 @@ skipped files by reason, e.g. `skipped: 101 young, 2 in metadata`;
 `-v` lists every file with its reason. It takes as long as a night's
 planning (`zdb` inventory).
 
-| Reason | Why the file stays on the SSD |
-|---|---|
-| `young` | changed less than `min_age` ago |
-| `pinned` | matches a `pinned` pattern |
-| `held on SSD` | moved there by `move --to ssd`, not expired yet |
-| `small`, `large` | outside `min_size` / `max_size` |
-| `open`, `changed` | open for writing, or changed during the run: tried again |
-| `in metadata` | too small to have a data block: never moved |
-| `in snapshot`, `in clone origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
-| `cloned` | block-cloned blocks `zfs rewrite -C` leaves alone |
-| `immutable`, `append-only` | `chattr +i` / `+a` |
-| `quota full` | its owner or group is at the quota |
-| `no access`, `read-only` | `zfs rewrite` was refused |
-| `remounted` | the mountpoint changed during the run |
-| `no space` | does not fit on the HDDs or under the quota |
-| `budget` | emergency run: enough was moved to reach `stop_at` |
-| `indirect`, `unparseable`, `link unreadable` | rare; see the log |
+| Reason | Key (log, `--json`) | Why the file stays on the SSD |
+|---|---|---|
+| `young` | `younger_than_min_age` | changed less than `min_age` ago |
+| `pinned` | `pinned` | matches a `pinned` pattern |
+| `held on SSD` | `kept_on_ssd` | moved there by `move --to ssd`, not expired yet |
+| `small`, `large` | `below_min_size`, `above_max_size` | outside `min_size` / `max_size` |
+| `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing, or changed during the run: tried again |
+| `in metadata` | `in_metadata` | too small to have a data block: never moved |
+| `in snapshot`, `in clone origin` | `shared_with_snapshot`, `shared_with_clone_origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
+| `cloned` | `block_cloned` | block-cloned blocks `zfs rewrite -C` leaves alone |
+| `immutable`, `append-only` | `immutable`, `append_only` | `chattr +i` / `+a` |
+| `quota full` | `quota_exceeded` | its owner or group is at the quota |
+| `no access`, `read-only` | `permission`, `access_denied`, `read_only` | `zfs rewrite` was refused |
+| `remounted` | `mountpoint_changed` | the mountpoint changed during the run |
+| `no space` | `no_space` | does not fit on the HDDs or under the quota |
+| `budget` | `emergency_budget` | emergency run: enough was moved to reach `stop_at` |
+| `indirect`, `unparseable`, `link unreadable` | `indirect_vdev`, `zdb_unparseable`, `link_unreadable` | rare; see the log |
 
 - It changes nothing and takes no lock: it may run while the daemon
   moves files; datasets of a running run are left out.
@@ -90,6 +91,73 @@ planning (`zdb` inventory).
 - It logs the same warnings as a night, `check`'s findings included.
 - Files of up to about 112 bytes may be stored inside the metadata on
   the SSD; no rewrite moves them. They count as skipped (`in metadata`).
+
+## JSON
+
+`run-once --dry-run --json` prints the plan as one JSON document on
+stdout, for scripts. `--json` needs `--dry-run` and does not work with
+`--emergency`. Sizes are bytes, times RFC 3339 with the offset, durations seconds,
+percentages numbers; a value that is not known is `null`, an empty
+list `[]`. The document is one line; shown indented here. Logs
+(warnings and errors only) go to stderr. `version` is 1; it changes only
+when a field is renamed, removed or changes its meaning. When the
+command stops before it has an answer (the config cannot be read, a
+signal), stdout stays empty; the exit status is the same as without
+`--json`.
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-16T21:04:00+01:00",
+  "min_age_override_seconds": null,
+  "datasets": [
+    {
+      "dataset": "tank/data",
+      "status": "ready",
+      "detail": null,
+      "move_files": 3,
+      "move_bytes": 3221225472,
+      "correct_files": 0,
+      "skipped_files": 103,
+      "skipped": [
+        {"reason": "younger_than_min_age", "files": 101, "ssd_bytes": 529530880},
+        {"reason": "in_metadata", "files": 2, "ssd_bytes": 0}
+      ],
+      "filesystems": 1,
+      "skipped_members": [],
+      "files": []
+    },
+    {
+      "dataset": "tank/vm",
+      "status": "skipped",
+      "detail": "pool DEGRADED",
+      "move_files": 0,
+      "move_bytes": 0,
+      "correct_files": 0,
+      "skipped_files": 0,
+      "skipped": [],
+      "filesystems": 0,
+      "skipped_members": [],
+      "files": []
+    }
+  ],
+  "total": {"move_files": 3, "move_bytes": 3221225472, "correct_files": 0, "skipped_files": 103}
+}
+```
+
+- `min_age_override_seconds`: `--min-age`, `null` without.
+- `datasets[]`, in config order: `status` is `ready` (files to move or
+  correct), `ok` (nothing to do), `disabled`, `failed`, `stopped`, or
+  why it is skipped (`skipped`, `unmounted`, `locked`, `readonly`, ...);
+  `detail` the reason in words (not stable), or `null`.
+- `skipped[]`: per reason key (table above) the files and their bytes
+  on the SSD, most files first.
+- `skipped_members[]`: tree members left out: `name`, `status`,
+  `detail`, `fix`.
+- `files[]`, only with `-v`: `path` (as in the table), `action`
+  (`move`, `correct`, `skip`), `reason` (a key, `partial` or `window`,
+  or `null`), `size_bytes`, `ssd_bytes`.
+- `total`: the sums over the datasets.
 
 ## min_age and ctime
 
@@ -108,6 +176,7 @@ zfs-tierd run-once --emergency
 zfs-tierd run-once --dry-run -v   # list what would move
 zfs-tierd run-once --dry-run --min-age 2h
 zfs-tierd run-once --dry-run --emergency
+zfs-tierd run-once --dry-run --json | jq '.total.move_bytes'
 ```
 
 ## What it changes

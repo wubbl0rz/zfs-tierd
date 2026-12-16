@@ -59,9 +59,88 @@ and one line per reason files stay:
 ## Flags
 
 - `-v, --verbose`: list every file
+- `--json`: print one JSON document for scripts
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
+
+## JSON
+
+`explain --json` prints the answer for all paths as one JSON document
+on stdout, for scripts. Sizes are bytes, times RFC 3339 with the offset, durations seconds,
+percentages numbers; a value that is not known is `null`, an empty
+list `[]`. The document is one line; shown indented here. Logs
+(warnings and errors only) go to stderr. `version` is 1; it changes only
+when a field is renamed, removed or changes its meaning. When the
+command stops before it has an answer (the config cannot be read, a
+signal), stdout stays empty; the exit status is the same as without
+`--json`.
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-16T21:04:00+01:00",
+  "paths": [
+    {
+      "path": "/tank/data/db/main.sqlite",
+      "kind": "file",
+      "dataset": "tank/data",
+      "member": "tank/data",
+      "size_bytes": 8388608,
+      "ssd_bytes": 8388608,
+      "hdd_bytes": 0,
+      "removed_vdev_bytes": 0,
+      "changed": "2026-12-16T17:20:00+01:00",
+      "action": "skip",
+      "reason": "younger_than_min_age",
+      "move_bytes": 0,
+      "partial": false,
+      "next_run": false,
+      "moves_at": "2026-12-18T02:00:00+01:00",
+      "pinned": null,
+      "held_path": null,
+      "held_until": null,
+      "shared_bytes": 0,
+      "shared_reason": null,
+      "shared_with": null,
+      "back_to_ssd_bytes": 0,
+      "new_writes": "ssd",
+      "new_writes_reason": null
+    },
+    {
+      "path": "/etc/passwd",
+      "kind": "never_moved",
+      "reason": "not_on_zfs",
+      "detail": "not on ZFS (ext4 at /)",
+      "dataset": null,
+      "fix": null
+    }
+  ]
+}
+```
+
+`paths[]` has one entry per PATH, in order; `kind` says which fields
+follow:
+
+- `file`: `action` (`move`, `skip`, `none`) and `reason` (the keys of
+  [run-once](run-once.md#dry-run)); `moves_at` (`null`: not by itself),
+  `next_run` (the next run moves it), `changed` (its ctime),
+  `move_bytes`, `partial`, `pinned` (the pattern), `held_path` and
+  `held_until` (keep list), `shared_bytes`, `shared_reason`,
+  `shared_with`, `back_to_ssd_bytes`. `new_writes`: `ssd` or `hdd`,
+  `new_writes_reason`: `above_special_small_blocks` or `ssd_full`.
+- `directory` (also a mountpoint): `files`, `size_bytes`, `ssd_bytes`,
+  `hdd_bytes`, `removed_vdev_bytes`, `move_files`, `move_bytes`,
+  `next_run` (the next window), `back_to_ssd_files`,
+  `back_to_ssd_bytes`, `filesystems`, `new_writes`,
+  `new_writes_reason`; `stays[]`: `reason`, `files`, `ssd_bytes`,
+  `first_moves_at`, `last_moves_at`; `file_list[]` only with `-v`:
+  `path`, `ssd_bytes`, `hdd_bytes`, `action`, `reason`, `moves_at`.
+- `never_moved`: `reason` is `not_configured`, `disabled`, `locked`,
+  `not_mounted`, `not_addable` (what `dataset add` says), `not_on_zfs`,
+  `not_in_tree`, `member_skipped`, `pool_skipped`, `dataset_skipped` or
+  `run_in_progress`; `detail` the words above, `dataset`, `fix`.
+- `error`: the path cannot be explained; the log says why (exit 1).
 
 ## Cost
 
@@ -78,6 +157,7 @@ says so: explain again afterwards.
 ```
 zfs-tierd explain /tank/data/db/main.sqlite
 zfs-tierd explain -v /tank/data/photos   # every file with its reason
+zfs-tierd explain --json /tank/data/a /tank/data/b | jq '.paths[].action'
 ```
 
 ## What it changes

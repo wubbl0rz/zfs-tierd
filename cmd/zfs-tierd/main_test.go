@@ -174,6 +174,10 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"run-once", "--now=maybe"}, `zfs-tierd: invalid boolean value "maybe" for --now`, "run-once"},
 		{[]string{"recover", "--lock"}, "zfs-tierd: flag --lock needs a value: --lock PATH", "recover"},
 		{[]string{"move", "--to", "hdd", "--yes", "--dry-run", "/a"}, "zfs-tierd: --yes and --dry-run exclude each other: drop one", "move"},
+		{[]string{"run-once", "--json"}, "zfs-tierd: --json needs --dry-run: zfs-tierd run-once --dry-run --json", "run-once"},
+		{[]string{"run-once", "--dry-run", "--emergency", "--json"}, "zfs-tierd: --json and --emergency exclude each other: drop one", "run-once"},
+		{[]string{"check", "--json"}, "zfs-tierd: flag --json is not valid for check", "check"},
+		{[]string{"move", "--json", "--to", "hdd", "/a"}, "zfs-tierd: flag --json is not valid for move", "move"},
 	} {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
@@ -223,6 +227,9 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"--guide", "--debug", "help"}, "help", ""},
 		{[]string{"help", "--guide", "move"}, "help", "move"},
 		{[]string{"help", "--guide", "dataset", "add"}, "help", "dataset"},
+		{[]string{"status", "--json", "--days", "7"}, "status", ""},
+		{[]string{"--json", "explain", "/a", "/b"}, "explain", "/a /b"},
+		{[]string{"run-once", "--dry-run", "--json", "-v", "--min-age", "2h"}, "run-once", ""},
 		{[]string{"config", "get", "schedule"}, "config get", "schedule"},
 		{[]string{"config", "get", "/tank/a", "rules.pinned"}, "config get", "/tank/a rules.pinned"},
 	} {

@@ -56,6 +56,7 @@ var (
 	flagMinAge  = flagSpec{name: "min-age", arg: "DURATION",
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
+	flagJSON      = flagSpec{name: "json", desc: "print one JSON document for scripts"}
 	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands or of COMMAND"}
 	flagDays      = flagSpec{name: "days", arg: "N", desc: "list the runs and count the emergency runs of the last N days", values: "1 7 30"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
@@ -261,7 +262,7 @@ emergency runs, the daemon and the next window. Change nothing.`,
 			"zfs-tierd status --days 7   # also list the runs of a week",
 			"zfs-tierd status -v         # also list the paths moved to the SSD",
 		},
-		flags: []flagSpec{flagDays, flagVerbose},
+		flags: []flagSpec{flagDays, flagVerbose, flagJSON},
 	},
 	{
 		name:  "daemon",
@@ -286,7 +287,7 @@ With --dry-run, show what a run would move: take no lock, change nothing.`,
 			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
 			"zfs-tierd run-once --dry-run -v   # list what would move",
 		},
-		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose},
+		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose, flagJSON},
 	},
 	{
 		name: "move", args: "PATH ...", nargs: -1, values: "file",
@@ -314,7 +315,7 @@ up its files by reason. Take no lock and change nothing.`,
 			"zfs-tierd explain /tank/data/db/main.sqlite",
 			"zfs-tierd explain -v /tank/data/photos   # every file with its reason",
 		},
-		flags: []flagSpec{flagVerbose},
+		flags: []flagSpec{flagVerbose, flagJSON},
 	},
 	{
 		name:  "recover",

@@ -28,18 +28,27 @@ import (
 // holds the lock at lockPath, its windows and night state are reported
 // as in use and its datasets with an open window are left out.
 func cmdDryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string) int {
+	return dryRunTo(ctx, log, out, c, cfg, lockPath, nil)
+}
+
+// dryRunTo is cmdDryRun; js, if set, collects the document of --json.
+func dryRunTo(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string, js *dryDoc) int {
 	if tieringOff(log, cfg) {
+		if js != nil {
+			js.planned = true
+		}
 		return 0
 	}
 	if !selfTest(log) {
 		return 1
 	}
 	logAdvice(ctx, log, c, cfg)
-	return dryRunWith(ctx, log, out, c, cfg, nil, lockPath)
+	return dryRunWith(ctx, log, out, c, cfg, nil, lockPath, js)
 }
 
-// dryRunWith is run-once --dry-run with em (with --emergency, nil otherwise).
-func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, em *mover.Emergency, lockPath string) int {
+// dryRunWith is run-once --dry-run with em (with --emergency, nil
+// otherwise); js, if set, collects the document of --json.
+func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, em *mover.Emergency, lockPath string, js *dryDoc) int {
 	if !selfTest(log) {
 		return 1
 	}
@@ -63,6 +72,13 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		env.RecordFiles = out.Verbose()
 		rep = newReport(out, cfg, false)
 	}
+	if js != nil {
+		env.RecordFiles, js.planned = js.verbose, true
+	}
+	add := func(row dsRow) {
+		rep.add(row)
+		js.add(row, nil, "")
+	}
 	busy := runWindows(ctx, log, c, lockPath)
 	for _, n := range mover.UnfinishedNights(cfg.StateDir) {
 		if busy != nil {
@@ -75,12 +91,12 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	for _, d := range cfg.Datasets {
 		if !d.IsEnabled() {
 			log.Info("dataset disabled", "dataset", d.Name)
-			rep.add(dsRow{Name: d.Name, Status: "disabled"})
+			add(dsRow{Name: d.Name, Status: "disabled"})
 			continue
 		}
 		if j, ok := busy[d.Name]; ok {
 			log.Info(check.RunningWindowMsg, "dataset", d.Name, "journal", j)
-			rep.add(dsRow{Name: d.Name, Status: "skipped: run in progress"})
+			add(dsRow{Name: d.Name, Status: "skipped: run in progress"})
 			continue
 		}
 		if skip, bad := g.enter(ctx, d.Pool()); skip != "" {
@@ -89,7 +105,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 				st = "failed"
 				failed++
 			}
-			rep.add(dsRow{Name: d.Name, Status: st})
+			add(dsRow{Name: d.Name, Status: st})
 			continue
 		}
 		showProgress(out, d.Name+"  planning")
@@ -98,19 +114,21 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 			if out == nil {
 				log.Warn("dataset skipped", mover.SkipAttrs(d.Name, err)...)
 			}
-			rep.add(dsRow{Name: d.Name, Status: mover.SkipStatus(err)})
+			row := dsRow{Name: d.Name, Status: mover.SkipStatus(err)}
+			rep.add(row)
+			js.add(row, nil, skipReason(err))
 			continue
 		}
 		if stoppedBy(ctx, err) {
 			showProgress(out, "")
 			logStopped(log, d.Name, err)
-			rep.add(dsRow{Name: d.Name, Status: "stopped"})
+			add(dsRow{Name: d.Name, Status: "stopped"})
 			continue
 		}
 		if err != nil {
 			showProgress(out, "")
 			logPlanError(log, "dataset cannot be planned", d.Name, err)
-			rep.add(dsRow{Name: d.Name, Status: "failed"})
+			add(dsRow{Name: d.Name, Status: "failed"})
 			failed++
 			continue
 		}
@@ -120,11 +138,13 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		if len(s.Move)+len(s.Correct) > 0 {
 			status = "ready"
 		}
-		rep.add(dsRow{Name: d.Name, Status: status, Numbers: true,
+		row := dsRow{Name: d.Name, Status: status, Numbers: true,
 			Files: len(s.Move), Bytes: mover.Bytes(s.Move), Correct: len(s.Correct),
 			Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
 			Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
-			Outcomes: outcomes(env, p.Outcomes)})
+			Outcomes: outcomes(env, p.Outcomes)}
+		rep.add(row)
+		js.add(row, s, "")
 	}
 	rep.finish(0)
 	if failed > 0 {

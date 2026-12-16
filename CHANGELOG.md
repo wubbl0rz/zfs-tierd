@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `--json` for `status`, `explain` and `run-once --dry-run`: one JSON
+  document on stdout for scripts and dashboards (`"version": 1`, sizes
+  in bytes, times in RFC 3339, reasons as the keys of the log). The
+  schema is on each command's guide page.
 - Shorter messages without explaining asides (STYLE rule 8):
   `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
   `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`
