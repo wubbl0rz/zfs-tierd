@@ -123,9 +123,9 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		if dataset != "" {
 			name = shell.Quote(dataset) + " " + name
 		}
-		out.Printf("%s: %s → %s\n  %s\n", name, old, now, reloadCmd)
+		out.Printf("%s: %s → %s\n", name, old, now)
 	} else {
-		log.Info("config written", "key", k.Name, "value", value, "old", old, "dataset", dataset, "path", f.path, "apply", reloadCmd)
+		log.Info("config written", "key", k.Name, "value", value, "old", old, "dataset", dataset, "path", f.path)
 	}
 	return 0
 }

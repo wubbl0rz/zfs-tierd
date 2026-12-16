@@ -63,7 +63,7 @@ func TestConfigSet(t *testing.T) {
 		if want := strings.Replace(existing, tc.old, tc.new, 1); rc != 0 || string(b) != want {
 			t.Errorf("%v: rc %d %s\ngot\n%s\nwant\n%s", tc.args, rc, stderr, b, want)
 		}
-		if want := tc.said + "\n  systemctl reload zfs-tierd\n"; stdout != want || strings.Contains(stderr, "error") {
+		if want := tc.said + "\n"; stdout != want || strings.Contains(stderr, "error") {
 			t.Errorf("%v: stdout %q, want %q; stderr %q", tc.args, stdout, want, stderr)
 		}
 		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {

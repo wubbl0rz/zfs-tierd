@@ -173,6 +173,13 @@ type harness struct {
 	emergencyRelease chan int
 	// zone: the daemon reads the local time zone from it (nil: none).
 	zone func() (zone, error)
+	// watch: the daemon polls the config file's stamp every minute
+	// (settle 5s); markPath is its marker for status.
+	watch    bool
+	stamp    fileStamp
+	markPath string
+	// zfsCheck: the daemon's precheck (nil: none).
+	zfsCheck func(context.Context) (zfs.Versions, error)
 }
 
 type emergencyCall struct {
@@ -270,6 +277,16 @@ func (h *harness) start(n *sdnotify.Notifier) {
 		},
 	}
 	d.zone = h.zone
+	d.markPath = h.markPath
+	if h.watch {
+		d.configPoll, d.configSettle = time.Minute, 5*time.Second
+		d.stat = func() fileStamp {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.stamp
+		}
+	}
+	d.zfsCheck = h.zfsCheck
 	if h.emergency {
 		d.emergencyInterval = 5 * time.Minute
 		d.emergency = func(ctx context.Context, _ *config.Config, deadline time.Time, status func(string)) int {
@@ -494,8 +511,7 @@ func TestDaemonReload(t *testing.T) {
 	h.expectExit(0)
 }
 
-// Every failed reload names its fix; one without its own fix says to
-// reload once the cause is fixed.
+// Every failed reload names its fix, if the cause has one.
 func TestDaemonReloadFix(t *testing.T) {
 	h := newHarness(t, at(0, 7, 0), "02:00-06:00")
 	h.start(nil)
@@ -507,12 +523,16 @@ func TestDaemonReloadFix(t *testing.T) {
 		{&config.InvalidError{Path: "/c.yaml", Err: errors.New("bad yaml")}, InvalidConfigFix},
 		{&config.NotFoundError{Path: "/c.yaml"}, NoConfigFix},
 		{&fsx.UnsafeError{What: "config file", Target: "/c.yaml", Path: "/c.yaml", Problem: "writable by others"}, UnsafeFlagHint},
-		{errors.New("read /c.yaml: is a directory"), "systemctl reload zfs-tierd"},
+		{errors.New("read /c.yaml: is a directory"), ""},
 	} {
 		h.setConfig("", tc.err)
 		h.signal(syscall.SIGHUP)
 		h.idle()
-		want := fmt.Sprintf("msg=\"config reload failed: keeping the previous config\" err=%q fix=%q\n", tc.err.Error(), tc.fix)
+		want := fmt.Sprintf("msg=\"config reload failed: keeping the previous config\" err=%q", tc.err.Error())
+		if tc.fix != "" {
+			want += fmt.Sprintf(" fix=%q", tc.fix)
+		}
+		want += "\n"
 		if !strings.Contains(h.logs.String(), want) {
 			t.Errorf("want %s in\n%s", want, h.logs)
 		}

@@ -270,10 +270,10 @@ emergency runs, the daemon and the schedule. Change nothing.`,
 		short: "run the mover every night (systemd service)",
 		long: `Run the mover once a night in the schedule and an emergency run when the
 SSD fills up; close windows left open by a crash. Started by zfs-tierd.service.
-SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
+Read a changed config within a minute, or at once on SIGHUP. SIGTERM stops
+the mover and closes its window.`,
 		examples: []string{
 			"systemctl enable --now zfs-tierd",
-			"systemctl reload zfs-tierd   # read the changed config",
 		},
 		flags: []flagSpec{flagRecoverInterval},
 	},

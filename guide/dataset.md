@@ -114,8 +114,9 @@ writes still go to the SSD. Undo the SSD setting with the printed
   Other comments and the file mode stay.
 - Each new entry gets a comment naming its tree when added; children
   created later join by themselves.
-- No command reloads the daemon: run `check` and `run-once --dry-run`,
-  then `systemctl reload zfs-tierd`.
+- The daemon reads the changed config within a minute (see
+  [daemon](daemon.md#config-changes)); run `check` and
+  `run-once --dry-run` to see what it will do.
 
 ## Examples
 

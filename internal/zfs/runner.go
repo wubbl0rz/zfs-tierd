@@ -227,6 +227,9 @@ type Client struct {
 	R Runner
 	// Log gets the client's DEBUG lines (a fallback taken); nil: none.
 	Log *slog.Logger
+	// Known is what the precheck (Check) found; Versions and Usable
+	// return it instead of running `zfs version` again. nil: not known.
+	Known *Versions
 }
 
 // New returns a Client that runs the real tools.

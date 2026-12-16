@@ -102,8 +102,11 @@ func ParseVersions(out string) (Versions, error) {
 	return vs, nil
 }
 
-// Versions runs `zfs version`.
+// Versions runs `zfs version` (c.Known if set).
 func (c *Client) Versions(ctx context.Context) (Versions, error) {
+	if c.Known != nil {
+		return *c.Known, nil
+	}
 	out, err := c.R.Run(ctx, "zfs", "version")
 	if err != nil {
 		return Versions{}, err

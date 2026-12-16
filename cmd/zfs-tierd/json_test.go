@@ -105,6 +105,7 @@ func TestStatusJSONFresh(t *testing.T) {
 		"daemon.running":               false,
 		"daemon.pid":                   nil,
 		"daemon.fix":                   nil,
+		"daemon.config_invalid_since":  nil,
 		"run_active":                   false,
 		"run_pid":                      nil,
 		"schedule":                     "02:00-06:00",
@@ -386,7 +387,7 @@ func TestJSONFieldNames(t *testing.T) {
 			emergency_days last_run last_run.kind last_run.pools last_run.started last_run.ended last_run.duration_seconds
 			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.corrected_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
-			daemon.running daemon.pid daemon.fix run_active run_pid schedule in_schedule schedule_end next_schedule datasets
+			daemon.running daemon.pid daemon.fix daemon.config_invalid_since run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
 			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
 			runs.exit_code runs.moved_files runs.moved_bytes runs.corrected_files runs.skipped runs.warnings runs.errors`},

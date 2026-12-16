@@ -55,12 +55,12 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 	if len(nights) == 0 {
 		return 0
 	}
-	vs, err := c.Versions(ctx)
+	vs, err := c.Usable(ctx)
 	if stoppedBy(ctx, err) {
 		return 0
 	}
-	if err != nil || !vs.Kmod.AtLeastPatch(zfs.MinVersion) || !vs.Userland.AtLeastPatch(zfs.MinVersion) {
-		log.Error(fmt.Sprintf("unsupported ZFS version, need >= %s", zfs.MinVersion), "userland", vs.Userland.Raw, "kmod", vs.Kmod.Raw, "err", err)
+	if err != nil {
+		logUnusable(log, err)
 		return 1
 	}
 	caps := rewrite.CapabilitiesFor(vs.Kmod)
@@ -327,12 +327,12 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 			continue
 		}
 		if env == nil {
-			vs, err := c.Versions(ctx)
+			vs, err := c.Usable(ctx)
 			if stoppedBy(ctx, err) {
 				break
 			}
-			if err != nil || !vs.Kmod.AtLeastPatch(zfs.MinVersion) || !vs.Userland.AtLeastPatch(zfs.MinVersion) {
-				log.Error(fmt.Sprintf("unsupported ZFS version, need >= %s", zfs.MinVersion), "userland", vs.Userland.Raw, "kmod", vs.Kmod.Raw, "err", err)
+			if err != nil {
+				logUnusable(log, err)
 				return 1
 			}
 			caps = rewrite.CapabilitiesFor(vs.Kmod)

@@ -243,9 +243,9 @@ func saveEdit(log *slog.Logger, out *ui.Out, path, tmp string, old []byte, keep 
 		return 1
 	}
 	if out != nil {
-		out.Printf("saved %s\n  zfs-tierd check\n  %s\n", path, reloadCmd)
+		out.Printf("saved %s\n  zfs-tierd check\n", path)
 	} else {
-		log.Info("config written", "path", path, "fix", "zfs-tierd check", "fix", reloadCmd)
+		log.Info("config written", "path", path, "fix", "zfs-tierd check")
 	}
 	return 0
 }

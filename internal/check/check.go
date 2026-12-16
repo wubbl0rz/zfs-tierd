@@ -372,20 +372,23 @@ const (
 )
 
 func checkVersions(ctx context.Context, c *zfs.Client, r *Report) bool {
-	vs, err := c.Versions(ctx)
+	// The command's precheck (zfs.Client.Check) has stopped on these
+	// already; Usable then returns its result.
+	vs, err := c.Usable(ctx)
 	if err != nil {
-		r.add(slog.LevelError, "", "cannot determine ZFS version", "err", err)
-		return false
-	}
-	for _, v := range []struct {
-		what string
-		v    zfs.Version
-	}{{"userland", vs.Userland}, {"kernel module", vs.Kmod}} {
-		if !v.v.AtLeastPatch(zfs.MinVersion) {
-			r.add(slog.LevelError, "", fmt.Sprintf("unsupported ZFS version, need >= %s: the %s is %s", zfs.MinVersion, v.what, v.v),
-				"component", v.what, "version", v.v.Raw)
-			return false
+		var u *zfs.Unusable
+		if !errors.As(err, &u) {
+			u = &zfs.Unusable{Msg: "cannot determine the ZFS version", Err: err}
 		}
+		var attrs []any
+		if u.Err != nil {
+			attrs = append(attrs, "err", u.Err)
+		}
+		f := r.add(slog.LevelError, "", u.Msg, attrs...)
+		if u.Fix != "" {
+			f.Fix = []string{u.Fix}
+		}
+		return false
 	}
 	r.Userland, r.Kmod = vs.Userland.String(), vs.Kmod.String()
 	r.kmod = vs.Kmod

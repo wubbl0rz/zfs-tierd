@@ -380,6 +380,37 @@ func TestDaemonReloadBroken(t *testing.T) {
 	}
 }
 
+// (e2) A changed config file is read without SIGHUP: a broken one is
+// logged and kept out (status says so), the fixed one is loaded.
+func TestDaemonAutoReload(t *testing.T) {
+	ds, _ := dataset(t, "daemon-auto")
+	cfg := daemonConfig(t, ds, schedule(false))
+	good, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := startDaemon(t, []string{"ZFS_TIERD_TEST_CONFIG_POLL=1s"}, "--config", cfg)
+	d.waitFor(t, "daemon started", "", 30*time.Second)
+	if err := os.WriteFile(cfg, []byte("schedule: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := d.waitFor(t, "config reload failed: keeping the previous config", "", 10*time.Second); r.str("level") != "ERROR" {
+		t.Errorf("reload record: %v", r)
+	}
+	out, _ := tierd(t, "--config", cfg, "--lock", testLock(t), "status").CombinedOutput()
+	if !strings.Contains(string(out), "daemon keeps the previous config") {
+		t.Errorf("status with the broken config:\n%s", out)
+	}
+	if err := os.WriteFile(cfg, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.waitFor(t, "config reloaded", "", 10*time.Second)
+	d.signal(t, syscall.SIGTERM)
+	if code := d.wait(t, 30*time.Second); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
 // (f) A second daemon refuses to start.
 func TestDaemonSecondInstance(t *testing.T) {
 	ds, _ := dataset(t, "daemon-two")

@@ -52,10 +52,10 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	if !selfTest(log) {
 		return 1
 	}
-	vs, err := c.Versions(ctx)
+	vs, err := c.Usable(ctx)
 	if err != nil {
-		// Without the version every version gate stays closed.
-		log.Warn("cannot determine ZFS version", "err", err)
+		logUnusable(log, err)
+		return 1
 	}
 	g := newGuard(log, c, cfg, false)
 	env := mover.NewEnv(g.c, log)
@@ -479,16 +479,13 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 		}
 		log.Info("run started", attrs...)
 	}
-	vs, err := c.Versions(ctx)
+	vs, err := c.Usable(ctx)
 	switch {
 	case stoppedBy(ctx, err):
 		log.Info("stopped before planning: run interrupted")
 		return nil, false
-	case dry && err != nil:
-		// Without the version every version gate stays closed.
-		log.Warn("cannot determine ZFS version", "err", err)
-	case !dry && (err != nil || !vs.Kmod.AtLeastPatch(zfs.MinVersion) || !vs.Userland.AtLeastPatch(zfs.MinVersion)):
-		log.Error(fmt.Sprintf("unsupported ZFS version, need >= %s", zfs.MinVersion), "userland", vs.Userland.Raw, "kmod", vs.Kmod.Raw, "err", err)
+	case err != nil:
+		logUnusable(log, err)
 		return nil, false
 	}
 	// With a guard the caller (startRun, daemonRun, emergencyRuns) ran

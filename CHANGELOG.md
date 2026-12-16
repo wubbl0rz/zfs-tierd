@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,
+  `explain`, `move`, `recover`, `daemon`) first checks that zfs, zpool
+  and zdb are installed, the kernel module is loaded and OpenZFS is
+  2.4.1 or newer. It stops with one error and its fix (`zfs not found`,
+  `ZFS kernel module not loaded`, `OpenZFS 2.3.9 is too old`), exit 1
+  and nothing on stdout, also with `--json`; before, commands printed Go
+  internals or zfs's multi-line output, `status` exited 0 and
+  `run-once --dry-run` said nothing about a too old ZFS. The daemon
+  waits, shows the error as its status and starts once ZFS is there.
 - `dataset`, `dataset add` and `explain`: `part of the tree of X` names
   `zfs-tierd dataset remove Y` before `zfs-tierd dataset add X` when a
   dataset Y in X's tree is configured on its own; adding X alone made
@@ -9,9 +18,20 @@
 - `dataset add X` refuses X when a dataset in X's tree is configured on
   its own (`X: Y is in its tree`, with `dataset remove Y` and
   `dataset add X` as fix): it wrote a config the mover refused.
-- The daemon's `config reload failed: keeping the previous config` always
-  has a `fix`; one without its own (the config path is a directory)
-  says `systemctl reload zfs-tierd`, as at the start.
+- The daemon reads its config again by itself: it looks at the file
+  once a minute (one stat) and loads a change once the file stayed the
+  same for 5 seconds. `systemctl reload zfs-tierd` still reads it at
+  once, but is no longer needed: `config set`, `config edit`,
+  `dataset add`/`remove`, the config template and the guides no longer
+  name it. A broken or missing file keeps the previous config and logs
+  `config reload failed: keeping the previous config` with its fix once
+  per change of the file; a cause without a fix command (the config
+  path is a directory) has no fix line.
+- `status` shows `daemon: running, config invalid since Wed 16 Dec
+  14:02` with `zfs-tierd config edit` below while the daemon keeps a
+  previous config; `--short` adds `config invalid`, `--json` the field
+  `daemon.config_invalid_since`. The daemon's `systemctl status` line
+  ends in `; config invalid: previous config in use`.
 - The memory sizing in guide/daemon.md and the unit counts the files of
   all pools together: a run holds the inventories of all pools at once.
 - Messages, help and guides follow STYLE.md more closely:
@@ -262,7 +282,8 @@
   (`tools/release.sh`), and signed on the maintainer's machine; the Pages
   workflow holds no secrets, checks every signature of the apt repository
   (`zfs-tierd-repo-vX.Y.Z.tar.gz` on the release) and publishes it. Every
-  release carries `SHA256SUMS.asc`. Unit: `TimeoutStartSec=4min`,
+  release carries `SHA256SUMS.asc`. The .deb is zstd-compressed (dpkg
+  1.21.18 or newer). Unit: `TimeoutStartSec=4min`,
   `KillMode=mixed`. Package: `apt remove` runs `zfs-tierd recover`; a
   dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.

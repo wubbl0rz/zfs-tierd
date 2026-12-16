@@ -82,15 +82,20 @@ type daemonState struct {
 	// pid of the process holding the daemon lock (running).
 	pid     int
 	running bool
+	// invalid: the running daemon keeps a previous config, or runs
+	// recover-only, because its config file is invalid (nil: not).
+	invalid *configMark
 }
 
 // statusSources are the readers of status; tests replace them.
 type statusSources struct {
-	special  func(ctx context.Context, pool string) (mover.Special, error)
-	windows  func(ctx context.Context) ([]zfs.OpenWindow, error)
-	markers  func(ctx context.Context, pool string) ([]zfs.Marked, error)
-	systemd  func(ctx context.Context) (map[string]string, error)
-	holder   func(path string) (int, bool)
+	special func(ctx context.Context, pool string) (mover.Special, error)
+	windows func(ctx context.Context) ([]zfs.OpenWindow, error)
+	markers func(ctx context.Context, pool string) ([]zfs.Marked, error)
+	systemd func(ctx context.Context) (map[string]string, error)
+	holder  func(path string) (int, bool)
+	// mark reads the daemon's config marker (nil: none).
+	mark     func(path string) (configMark, bool)
 	lockPath string
 }
 
@@ -141,6 +146,7 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		markers:  c.Markers,
 		systemd:  systemctlShow,
 		holder:   func(p string) (int, bool) { return runActive(log, p) },
+		mark:     readConfigMark,
 		lockPath: lockPath,
 	}
 }
@@ -219,6 +225,11 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		log.Debug("cannot ask systemd about zfs-tierd.service", "err", err)
 	}
 	si.daemon.pid, si.daemon.running = src.holder(filepath.Join(filepath.Dir(src.lockPath), daemonLockName))
+	if si.daemon.running && src.mark != nil {
+		if m, ok := src.mark(configMarkPath(src.lockPath)); ok {
+			si.daemon.invalid = &m
+		}
+	}
 	si.runPID, si.runActive = src.holder(src.lockPath)
 
 	si.schedule = cfg.Schedule.String()
@@ -394,6 +405,8 @@ const noUnitText = "not running, no zfs-tierd.service"
 func (si *statusInfo) daemonState() (state, fix string) {
 	d := si.daemon
 	switch {
+	case d.invalid != nil:
+		return d.invalid.state(si.now), d.invalid.Fix
 	case d.unit && d.active == "active" && d.text != "":
 		return "active: " + d.text, ""
 	case d.unit && d.running:
