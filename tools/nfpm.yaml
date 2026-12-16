@@ -96,4 +96,4 @@ scripts:
   postremove: ./postrm
 
 deb:
-  compression: zstd
+  compression: xz

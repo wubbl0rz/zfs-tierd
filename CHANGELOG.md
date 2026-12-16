@@ -282,8 +282,7 @@
   (`tools/release.sh`), and signed on the maintainer's machine; the Pages
   workflow holds no secrets, checks every signature of the apt repository
   (`zfs-tierd-repo-vX.Y.Z.tar.gz` on the release) and publishes it. Every
-  release carries `SHA256SUMS.asc`. The .deb is zstd-compressed (dpkg
-  1.21.18 or newer). Unit: `TimeoutStartSec=4min`,
+  release carries `SHA256SUMS.asc`. Unit: `TimeoutStartSec=4min`,
   `KillMode=mixed`. Package: `apt remove` runs `zfs-tierd recover`; a
   dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.
