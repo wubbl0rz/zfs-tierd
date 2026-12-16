@@ -931,7 +931,7 @@ rewrite_flags:
 	h := human(t, "--config", cfg, "dataset")
 	expectRows(t, tableRows(t, h.stdout, "DATASET"),
 		ready[0]+" yes 1M 7d any *.iso move 2 filesystems",
-		gone+" no 16M 24h any - move missing")
+		gone+" no 16M 24h any - move no such dataset")
 	h = human(t, "--config", cfg, "dataset", "remove", gone)
 	if h.code != 0 || !strings.Contains(h.stdout, "removed "+gone+" from "+cfg+" (1 dataset)\n") {
 		t.Errorf("dataset remove: %s", h)
@@ -1121,7 +1121,7 @@ func TestRunHuman(t *testing.T) {
 		ds+" 2 5.0 MiB - 1 1 ready",
 		off+" - - - - - disabled",
 		unm+" - - - - - unmounted")
-	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\n") {
+	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\nskipped: 1 pinned\n") {
 		t.Errorf("dry run summary:\n%s", h.stdout)
 	}
 
@@ -1136,7 +1136,7 @@ func TestRunHuman(t *testing.T) {
 	if !strings.HasPrefix(h.stdout, ds+"\nACTION ") {
 		t.Errorf("--dry-run -v: no dataset heading first:\n%s", h.stdout)
 	}
-	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\n") {
+	if !strings.HasSuffix(h.stdout, "\n\nwould move 2 files, 5.0 MiB\nskipped: 1 pinned\n") {
 		t.Errorf("--dry-run -v summary:\n%s", h.stdout)
 	}
 
@@ -1152,7 +1152,7 @@ func TestRunHuman(t *testing.T) {
 		ds+" 2 5.0 MiB - 1 * dur 1 done",
 		off+" - - - - - - - disabled",
 		unm+" - - - - - - - unmounted")
-	if !regexp.MustCompile(`\n\nmoved 2 files, 5\.0 MiB in (\d+s|\d+m\d\ds)\n$`).MatchString(h.stdout) {
+	if !regexp.MustCompile(`\n\nmoved 2 files, 5\.0 MiB in (\d+s|\d+m\d\ds)\nskipped: 1 pinned\n$`).MatchString(h.stdout) {
 		t.Errorf("run-once summary:\n%s", h.stdout)
 	}
 	if rows := tableRows(t, h.stdout, "DATASET "); len(rows) > 0 && len(rows[0]) > 6 && (rows[0][6] == "-" || rows[0][6] == "0") {
@@ -1171,7 +1171,7 @@ func TestRunHuman(t *testing.T) {
 		ds+" - - - 1 - dur 1 done",
 		off+" - - - - - - - disabled",
 		unm+" - - - - - - - unmounted")
-	if !strings.HasSuffix(h.stdout, "\n\nnothing to move\n") {
+	if !strings.HasSuffix(h.stdout, "\n\nnothing to move\nskipped: 1 pinned\n") {
 		t.Errorf("second run summary:\n%s", h.stdout)
 	}
 

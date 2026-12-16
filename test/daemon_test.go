@@ -390,7 +390,7 @@ func TestDaemonSecondInstance(t *testing.T) {
 	if code := d2.wait(t, 30*time.Second); code != 1 {
 		t.Fatalf("second daemon exit %d:\n%s", code, d2.output())
 	}
-	d2.waitFor(t, "another zfs-tierd daemon is running; not starting", "", time.Second)
+	d2.waitFor(t, "another zfs-tierd daemon is running: not starting", "", time.Second)
 	if d.find("stopping", "") != nil {
 		t.Fatal("first daemon stopped")
 	}
