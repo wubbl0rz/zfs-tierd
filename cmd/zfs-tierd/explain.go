@@ -77,18 +77,17 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 	var te *mover.TargetError
 	switch {
 	case errors.As(err, &te) && te.Outside:
-		why, hint := te.Msg, te.Hint
+		why, hint := te.Msg, te.Note
+		if hint == "" {
+			hint = te.Fix
+		}
 		if d := x.disabledOf(ctx, arg); d != "" {
 			why, hint = "dataset "+d+" is disabled in the config", ""
 		}
 		x.outside(arg, why, hint)
 		return 0
 	case errors.As(err, &te):
-		attrs := []any{"path", arg, "reason", te.Msg}
-		if te.Hint != "" {
-			attrs = append(attrs, "hint", te.Hint)
-		}
-		x.log.Error("cannot explain this path", attrs...)
+		logTargetError(x.log, te)
 		return 2
 	case err != nil:
 		x.log.Error("cannot read the dataset trees", "err", err)

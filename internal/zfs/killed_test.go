@@ -68,7 +68,7 @@ func TestKilledByOOM(t *testing.T) {
 }
 
 // A SIGKILL without an OOM kill in the cgroup is a kill from outside: no
-// out-of-memory claim, no sizing hint; without a readable counter both
+// out-of-memory claim, no fix; without a readable counter both
 // causes are named.
 func TestKilledExternally(t *testing.T) {
 	fakeOOM(t)
@@ -142,8 +142,8 @@ func TestKilledAfterCancel(t *testing.T) {
 	}
 }
 
-// checkKilled checks the message and, with oom, the sizing hint and the
-// MemoryMax fix (without: neither).
+// checkKilled checks the message and, with oom, the MemoryMax fix
+// (without: none); never a prose hint.
 func checkKilled(t *testing.T, err error, want string, oom bool) {
 	t.Helper()
 	msg, attrs, ok := Killed(err)
@@ -160,11 +160,11 @@ func checkKilled(t *testing.T, err error, want string, oom bool) {
 		case "fix":
 			fix = fix || strings.Contains(v, "MemoryMax")
 		case "hint":
-			hint = strings.Contains(v, "per million files")
+			hint = true
 		}
 	}
-	if fix != oom || hint != oom {
-		t.Errorf("attrs: MemoryMax fix %v, sizing hint %v, want %v: %v", fix, hint, oom, attrs)
+	if fix != oom || hint {
+		t.Errorf("attrs: MemoryMax fix %v (want %v), hint %v: %v", fix, oom, hint, attrs)
 	}
 	if !SIGKILLed(err) {
 		t.Errorf("SIGKILLed false for %v", err)

@@ -1067,7 +1067,7 @@ func (e *Env) planInventory(ctx context.Context, plans []*Plan) []error {
 			if n := len(m.Unparseable); n > 0 {
 				objs := slices.Sorted(maps.Keys(m.Unparseable))
 				e.Log.Warn(UnparseableMsg, "dataset", p.Dataset.Name, "member", m.Name, "objects", n,
-					"first", objs[:min(n, 5)], "hint", "find "+shell.Quote(m.Mountpoint)+" -xdev -inum <object>")
+					"first", objs[:min(n, 5)], "fix", "find "+shell.Quote(m.Mountpoint)+" -xdev -inum OBJECT")
 			}
 			w++
 		}
@@ -1083,7 +1083,7 @@ func (e *Env) noteZdbExtra(ctx context.Context, pool string, cloned uint64) {
 		e.Log.Warn("cannot read the size of the dedup table", "pool", pool, "err", err)
 	}
 	if msg, attrs, ok := ZdbExtraNote(pool, dedup, cloned); ok {
-		e.Log.Info(msg, append([]any{"pool", pool}, attrs...)...)
+		e.Log.Info(msg, append(append([]any{"pool", pool}, attrs...), "fix", ZdbExtraFix)...)
 	}
 }
 
@@ -1438,9 +1438,11 @@ func ZdbExtraNote(pool string, dedupEntries, clonedBlocks uint64) (msg string, a
 		why = "block cloning"
 	}
 	msg = fmt.Sprintf("zdb needs about %s more RAM (%s in %s)", HumanBytes(extra), why, pool)
-	return msg, []any{"dedup_entries", dedupEntries, "cloned_blocks", clonedBlocks,
-		"hint", "add it to MemoryMax= if the unit sets one (systemctl edit zfs-tierd)"}, true
+	return msg, []any{"dedup_entries", dedupEntries, "cloned_blocks", clonedBlocks}, true
 }
+
+// ZdbExtraFix is the fix of ZdbExtraNote.
+const ZdbExtraFix = "systemctl edit zfs-tierd   # raise MemoryMax= if set"
 
 // BcloneAttrs are the log attributes of BcloneMsg.
 func BcloneAttrs(used, saved uint64) []any {

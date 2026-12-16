@@ -71,12 +71,12 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		addFix = "zfs-tierd dataset add " + shell.Quote(dataset)
 	}
 	if f.old == nil {
-		log.Error("no config yet", "path", f.path, "fix", addFix)
+		log.Error("no config yet: "+f.path, "fix", addFix)
 		return 1
 	}
 	value, err := config.FormatValue(k, values)
 	if err != nil {
-		log.Error(err.Error() + "; nothing written")
+		log.Error(err.Error() + ": nothing written")
 		return 1
 	}
 	text, err := config.SetValue(f.old, dataset, k, value)
@@ -85,16 +85,17 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		return 1
 	}
 	if err != nil {
-		log.Error("cannot edit the config; nothing written", "path", f.path, "err", err)
+		log.Error("cannot edit the config: nothing written", "path", f.path, "err", err)
 		return 1
 	}
 	newCfg, err := config.Parse(text)
 	if err != nil {
 		if _, oldErr := config.Parse(f.old); oldErr != nil {
-			log.Error("invalid config; nothing written", "path", f.path, "err", oldErr)
+			log.Error("invalid config: nothing written", "path", f.path, "err", oldErr)
 			return 1
 		}
-		log.Error(fmt.Sprintf("%s: invalid value %s, expected %s; nothing written", k.Name, value, k.Form), "err", err)
+		log.Error(fmt.Sprintf("%s: invalid value %s, expected %s: nothing written", k.Name, value, k.Form))
+		log.Debug("config validation", "err", err)
 		return 1
 	}
 	what := k.Name + " = " + value

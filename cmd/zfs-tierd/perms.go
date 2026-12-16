@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
 )
 
@@ -54,14 +55,35 @@ func allowUnsafe(err error) error {
 // test setup; a real one belongs to root and needs no hint.
 const UnsafeFlagHint = "for tests: --allow-unsafe-paths"
 
-// errAttrs are the log attributes of err: "err", and "fix" if err is
-// an unsafe path.
-func errAttrs(err error) []any {
-	attrs := []any{"err", err}
+// NoConfigFix is the fix of a missing config: it lists the datasets
+// that can be added.
+const NoConfigFix = "zfs-tierd dataset"
+
+// configFix returns the fix of an error loading the config or the state
+// directory, "" if there is no single one.
+func configFix(err error) string {
 	if _, ok := errors.AsType[*fsx.UnsafeError](err); ok {
-		attrs = append(attrs, "fix", UnsafeFlagHint)
+		return UnsafeFlagHint
+	}
+	if _, ok := errors.AsType[*config.NotFoundError](err); ok {
+		return NoConfigFix
+	}
+	return ""
+}
+
+// fixAttrs are attrs plus "fix" if err has one (configFix).
+func fixAttrs(err error, attrs ...any) []any {
+	if f := configFix(err); f != "" {
+		attrs = append(attrs, "fix", f)
 	}
 	return attrs
+}
+
+// logConfigErr logs a config or state directory that cannot be used:
+// the cause is the message (the same in every command), the fix its
+// own attr.
+func logConfigErr(log *slog.Logger, err error) {
+	log.Error(err.Error(), fixAttrs(err)...)
 }
 
 // BinaryUnsafeMsg is the warning about a binary others can replace.

@@ -208,7 +208,7 @@ func newHarness(t *testing.T, now time.Time, schedule string) *harness {
 	if schedule != "" {
 		h.cfg = &config.Config{Schedule: sched(t, schedule), Datasets: []config.Dataset{{Name: "tank/a"}}}
 	} else {
-		h.cfgErr = errors.New("config file not found")
+		h.cfgErr = &config.NotFoundError{Path: "/etc/zfs-tierd/config.yaml"}
 	}
 	return h
 }
@@ -475,7 +475,7 @@ func TestDaemonReload(t *testing.T) {
 	h.setConfig("", errors.New("bad yaml"))
 	h.signal(syscall.SIGHUP)
 	h.idle()
-	if !strings.Contains(h.logs.String(), "config reload failed; keeping the previous config") {
+	if !strings.Contains(h.logs.String(), "config reload failed: keeping the previous config") {
 		t.Fatalf("no reload error:\n%s", h.logs)
 	}
 	h.expectNoRun()
@@ -509,7 +509,7 @@ func TestDaemonRecoverLoop(t *testing.T) {
 	if n := h.recovers(); n != 0 {
 		t.Fatalf("recover ran while the mover runs: %d", n)
 	}
-	if !strings.Contains(h.logs.String(), "mover running; recover skipped") {
+	if !strings.Contains(h.logs.String(), "mover running: recover skipped") {
 		t.Errorf("skip not logged:\n%s", h.logs)
 	}
 	h.release <- 1
@@ -526,7 +526,7 @@ func TestDaemonRecoverLoop(t *testing.T) {
 func TestDaemonRecoverOnly(t *testing.T) {
 	h := newHarness(t, at(0, 3, 0), "")
 	h.start(nil)
-	if !strings.Contains(h.logs.String(), "recover-only until it is fixed") ||
+	if !strings.Contains(h.logs.String(), `msg="no config yet: /etc/zfs-tierd/config.yaml: recover-only until it is fixed" fix="zfs-tierd dataset"`) ||
 		!strings.Contains(h.logs.String(), "config unreadable, recovering windows on all pools") {
 		t.Fatalf("no recover-only error:\n%s", h.logs)
 	}
@@ -712,13 +712,14 @@ func TestDaemonOff(t *testing.T) {
 	if len(h.emergencies) > 0 || len(h.corrections) > 0 {
 		t.Fatalf("emergency checks %d, corrections %d while off", len(h.emergencies), len(h.corrections))
 	}
-	if n := strings.Count(h.logs.String(), offLogMsg); n != 1 {
+	offLog := `msg="` + config.OffMsg + `" fix="` + config.OffFix + `"`
+	if n := strings.Count(h.logs.String(), offLog); n != 1 {
 		t.Errorf("off logged %d times, want 1:\n%s", n, h.logs)
 	}
 	h.signal(syscall.SIGHUP)
 	h.idle()
 	h.expectNoRun()
-	if n := strings.Count(h.logs.String(), offLogMsg); n != 2 {
+	if n := strings.Count(h.logs.String(), offLog); n != 2 {
 		t.Errorf("off logged %d times after a reload, want 2:\n%s", n, h.logs)
 	}
 	h.setConfig("02:00-06:00", nil)

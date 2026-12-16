@@ -44,7 +44,7 @@ func openConfigFile(log *slog.Logger, path string) (*configFile, bool) {
 	}
 	warnBinary(log)
 	if err := checkConfig(p); err != nil {
-		log.Error("refusing the config", errAttrs(err)...)
+		logConfigErr(log, err)
 		return nil, false
 	}
 	f := &configFile{path: p}

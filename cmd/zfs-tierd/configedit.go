@@ -94,7 +94,7 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 	}
 	warnBinary(log)
 	if err := checkConfig(p); err != nil {
-		log.Error("refusing the config", errAttrs(err)...)
+		logConfigErr(log, err)
 		return 1
 	}
 	editor, ok := editorCommand(editGetenv, editLookPath)

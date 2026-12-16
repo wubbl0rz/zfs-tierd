@@ -1199,9 +1199,8 @@ func TestUnsafeConfigRefused(t *testing.T) {
 	}
 	for _, cmd := range [][]string{{"check"}, {"run-once", "--dry-run"}} {
 		r := cli(t, nil, append([]string{"--config", cfg}, cmd...)...)
-		l := r.find("cannot load config")
+		l := r.find("config file " + cfg + " is owned by uid 65534")
 		if r.code != 1 || l == nil || l.str("level") != "ERROR" ||
-			l.str("err") != "config file "+cfg+" is owned by uid 65534" ||
 			l.str("fix") != "for tests: --allow-unsafe-paths" {
 			t.Errorf("%s: exit %d\n%s", cmd, r.code, r.raw)
 		}
@@ -1217,8 +1216,7 @@ func TestUnsafeConfigRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := cli(t, nil, "--config", cfg, "--state-dir", state, "run-once", "--dry-run")
-	if l := r.find("cannot load config"); r.code != 1 || l == nil ||
-		l.str("err") != "state directory "+state+" is writable by others" {
+	if l := r.find("state directory " + state + " is writable by others"); r.code != 1 || l == nil {
 		t.Errorf("state directory: exit %d\n%s", r.code, r.raw)
 	}
 }

@@ -901,8 +901,8 @@ func (e *Env) rewriter() Rewriter {
 }
 
 // logKilled logs an ERROR if err says that zdb or the rewrite child was
-// SIGKILLed by someone other than zfs-tierd – with the sizing hint and
-// the MemoryMax fix unless the cgroup shows no OOM kill
+// SIGKILLed by someone other than zfs-tierd – with the MemoryMax fix
+// unless the cgroup shows no OOM kill
 // (zfs.KilledError.OOM) – and reports whether it did.
 func (e *Env) logKilled(err error, attrs ...any) bool {
 	msg, ka, ok := zfs.Killed(err)
@@ -1010,7 +1010,7 @@ func poolStopOf(pool string, o rewrite.Outcome) *PoolStopError {
 
 // childLost is the failure of the file a rewrite child was working on
 // when it died with err: "rewrite child killed by SIGKILL …" without the
-// sizing hint (logged once with the child's ERROR).
+// fix (logged once with the child's ERROR).
 func childLost(err error) error {
 	var ke *zfs.KilledError
 	if errors.As(err, &ke) {

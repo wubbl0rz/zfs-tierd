@@ -364,12 +364,12 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	} else {
 		var err error
 		if text, err = config.EditDatasets(f.old, nil, entries); err != nil {
-			log.Error("cannot edit the datasets of the config; nothing written", "path", f.path, "err", err)
+			log.Error("cannot edit the datasets of the config: nothing written", "path", f.path, "err", err)
 			return 1
 		}
 	}
 	if _, err := config.Parse(text); err != nil {
-		log.Error("the new config would be invalid; nothing written", "path", f.path, "err", err)
+		log.Error("the new config would be invalid: nothing written", "path", f.path, "err", err)
 		return 1
 	}
 
@@ -379,7 +379,7 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 			return aborted(log, out)
 		}
 		if err != nil {
-			log.Error("cannot read the zvols of the datasets to set up; nothing changed", "err", err)
+			log.Error("cannot read the zvols of the datasets to set up: nothing changed", "err", err)
 			return 1
 		}
 		if !ok {
@@ -388,7 +388,7 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		for _, d := range toSet {
 			v := addSSB.ZFS()
 			if err := c.SetProp(ctx, d.name, zfs.PropSpecialSmallBlocks, v); err != nil {
-				log.Error("cannot set special_small_blocks; config not written", "dataset", d.name, "err", err)
+				log.Error("cannot set special_small_blocks: config not written", "dataset", d.name, "err", err)
 				return 1
 			}
 			log.Info("changed zfs property", "dataset", d.name, "property", zfs.PropSpecialSmallBlocks, "value", v)
@@ -462,11 +462,11 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 	}
 	text, err := config.EditDatasets(f.old, remove, nil)
 	if err != nil {
-		log.Error("cannot edit the datasets of the config; nothing written", "path", f.path, "err", err)
+		log.Error("cannot edit the datasets of the config: nothing written", "path", f.path, "err", err)
 		return 1
 	}
 	if _, err := config.Parse(text); err != nil {
-		log.Error("the new config would be invalid; nothing written", "path", f.path, "err", err)
+		log.Error("the new config would be invalid: nothing written", "path", f.path, "err", err)
 		return 1
 	}
 	if rc := writeConfig(log, f, text); rc != 0 {

@@ -279,7 +279,7 @@ func Run(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) *Repor
 
 	st, err := health.Load(health.Path(cfg.StateDir))
 	if err != nil {
-		r.add(slog.LevelWarn, "", "pool health state unreadable; the next run starts a new baseline", "err", err)
+		r.add(slog.LevelWarn, "", "pool health state unreadable: the next run starts a new baseline", "err", err)
 	}
 	if env.Running != nil {
 		if pid, ok := env.Running(); ok {
@@ -507,7 +507,7 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	case err != nil:
 		r.add(slog.LevelError, pool, "cannot read feature physical_rewrite", "err", err)
 	case !known:
-		r.add(slog.LevelWarn, pool, "ZFS does not know feature physical_rewrite; rewrite runs without -P")
+		r.add(slog.LevelWarn, pool, "ZFS does not know feature physical_rewrite: rewrite runs without -P")
 	case state == "disabled":
 		lvl := slog.LevelWarn
 		if cfg.RewriteFlags.Physical == "on" {
@@ -546,7 +546,7 @@ func checkBclone(ctx context.Context, c *zfs.Client, pool string, r *Report) {
 	}
 	if msg, attrs, ok := mover.ZdbExtraNote(pool, dedup, cloned); ok {
 		f := r.add(slog.LevelInfo, pool, msg, attrs...)
-		f.Note = true
+		f.Note, f.Fix = true, []string{mover.ZdbExtraFix}
 	}
 }
 
@@ -1226,7 +1226,7 @@ func probe(ctx context.Context, c *zfs.Client, pool string, special map[uint64]b
 func killed(err error, pool string, r *Report) bool {
 	msg, _, ok := zfs.Killed(err)
 	if ok {
-		f := r.add(slog.LevelError, pool, msg+", pool skipped", "hint", zfs.OOMHint)
+		f := r.add(slog.LevelError, pool, msg+", pool skipped")
 		f.Fix = zfs.OOMFix
 	}
 	return ok

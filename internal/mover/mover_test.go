@@ -253,7 +253,7 @@ func TestZdbExtraNote(t *testing.T) {
 		e.noteZdbExtra(context.Background(), "tank", tc.cloned)
 		got := buf.String()
 		if tc.want == "" && got != "" || tc.want != "" && (!bytes.Contains(buf.Bytes(), []byte(tc.want)) || !bytes.Contains(buf.Bytes(), []byte("level=INFO")) ||
-			!bytes.Contains(buf.Bytes(), []byte(fmt.Sprintf("pool=tank dedup_entries=%d cloned_blocks=%d", tc.dedup, tc.cloned)))) {
+			!bytes.Contains(buf.Bytes(), []byte(fmt.Sprintf("pool=tank dedup_entries=%d cloned_blocks=%d fix=\"%s\"\n", tc.dedup, tc.cloned, ZdbExtraFix)))) {
 			t.Errorf("%d/%d: %s", tc.dedup, tc.cloned, got)
 		}
 	}

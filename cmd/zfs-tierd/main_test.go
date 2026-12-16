@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/zfs"
 )
@@ -378,5 +379,16 @@ func TestLockGlobal(t *testing.T) {
 		if strings.Contains(c.helpText(), "--lock") {
 			t.Errorf("%s help lists --lock:\n%s", c.fullName(), c.helpText())
 		}
+	}
+}
+
+// Without root the error names the command and the fix repeats the
+// user's own command line under sudo, shell-quoted.
+func TestNotRoot(t *testing.T) {
+	var b bytes.Buffer
+	logNotRoot(slog.New(logx.NewPretty(&b, slog.LevelWarn, false)), "explain", []string{"explain", "/tank/data/my file"})
+	want := "error: explain needs root\n  sudo zfs-tierd explain '/tank/data/my file'\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }

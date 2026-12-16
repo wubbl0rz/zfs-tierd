@@ -105,20 +105,19 @@ func (t *Target) marks(dataset, member string) (marks, int) {
 // TargetError is a target that cannot be moved (exit 2: a wrong
 // argument).
 type TargetError struct {
-	Arg  string
-	Msg  string
-	Hint string // "" if none
+	Arg string
+	Msg string
+	Fix string // a command that fixes it, "" if none
+	// Note says more where there is room (explain's answer for a path
+	// outside the trees), "" if none.
+	Note string
 	// Outside: the path lies outside every usable tree (not in one, a
 	// disabled dataset, a skipped member): explain's answer, not an error.
 	Outside bool
 }
 
 func (e *TargetError) Error() string {
-	s := e.Arg + ": " + e.Msg
-	if e.Hint != "" {
-		s += " (" + e.Hint + ")"
-	}
-	return s
+	return e.Arg + ": " + e.Msg
 }
 
 // treeMember is a filesystem of a configured tree for the resolution.
@@ -202,7 +201,7 @@ func (r *Resolver) Dataset(ctx context.Context, ds string) (TargetItem, error) {
 			continue
 		}
 		if m.skip != nil {
-			return TargetItem{}, &TargetError{Arg: ds, Msg: m.skip.Reason + ", skipped", Hint: m.skip.Fix}
+			return TargetItem{}, &TargetError{Arg: ds, Msg: m.skip.Reason + ", skipped", Fix: m.skip.Fix}
 		}
 		it := TargetItem{Arg: ds, Dataset: m.dataset, Member: ds, Whole: true, IsDir: true}
 		var st unix.Statx_t
@@ -219,7 +218,7 @@ func (r *Resolver) Dataset(ctx context.Context, ds string) (TargetItem, error) {
 			return TargetItem{}, &TargetError{Arg: ds, Msg: "dataset is disabled in the config"}
 		}
 	}
-	return TargetItem{}, &TargetError{Arg: ds, Msg: "not a configured dataset or a filesystem of a configured tree", Hint: r.configured()}
+	return TargetItem{}, &TargetError{Arg: ds, Msg: "not in a configured dataset tree", Fix: "zfs-tierd dataset", Note: r.configured()}
 }
 
 // Path resolves a file or directory argument: it must lie in
@@ -240,11 +239,9 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 	} else if err != nil {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
 	} else if link == abs {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("is a symlink (-> %s)", target),
-			Hint: "give the real path; move never follows symlinks"}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("symlink to %s, give the real path", target)}
 	} else if link != "" {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("the path leads through the symlink %s -> %s", link, target),
-			Hint: "give the real path; move never follows symlinks"}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("leads through the symlink %s -> %s, give the real path", link, target)}
 	}
 	var best *treeMember
 	for i := range r.members {
@@ -256,10 +253,11 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		}
 	}
 	if best == nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Hint: r.configured(), Outside: true}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "not inside a configured, enabled dataset tree", Fix: "zfs-tierd dataset",
+			Note: r.configured(), Outside: true}
 	}
 	if best.skip != nil {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s: %s, skipped", best.name, best.skip.Reason), Hint: best.skip.Fix,
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("lies on %s: %s, skipped", best.name, best.skip.Reason), Fix: best.skip.Fix,
 			Outside: true}
 	}
 	if abs == best.mountpoint && r.Mountpoints {
@@ -268,8 +266,8 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		return it, err
 	}
 	if abs == best.mountpoint {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "is the mountpoint of " + best.name,
-			Hint: r.moveDataset(best.name)}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "mountpoint of " + best.name + ", move it with --dataset",
+			Fix: r.moveDataset(best.name)}
 	}
 	rel := strings.TrimPrefix(abs, strings.TrimSuffix(best.mountpoint, "/")+"/")
 	root, err := rewrite.OpenDir(best.mountpoint)
@@ -280,7 +278,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 	st, err := root.Stat(rel)
 	switch {
 	case errors.Is(err, unix.ELOOP):
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "the path leads through a symlink", Hint: "give the real path; move never follows symlinks"}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "leads through a symlink, give the real path"}
 	case errors.Is(err, unix.EXDEV):
 		msg := "the path crosses into another filesystem"
 		if point, src, fstype, ok, _ := scan.MountUnder(r.MountInfo, abs); ok && point != best.mountpoint {

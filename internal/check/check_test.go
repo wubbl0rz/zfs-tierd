@@ -678,7 +678,7 @@ func TestZdbExtraNote(t *testing.T) {
 		switch {
 		case tc.want == "" && got != nil:
 			t.Errorf("%d/%d: unexpected %s", tc.dedup, tc.cloned, got.Msg)
-		case tc.want != "" && (got == nil || !strings.Contains(got.Msg, tc.want) || got.Level != slog.LevelInfo || !got.Note || got.Scope != "tiertest"):
+		case tc.want != "" && (got == nil || !strings.Contains(got.Msg, tc.want) || got.Level != slog.LevelInfo || !got.Note || got.Scope != "tiertest" || !slices.Equal(got.Fix, []string{mover.ZdbExtraFix})):
 			t.Errorf("%d/%d: got %+v\n%s", tc.dedup, tc.cloned, got, dump(r))
 		}
 		if slices.Contains(f.Calls, "zdb -TTTT tiertest") {

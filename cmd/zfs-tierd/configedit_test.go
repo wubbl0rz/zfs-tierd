@@ -258,7 +258,7 @@ func TestConfigEditUnsafe(t *testing.T) {
 	count := fakeEditor(t, validEdit, "")
 	rc, _, stderr := runEdit(t, path)
 	if b, _ := os.ReadFile(path); rc != 1 || string(b) != existing || editorCalls(t, count) != 0 ||
-		!strings.Contains(stderr, "refusing the config") {
+		!strings.Contains(stderr, "config file "+path+" is writable by others") {
 		t.Errorf("rc %d\n%s", rc, stderr)
 	}
 	allowUnsafePaths = true

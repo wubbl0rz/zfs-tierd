@@ -345,22 +345,24 @@ func TestResolveTargets(t *testing.T) {
 	if err != nil || it.Rel != "dir/sub/f" || it.IsDir || it.Ino != inodeOf(t, filepath.Join(root, "dir/sub/f")) {
 		t.Errorf("file: %+v %v", it, err)
 	}
-	for arg, want := range map[string]string{
-		filepath.Join(root, "link/sub/f"): "leads through the symlink " + filepath.Join(root, "link"),
-		filepath.Join(root, "flink"):      "is a symlink",
-		filepath.Join(outside, "x"):       "not inside a configured, enabled dataset tree (configured: tank/d)",
-		root:                              "is the mountpoint of tank/d (zfs-tierd move --to ssd|hdd --dataset tank/d)",
-		filepath.Join(root, "nope"):       "no such file or directory",
+	for arg, want := range map[string]TargetError{
+		filepath.Join(root, "link/sub/f"): {Msg: "leads through the symlink " + filepath.Join(root, "link") + " -> " + filepath.Join(root, "dir") + ", give the real path"},
+		filepath.Join(root, "flink"):      {Msg: "symlink to " + filepath.Join(root, "file") + ", give the real path"},
+		filepath.Join(outside, "x"):       {Msg: "not inside a configured, enabled dataset tree", Fix: "zfs-tierd dataset", Note: "configured: tank/d", Outside: true},
+		root:                              {Msg: "mountpoint of tank/d, move it with --dataset", Fix: "zfs-tierd move --to ssd|hdd --dataset tank/d"},
+		filepath.Join(root, "nope"):       {Msg: "no such file or directory"},
 	} {
 		_, err := res.Path(ctx, arg)
 		var te *TargetError
-		if !errors.As(err, &te) || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v, want %q", arg, err, want)
+		want.Arg = arg
+		if !errors.As(err, &te) || *te != want || err.Error() != arg+": "+want.Msg {
+			t.Errorf("%s: %+v, want %+v", arg, te, want)
 		}
 	}
-	// move names its own direction in the hint.
+	// move names its own direction in the fix.
 	res.To = ToHDD
-	if _, err := res.Path(ctx, root); err == nil || !strings.Contains(err.Error(), "(zfs-tierd move --to hdd --dataset tank/d)") {
+	var te *TargetError
+	if _, err := res.Path(ctx, root); !errors.As(err, &te) || te.Fix != "zfs-tierd move --to hdd --dataset tank/d" {
 		t.Errorf("mountpoint, --to hdd: %v", err)
 	}
 	res.To = ""
@@ -377,7 +379,7 @@ func TestResolveTargets(t *testing.T) {
 	}
 	for arg, want := range map[string]string{
 		"tank/off":     "disabled",
-		"tank/other":   "not a configured dataset or a filesystem of a configured tree",
+		"tank/other":   "tank/other: not in a configured dataset tree",
 		ds + "/locked": "locked (key not loaded), skipped",
 	} {
 		if _, err := res.Dataset(ctx, arg); err == nil || !strings.Contains(err.Error(), want) {
