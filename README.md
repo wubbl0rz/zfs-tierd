@@ -37,7 +37,8 @@ Suites: trixie-backports
 Components: main contrib
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
-apt update && apt install -t trixie-backports zfs-tierd
+apt update && apt install linux-headers-amd64
+apt install -t trixie-backports zfs-dkms zfs-tierd
 ```
 
 ### Example ZFS Pool
