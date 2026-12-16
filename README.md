@@ -30,7 +30,14 @@ URIs: https://wubbl0rz.github.io/zfs-tierd/deb/
 Suites: ./
 Signed-By: /etc/apt/keyrings/zfs-tierd.asc
 EOF
-apt update && apt install zfs-tierd
+tee /etc/apt/sources.list.d/debian-backports.sources >/dev/null <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main contrib
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+apt update && apt install -t trixie-backports zfs-tierd
 ```
 
 ### Example ZFS Pool
