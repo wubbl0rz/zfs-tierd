@@ -101,8 +101,8 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		if code, done := refuseMove(log, plans); done {
 			return code
 		}
-		if makeOverview(target, plans).bytes > 0 {
-			yes, err := askStart(ctx, out, confirmInput)
+		if ov := makeOverview(target, plans); ov.bytes > 0 {
+			yes, err := askStart(ctx, out, confirmInput, moveQuestion(ov, target.To))
 			if err != nil || !yes {
 				if out != nil {
 					out.Println("aborted, nothing moved")
@@ -258,13 +258,23 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 	return 2, false
 }
 
-// askStart asks "Start? [y/N]" (on stdout, or stderr in log mode); only
-// y or yes starts.
-func askStart(ctx context.Context, out *ui.Out, in io.Reader) (bool, error) {
+// moveQuestion is the question before a move: "Move 3 files (1.2 GiB)
+// to the HDDs?".
+func moveQuestion(o overview, to mover.Tier) string {
+	where := "the HDDs"
+	if to == mover.ToSSD {
+		where = "the SSD"
+	}
+	return fmt.Sprintf("Move %s (%s) to %s?", ui.Plural(o.files, "file"), mover.HumanBytes(o.bytes), where)
+}
+
+// askStart asks question with "[y/N]" (on stdout, or stderr in log
+// mode); only y or yes starts.
+func askStart(ctx context.Context, out *ui.Out, in io.Reader, question string) (bool, error) {
 	if out != nil {
-		out.Printf("Start? [y/N] ")
+		out.Printf("%s [y/N] ", question)
 	} else {
-		fmt.Fprint(os.Stderr, "Start? [y/N] ")
+		fmt.Fprintf(os.Stderr, "%s [y/N] ", question)
 	}
 	ans, err := readLine(ctx, in)
 	if err != nil {
@@ -501,7 +511,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 				continue
 			}
 			note("stays on the SSD until %s (min_age %s of %s)",
-				time.Now().Add(age).Format(logx.Minute), age, pd.d.Name)
+				ui.When(time.Now().Add(age)), pd.d.Rules.MinAge, pd.d.Name)
 		}
 	}
 
@@ -527,7 +537,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	out.Println(out.Bold(fmt.Sprintf("move to %s: %s", where, ui.Plural(len(o.items), "target"))))
 	tb := out.NewTable(ui.Col{Name: "TARGET"}, ui.Col{Name: "FILES", Right: true}, ui.Col{Name: "ON SSD", Right: true},
 		ui.Col{Name: "ON HDD", Right: true}, ui.Col{Name: "MOVE", Right: true}, ui.Col{Name: "SIZE", Right: true},
-		ui.Col{Name: "THERE", Right: true}, ui.Col{Name: "OPEN", Right: true}, ui.Col{Name: "PINNED", Right: true},
+		ui.Col{Name: "ALREADY", Right: true}, ui.Col{Name: "OPEN", Right: true}, ui.Col{Name: "PINNED", Right: true},
 		ui.Col{Name: "YOUNG", Right: true}, ui.Col{Name: "OTHER", Right: true})
 	var rows [][]string
 	var tot mover.TargetTally

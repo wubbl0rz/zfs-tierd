@@ -70,11 +70,11 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 	var rows [][]string
 	for _, d := range cfg.Datasets {
-		rows = append(rows, []string{d.Name, yesNo(d.IsEnabled()), d.SSDValue.ZFS(), d.Rules.MinAge.String(),
+		rows = append(rows, []string{d.Name, ui.YesNo(d.IsEnabled()), d.SSDValue.ZFS(), d.Rules.MinAge.String(),
 			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, treeText(sc, d.Name)})
 	}
 	out.NewTable(ui.Col{Name: "DATASET"}, ui.Col{Name: "ENABLED"}, ui.Col{Name: "SSD_VALUE"}, ui.Col{Name: "MIN_AGE"},
-		ui.Col{Name: "SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOTS"}, ui.Col{Name: "TREE"}).Rows(rows)
+		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "TREE"}).Rows(rows)
 	out.Println("")
 }
 
@@ -195,13 +195,6 @@ func treeText(sc *poolScan, name string) string {
 		return ui.Plural(len(d.members), "filesystem")
 	}
 	return sc.notRoot(name)
-}
-
-func yesNo(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
 }
 
 // addNote is the note of a candidate in the CAN BE ADDED list.
@@ -374,7 +367,7 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	}
 
 	if len(toSet) > 0 {
-		ok, err := confirmSSB(ctx, log, out, c, toSet, yes)
+		ok, err := confirmSSB(ctx, log, out, c, toSet, len(add), yes)
 		if err != nil && ctx.Err() != nil {
 			return aborted(log, out)
 		}
@@ -497,9 +490,10 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 
 // confirmSSB shows what setting up toSet does (the zfs set commands,
 // the filesystems that join a tree, zvols that would land on the SSD)
-// and asks, unless yes. Only "y" or "yes" is yes. Without out the plan
-// is logged and the question goes to stderr.
-func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, toSet []*candidate, yes bool) (bool, error) {
+// and asks, unless yes, before adds datasets are added. Only "y" or
+// "yes" is yes. Without out the plan is logged and the question goes to
+// stderr.
+func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, toSet []*candidate, adds int, yes bool) (bool, error) {
 	v := addSSB.ZFS()
 	p := func(format string, a ...any) {
 		if out != nil {
@@ -552,10 +546,11 @@ func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	if yes {
 		return true, nil
 	}
+	q := fmt.Sprintf("Set %s and add %s? [y/N] ", zfs.PropSpecialSmallBlocks, ui.Plural(adds, "dataset"))
 	if out != nil {
-		out.Printf("Continue? [y/N] ")
+		out.Printf("%s", q)
 	} else {
-		fmt.Fprint(os.Stderr, "Continue? [y/N] ")
+		fmt.Fprint(os.Stderr, q)
 	}
 	ans, err := readLine(ctx, confirmInput)
 	if err != nil && ctx.Err() != nil {

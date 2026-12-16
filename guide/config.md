@@ -109,6 +109,8 @@ the file:
 
 - `rules.pinned` takes one VALUE per pattern and writes them as a list;
   no VALUE empties it. Quote patterns with `*` for the shell.
+- A switch (`enabled`, `emergency.enabled`) takes `true` or `false`,
+  also `yes`/`no` or `on`/`off`; the file gets `true` or `false`.
 - Only the option's value changes; a missing option is added at its
   place. A block list (`- pattern` lines) becomes a list on one line.
 - The new config is checked like the daemon does it. An invalid value

@@ -12,7 +12,31 @@ config file. Most users read only the nightly log, so every line counts.
 - `window`, `correction marker`, `dataset tree`: no variants.
 - Placeholders in UPPERCASE: `DATASET`, `FILE`, `DIR`, `DURATION`.
 - Plain English, no shouting. The log level carries the urgency;
-  the only UPPERCASE phrase is `WHOLE POOL`.
+  the only UPPERCASE phrase is `WHOLE POOL` (and table headers).
+- Times on a terminal: `Thu 17 Dec 02:00`, with the year only when it
+  is not the current one (`ui.When`). Durations: `41s`, `2m04s`,
+  `1h12m`, `3d04h` (`ui.Duration`); config values as written (`24h`,
+  `7d`). Log attributes keep `logx.Minute`/`logx.Second`.
+- A switch shows as `yes`/`no`; only the config file says `true`/`false`.
+- A question says what happens: `Move 3 files (1.2 GiB) to the HDDs? [y/N]`.
+
+### Table headers
+
+Upper case, words separated by spaces; a header that is a config key
+keeps the key's underscore. One header per concept (`TestTableHeaders`):
+
+- `SIZE`: bytes of the row (moved, to move, of a file); `FILES`: count.
+- `ON SSD`, `ON HDD`: where the bytes are now.
+- `STATUS`: how the row or run ended; `REASON`: why, per file.
+- `ALREADY`: files already where they should go.
+- `SMALL BLOCKS`: the `special_small_blocks` property now.
+- Config keys: `ENABLED`, `SSD_VALUE`, `MIN_AGE`, `PINNED`, `SNAPSHOT_SHARED`;
+  `FILE SIZE` is `min_size`–`max_size`.
+- The others: `ACTION`, `CORRECT`, `DATASET`, `DURATION`, `EMERGENCY RUNS (ND)`,
+  `ERRORS`, `FILE`, `FILESYSTEMS`, `FILL`, `KIND`, `MOVE`, `NAME`,
+  `OPEN`, `OTHER`, `POOL`, `PROPERTY`, `ROOM`, `SKIPPED`, `SOURCE`,
+  `SPECIAL`, `SSD FILL`, `SSD FULL`, `STARTED`, `TARGET`, `TREE`, `TYPE`, `VALUE`,
+  `WINDOWS`, `WRITES/DAY`, `YOUNG`.
 
 ## Messages
 

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -271,4 +272,44 @@ func Plural(n int, word string) string {
 		return fmt.Sprintf("%d %s", n, word)
 	}
 	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// When formats a time for human output: "Thu 17 Dec 02:00", with the
+// year when it is not the current one: "Fri 7 Jan 2028 02:00". Log
+// attributes use logx.Minute and logx.Second instead.
+func When(t time.Time) string { return WhenAt(t, time.Now()) }
+
+// WhenAt is When with now as the current time.
+func WhenAt(t, now time.Time) string {
+	if t.Year() != now.In(t.Location()).Year() {
+		return t.Format("Mon 2 Jan 2006 15:04")
+	}
+	return t.Format("Mon 2 Jan 15:04")
+}
+
+// Duration formats a measured duration for human output: "41s", "2m04s",
+// "1h12m", "3d04h". Config values keep the form they are written in
+// (config.Duration.String).
+func Duration(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	case d < 48*time.Hour:
+		d = d.Round(time.Minute)
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+	d = d.Round(time.Hour)
+	return fmt.Sprintf("%dd%02dh", int(d.Hours())/24, int(d.Hours())%24)
+}
+
+// YesNo is how a switch shows in tables and overviews; the config file
+// keeps true and false.
+func YesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }

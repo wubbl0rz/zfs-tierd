@@ -29,6 +29,22 @@
   outside the window names `zfs-tierd run-once --now`.
 - `config set` shows the old and the new value
   (`schedule: 02:00-06:00 → 01:00-05:00`); the log has an `old` attribute.
+- One format for times and durations on a terminal: `Thu 17 Dec 02:00`
+  (the year only when not the current one) and `41s`, `2m04s`, `1h12m`
+  in `status`, `explain`, `move` and `run-once`; config values as
+  written (`min_age 24h`, was `24h0m0s` in the `move --to ssd` overview).
+- Table headers use one word per concept: `SMALL BLOCKS` (was `SSB`) in
+  `check`; `FILE SIZE`, `SNAPSHOT_SHARED` in `dataset`; `ON SSD` in
+  `run-once -v`; `REASON` (was `VERDICT`) in `explain -v`; `ALREADY` (was
+  `THERE`) in `move`; `SIZE` and `STATUS` (were `MOVED`, `RESULT`) in
+  the `status` history.
+- Switches show as `yes`/`no` (`config`: `emergency yes, ...`, was
+  `on`); `config set` takes `yes`/`no` and `on`/`off` for `true`/`false`.
+- The questions say what happens: `Move 3 files (1.2 GiB) to the HDDs?
+  [y/N]` (`move`), `Set special_small_blocks and add 2 datasets? [y/N]`
+  (`dataset add`).
+- `status --days N` says in its help that it also sets the span of the
+  emergency run count.
 - `run-once` and the daemon read the files and blocks of every pool
   before the first move; each dataset is still planned right before it
   moves. The progress line of `run-once` and `move` shows the dataset's

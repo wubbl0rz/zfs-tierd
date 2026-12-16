@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"testing"
+	"time"
 )
 
 func TestTable(t *testing.T) {
@@ -75,5 +76,46 @@ func TestProgressWidth(t *testing.T) {
 	}
 	if got := Cut("a·b·c", 3); got != "a·b" {
 		t.Errorf("Cut by runes: %q", got)
+	}
+}
+
+func TestWhen(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		t    time.Time
+		want string
+	}{
+		{time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC), "Thu 17 Dec 02:00"},
+		{time.Date(2027, 1, 7, 2, 0, 0, 0, time.UTC), "Thu 7 Jan 2027 02:00"},
+		{time.Date(2025, 12, 31, 23, 59, 0, 0, time.UTC), "Wed 31 Dec 2025 23:59"},
+	} {
+		if got := WhenAt(c.t, now); got != c.want {
+			t.Errorf("WhenAt(%v) = %q, want %q", c.t, got, c.want)
+		}
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for _, c := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{0, "0s"},
+		{41*time.Second + 400*time.Millisecond, "41s"},
+		{2*time.Minute + 4*time.Second, "2m04s"},
+		{59*time.Minute + 59*time.Second + 600*time.Millisecond, "1h00m"},
+		{time.Hour + 12*time.Minute + 20*time.Second, "1h12m"},
+		{24 * time.Hour, "24h00m"},
+		{3*24*time.Hour + 4*time.Hour + 10*time.Minute, "3d04h"},
+	} {
+		if got := Duration(c.d); got != c.want {
+			t.Errorf("Duration(%v) = %q, want %q", c.d, got, c.want)
+		}
+	}
+}
+
+func TestYesNo(t *testing.T) {
+	if YesNo(true) != "yes" || YesNo(false) != "no" {
+		t.Errorf("YesNo: %q, %q", YesNo(true), YesNo(false))
 	}
 }

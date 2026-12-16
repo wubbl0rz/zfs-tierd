@@ -37,7 +37,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 `move` first shows an overview per target: files and bytes on the SSD
 and the HDDs, what moves, what is already there, open, pinned, young
 and other skipped files, and an estimated time (at 100 MiB/s with the
-pauses of `batch.max_open_ratio`). Then it asks `Start? [y/N]`.
+pauses of `batch.max_open_ratio`). Then it asks, for example,
+`Move 3 files (1.2 GiB) to the HDDs? [y/N]`.
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files.

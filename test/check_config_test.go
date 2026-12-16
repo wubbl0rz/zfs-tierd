@@ -720,7 +720,7 @@ func TestConfigCommands(t *testing.T) {
 	// The config overview: the global options, no datasets.
 	h = human(t, "--config", cfg, "config")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "config: "+cfg+"\n  schedule       02:00-06:00\n"+
-		"  batch          512 MiB / 5s, open 50%\n  emergency      on: 90% → 75%, min_age 1h, cooldown 2h\n") ||
+		"  batch          512 MiB / 5s, open 50%\n  emergency      yes, 90% → 75%, min_age 1h, cooldown 2h\n") ||
 		!strings.HasSuffix(h.stdout, "\n  datasets       2 datasets, list them: zfs-tierd dataset\n") ||
 		strings.Contains(h.stdout, "DATASET") {
 		t.Fatalf("config: %s", h)
@@ -998,7 +998,7 @@ func TestConfigAddSSB(t *testing.T) {
 		cfg := filepath.Join(t.TempDir(), "config.yaml")
 		p := openPty(t, 50, 200)
 		cmd := startOnPty(t, p, "--config", cfg, "dataset", "add", nossb)
-		p.waitFor(t, "Continue? [y/N] ")
+		p.waitFor(t, "Set special_small_blocks and add 1 dataset? [y/N] ")
 		text := p.text()
 		// Safety: only nossb may be changed.
 		if strings.Count(text, "zfs set special_small_blocks=16M") != 1 {
@@ -1034,7 +1034,7 @@ func TestConfigAddSSB(t *testing.T) {
 	run(t, "zfs", "inherit", "special_small_blocks", nossb)
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
 	h := human(t, "--config", cfg, "dataset", "add", "--yes", nossb)
-	if h.code != 0 || strings.Contains(h.stdout, "Continue?") {
+	if h.code != 0 || strings.Contains(h.stdout, "[y/N]") {
 		t.Errorf("dataset add --yes: %s", h)
 	}
 	for _, w := range plan {

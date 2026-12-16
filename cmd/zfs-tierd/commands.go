@@ -57,7 +57,7 @@ var (
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
 	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands or of COMMAND"}
-	flagDays      = flagSpec{name: "days", arg: "N", desc: "also list the runs of the last N days", values: "1 7 30"}
+	flagDays      = flagSpec{name: "days", arg: "N", desc: "list the runs and count the emergency runs of the last N days", values: "1 7 30"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
 	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
 		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}

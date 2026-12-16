@@ -75,11 +75,16 @@ tank  30% of 100.0 GiB  after 2 nights  after 2 nights  after 3 nights  none
 
 last run:  no run recorded yet
 daemon:    not running (no zfs-tierd.service; see the install guide)
-schedule:  02:00-06:00, next window 2026-12-16 02:00
+schedule:  02:00-06:00, next window Wed 16 Dec 02:00
 datasets:  2 (1 disabled)
 `
 	if code != 0 || got != want {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s", code, got, want)
+	}
+	// A date in another year shows the year.
+	got, _ = runStatus(t, statusCfg(t), fakeSources(), 0, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
+	if want := "next window Fri 1 Jan 2027 02:00\n"; !strings.Contains(got, want) {
+		t.Errorf("new year: got\n%s\nwant %q", got, want)
 	}
 }
 
@@ -122,18 +127,18 @@ func TestStatusRuns(t *testing.T) {
 	}
 	got, code := runStatus(t, cfg, src, 7, now)
 	want := `POOL  SSD FILL          WRITES/DAY      ROOM     SSD FULL  EMERGENCY RUNS (7D)
-tank  30% of 100.0 GiB    15.0 GiB  3.3 days  in ~10 days  1, last 2026-12-15 10:00 done
+tank  30% of 100.0 GiB    15.0 GiB  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 done
 
-last run:           emergency tank, 2026-12-15 10:00, 1m30s: partial, moved 1234 files (40.0 GiB), 12 skipped, 1 error
+last run:           emergency tank, Tue 15 Dec 10:00, 1m30s: partial, moved 1234 files (40.0 GiB), 12 skipped, 1 error
 daemon:             active: idle, next run 02:00
-schedule:           02:00-06:00, next window 2026-12-16 02:00
+schedule:           02:00-06:00, next window Wed 16 Dec 02:00
 datasets:           2 (1 disabled)
 open window:        tank/data: zfs-tierd recover
 correction marker:  tank/data/child
 
-STARTED           KIND            FILES     MOVED  SKIPPED  ERRORS  RESULT
-2026-12-14 02:00  night              12   3.0 GiB        2       -  stopped
-2026-12-15 10:00  emergency tank   1234  40.0 GiB       12       1  partial
+STARTED           KIND            FILES      SIZE  SKIPPED  ERRORS  STATUS
+Mon 14 Dec 02:00  night              12   3.0 GiB        2       -  stopped
+Tue 15 Dec 10:00  emergency tank   1234  40.0 GiB       12       1  partial
 `
 	if code != 0 || got != want {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s", code, got, want)

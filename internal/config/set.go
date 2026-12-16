@@ -131,10 +131,15 @@ func FormatValue(k Key, values []string) (string, error) {
 	bad := &ValueError{Key: k, Value: v}
 	switch k.Kind {
 	case KindBool:
-		if v != "true" && v != "false" {
-			return "", bad
+		// yes/no and on/off as the overviews show them; the file says
+		// true or false.
+		switch strings.ToLower(v) {
+		case "true", "yes", "on":
+			return "true", nil
+		case "false", "no", "off":
+			return "false", nil
 		}
-		return v, nil
+		return "", bad
 	case KindInt:
 		n, err := strconv.Atoi(v)
 		if err != nil {

@@ -94,7 +94,7 @@ func TestReportVerbose(t *testing.T) {
 	want := "" +
 		"tiertest/data\n" +
 		"member tiertest/data/locked skipped: locked (encryption key not loaded)\n" +
-		"ACTION   FILE                          SIZE       SSD  REASON\n" +
+		"ACTION   FILE                          SIZE    ON SSD  REASON\n" +
 		"move     docs/report.pdf            4.0 MiB   4.0 MiB  -\n" +
 		"move     tiertest/data/away:x.bin   1.0 MiB   1.0 MiB  -\n" +
 		"correct  inbox/scan.pdf             2.0 MiB         -  window\n" +
@@ -125,16 +125,6 @@ func TestSummary(t *testing.T) {
 		r := &report{run: tc.run, files: tc.files, correct: tc.correct, bytes: uint64(tc.files) * mib}
 		if got := r.summary(41 * time.Second); got != tc.want {
 			t.Errorf("%+v: %q", tc, got)
-		}
-	}
-}
-
-func TestCompactDuration(t *testing.T) {
-	for d, want := range map[time.Duration]string{
-		0: "0s", 41 * time.Second: "41s", 124 * time.Second: "2m04s", 62*time.Minute + 5*time.Second: "1h02m",
-	} {
-		if got := compactDuration(d); got != want {
-			t.Errorf("%v: %q", d, got)
 		}
 	}
 }

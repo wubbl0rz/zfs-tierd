@@ -80,8 +80,8 @@ func TestMoveConfirm(t *testing.T) {
 	for answer, want := range map[string]bool{"y\n": true, "YES\n": true, " yes \n": true, "n\n": false, "\n": false, "": false, "yess\n": false} {
 		var out bytes.Buffer
 		o := ui.New(&out, &out, false, false, false)
-		got, err := askStart(context.Background(), o, strings.NewReader(answer))
-		if err != nil || got != want || !strings.HasPrefix(out.String(), "Start? [y/N] ") {
+		got, err := askStart(context.Background(), o, strings.NewReader(answer), "Move 1 file (1.0 KiB) to the HDDs?")
+		if err != nil || got != want || !strings.HasPrefix(out.String(), "Move 1 file (1.0 KiB) to the HDDs? [y/N] ") {
 			t.Errorf("%q: %v %v %q", answer, got, err, out.String())
 		}
 	}
@@ -89,7 +89,7 @@ func TestMoveConfirm(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var out bytes.Buffer
-	if got, err := askStart(ctx, ui.New(&out, &out, false, false, false), blockingReader{}); got || err == nil {
+	if got, err := askStart(ctx, ui.New(&out, &out, false, false, false), blockingReader{}, "Move?"); got || err == nil {
 		t.Errorf("cancelled: %v %v", got, err)
 	}
 }
@@ -141,8 +141,8 @@ func TestMoveOverview(t *testing.T) {
 	for _, want := range []string{"move to the HDDs: 2 targets", "/tank/d/dir/", "tank/d (dataset)", "total",
 		"2 files younger than min_age: moved anyway", "1 file pinned: skipped",
 		"2 files too small to move (data stored in metadata)", "not enough space for 1 file",
-		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB      0     0       1      2      2\n",
-		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB      1     0       1      2      3\n",
+		"/tank/d/dir/          3  3.0 MiB        0     2  2.0 MiB        0     0       1      2      2\n",
+		"total                 4  3.0 MiB  1.0 MiB     2  2.0 MiB        1     0       1      2      3\n",
 		"2.0 MiB, takes under a minute", "meanwhile new writes to tank/d also land on the HDDs (moved back afterwards)"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview lacks %q:\n%s", want, s)
@@ -164,6 +164,23 @@ func TestMoveOverview(t *testing.T) {
 	}
 	if strings.Contains(s, "new writes") {
 		t.Errorf("SSD overview mentions windows:\n%s", s)
+	}
+	// min_age as written in the config, the date as everywhere else.
+	plans[0].d.Rules.MinAge = config.Duration(24 * time.Hour)
+	buf.Reset()
+	before := ui.When(time.Now().Add(24 * time.Hour))
+	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
+	after := ui.When(time.Now().Add(24 * time.Hour))
+	if s := buf.String(); !strings.Contains(s, "stays on the SSD until "+before+" (min_age 24h of tank/d)") &&
+		!strings.Contains(s, "stays on the SSD until "+after+" (min_age 24h of tank/d)") {
+		t.Errorf("SSD overview with min_age:\n%s", s)
+	}
+	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2.0 MiB) to the SSD?" {
+		t.Errorf("question: %q", q)
+	}
+	tg.To = mover.ToHDD
+	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2.0 MiB) to the HDDs?" {
+		t.Errorf("question: %q", q)
 	}
 }
 

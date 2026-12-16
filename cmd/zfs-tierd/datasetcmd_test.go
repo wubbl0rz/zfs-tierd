@@ -23,9 +23,9 @@ func TestDatasetOverview(t *testing.T) {
 	path := writeConfigFile(t, existing, 0o600)
 	f := poolFake(t)
 	rc, stdout, stderr := runCmd(t, f, path, "dataset")
-	want := `DATASET         ENABLED  SSD_VALUE  MIN_AGE  SIZE  PINNED  SNAPSHOTS  TREE
-tiertest/media  yes      16M        7d       any   -       move       1 filesystem
-tiertest/gone   yes      16M        24h      any   -       move       missing
+	want := `DATASET         ENABLED  SSD_VALUE  MIN_AGE  FILE SIZE  PINNED  SNAPSHOT_SHARED  TREE
+tiertest/media  yes      16M        7d       any        -       move             1 filesystem
+tiertest/gone   yes      16M        24h      any        -       move             missing
 
 tiertest: ashift 9 on /var/tmp/tiertest/hdd1.img, mirror-1: slow on 4K disks
 `
@@ -80,10 +80,10 @@ datasets:
 `, 0o644)
 	_, stdout, _ = runCmd(t, poolFake(t), path, "dataset")
 	for _, w := range []string{
-		"DATASET            ENABLED  SSD_VALUE  MIN_AGE  SIZE   PINNED        SNAPSHOTS  TREE\n" +
-			"tiertest/data      no       1M         0        1M–4G  *.tmp cache/  skip       3 filesystems\n" +
-			"tiertest/media     yes      16M        24h      ≥ 64K  -             move       1 filesystem\n" +
-			"tiertest/data/own  yes      16M        24h      ≤ 1G   -             move       no longer a tree root (special_small_blocks=0)\n",
+		"DATASET            ENABLED  SSD_VALUE  MIN_AGE  FILE SIZE  PINNED        SNAPSHOT_SHARED  TREE\n" +
+			"tiertest/data      no       1M         0        1M–4G      *.tmp cache/  skip             3 filesystems\n" +
+			"tiertest/media     yes      16M        24h      ≥ 64K      -             move             1 filesystem\n" +
+			"tiertest/data/own  yes      16M        24h      ≤ 1G       -             move             no longer a tree root (special_small_blocks=0)\n",
 	} {
 		if !strings.Contains(stdout, w) {
 			t.Errorf("missing\n%s\nin\n%s", w, stdout)
@@ -309,7 +309,7 @@ func TestDatasetAddSSB(t *testing.T) {
 			"and stay on the SSD. To exclude them first:\n" +
 			"    zfs set special_small_blocks=0 tiertest/nossb/vm-1-disk-0\n"
 		if tc.flag == "" {
-			plan += "Continue? [y/N] "
+			plan += "Set special_small_blocks and add 1 dataset? [y/N] "
 		}
 		if !strings.HasPrefix(stdout, plan) {
 			t.Errorf("%q %s: got\n%s\nwant prefix\n%s", tc.answer, tc.flag, stdout, plan)
