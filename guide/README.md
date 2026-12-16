@@ -71,8 +71,8 @@ a mover with another lock file for a crash. `--version` runs without root.
    `zfs-tierd dataset add DATASET` writes the config.
 2. `zfs-tierd check`: fix what it reports.
 3. `zfs-tierd run-once --dry-run`: see what a night would move.
-4. `systemctl enable --now zfs-tierd`, or `systemctl reload zfs-tierd`
-   if the package already started it.
+4. `systemctl enable --now zfs-tierd`; if the package already started
+   it, it reads the new config within a minute.
 
 ```
 zfs-tierd dataset

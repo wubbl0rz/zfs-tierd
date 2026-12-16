@@ -72,7 +72,7 @@ func TemplateTrees(datasets []TemplateDataset) string {
 const templateHead = `# zfs-tierd configuration. Details: zfs-tierd help --guide
 # Sizes as ZFS writes them: 512M, 1.5G, 4096. Durations: 30m, 24h, 7d.
 # "zfs-tierd config" shows it; "zfs-tierd dataset add|remove DATASET"
-# changes the datasets. Apply a change: systemctl reload zfs-tierd
+# changes the datasets. The daemon reads a change within a minute.
 
 # When the mover runs, daily, local time. Pick a time without backups
 # and scrubs, before the snapshot jobs.

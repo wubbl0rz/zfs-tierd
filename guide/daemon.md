@@ -17,6 +17,8 @@ it by hand. At start it closes windows left open by a crash
 - runs the mover once a night in the schedule, like `run-once`: at its
   start, or at once when started or reloaded inside the schedule without
   a run yet. If a manual run holds the lock, it waits.
+- reads the config again within a minute of a change (see
+  [Config changes](#config-changes)).
 - outside the schedule, checks the SSD fill every 5 minutes and starts an
   emergency run on a pool above `emergency.start_at` (see
   [config](config.md)). The check wakes no disk.
@@ -40,11 +42,27 @@ time zone counts from the next wake-up or reload.
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
+## Config changes
+
+The daemon looks at the config file once a minute (its time, size and
+inode; it reads the file only when these change). A changed file is
+loaded once it stayed the same for 5 seconds, for the next run; a
+running night goes on with the config it started with. No reload is
+needed after `config edit`, `config set` or `dataset add`.
+
+A broken or missing file keeps the previous config: one error,
+`config reload failed: keeping the previous config`, with its fix,
+logged once per change of the file. `systemctl status zfs-tierd` then
+ends in `config invalid: previous config in use`, and
+[`zfs-tierd status`](status.md) shows
+`daemon:    running, config invalid since Wed 16 Dec 14:02` with
+`zfs-tierd config edit` below. Once the file is fixed it logs
+`config reloaded`.
+
 ## Signals
 
-- SIGHUP (`systemctl reload zfs-tierd`): read the config again, for the
-  next run. A broken config is logged with its fix and the old one
-  kept.
+- SIGHUP (`systemctl reload zfs-tierd`): read the config at once, as
+  after a change of the file.
 - SIGTERM, SIGINT (`systemctl stop zfs-tierd`): stop the mover, close
   its window, exit 0.
 
@@ -52,7 +70,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 With a broken or missing config, or `datasets: []` (the package
 default), the daemon only closes crashed windows. Fix the config or
-run `zfs-tierd dataset add DATASET`, then `systemctl reload zfs-tierd`.
+run `zfs-tierd dataset add DATASET`; the daemon starts tiering within a
+minute.
 
 Killed for lack of memory: zfs-tierd needs about 0.3 GB RAM per million
 files in the tiered datasets of all pools together (0.55 GB the first
@@ -75,7 +94,7 @@ need, also when run from a shell.
 
 ```
 systemctl enable --now zfs-tierd
-systemctl reload zfs-tierd   # read the changed config
+systemctl reload zfs-tierd   # read the config at once
 journalctl -u zfs-tierd --since today
 ```
 

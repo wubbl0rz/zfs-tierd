@@ -106,6 +106,20 @@ type daemon struct {
 	cur      zone
 	zoneWait string
 	zoneErr  string
+	// stat returns the config file's stamp (nil: the file is not
+	// watched). It is polled every configPoll; a change is loaded once
+	// the stamp stayed the same for configSettle.
+	stat                     func() fileStamp
+	configPoll, configSettle time.Duration
+	// seen is the stamp at the last load, cand a newer one waiting to
+	// settle, nextPoll the time of the next stat.
+	seen     fileStamp
+	cand     *fileStamp
+	nextPoll time.Time
+	// invalidSince: the config file is invalid since then (zero: valid).
+	invalidSince time.Time
+	// markPath tells status about invalidSince ("": nowhere).
+	markPath string
 }
 
 // cmdDaemon runs the daemon until SIGTERM/SIGINT.
@@ -164,7 +178,11 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 		emergencyInterval: emergencyInterval(),
 		zone:              loadZone,
 		setLocal:          func(l *time.Location) { time.Local = l },
+		stat:              func() fileStamp { return statFile(cfgPath) },
+		markPath:          configMarkPath(lockPath),
 	}
+	d.configPoll, d.configSettle = configPoll()
+	defer d.writeMark(configMark{})
 	return d.run(sigs)
 }
 
@@ -276,10 +294,13 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 			d.log.Debug("cannot read the local time zone", "err", err)
 		}
 	}
-	cfg, err := d.load()
+	// A marker left by a daemon that was killed.
+	d.writeMark(configMark{})
+	d.nextPoll = d.clock.Now().Add(d.configPoll)
+	cfg, err := d.loadConfig(nil)
 	if err != nil {
 		// Crash safety must not depend on a valid config.
-		d.log.Error(err.Error()+": recover-only until it is fixed", "fix", daemonLoadFix(err))
+		d.log.Error(err.Error()+": recover-only until it is fixed", fixAttrs(err)...)
 		d.log.Warn("config unreadable: recovering windows on all pools")
 		cfg = nil
 	}
@@ -342,6 +363,13 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		nextEmergency = d.now().Add(d.emergencyInterval)
 	)
 	for {
+		// A changed config file is taken like a SIGHUP.
+		if d.configChanged(d.clock.Now()) {
+			var correct bool
+			if cfg, correct = d.reload(cfg); correct {
+				startPending = true
+			}
+		}
 		now, switched := d.checkZone(cfg, d.now(), running || recovering || lockWait)
 		if switched && active(cfg) {
 			// In the new zone now may lie in a window again whose night
@@ -479,6 +507,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		}
 
 		wake := nextRecover
+		if d.stat != nil && d.nextPoll.Before(wake) {
+			wake = d.nextPoll
+		}
 		// (A running job or recover pass, or the wait for the lock, wakes
 		// the loop when it ends; the check follows then.)
 		if active(cfg) && d.emergency != nil && cfg.Emergency.IsEnabled() && !running && !recovering && !lockWait &&
@@ -487,9 +518,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		}
 		switch {
 		case cfg == nil:
-			d.notify.Status("recover-only: config error (fix it, then systemctl reload zfs-tierd)")
+			d.notify.Status("recover-only: config error")
 		case cfg.Off():
-			d.notify.Status("off: no datasets configured (zfs-tierd dataset add DATASET, then systemctl reload zfs-tierd)")
+			d.notify.Status("off: no datasets configured (zfs-tierd dataset add DATASET)" + d.invalidStatus())
 		case lockWait:
 			if retryAt.Before(wake) {
 				wake = retryAt
@@ -501,7 +532,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 				wake = next
 			}
 			if !recovering {
-				d.notify.Status(idleStatus(next, lastCode, !lastRun.IsZero()))
+				d.notify.Status(idleStatus(next, lastCode, !lastRun.IsZero()) + d.invalidStatus())
 				if !next.Equal(loggedNext) {
 					loggedNext = next
 					d.log.Info("waiting for the schedule", "next_run", next.Format(logx.Minute))
@@ -527,24 +558,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			recovering = false
 		case s := <-sigs:
 			if s == syscall.SIGHUP {
-				if c, err := d.load(); err != nil {
-					d.log.Error("config reload failed: keeping the previous config", "err", err, "fix", daemonLoadFix(err))
-				} else {
-					// Broken at the start, fixed now: the unfinished night
-					// is corrected right away, as at a start with a good
-					// config.
-					if !active(cfg) && active(c) && d.pending != nil && d.pending(c) {
-						startPending = true
-					}
-					cfg = c
-					// The zone is read again at the top of the loop.
-					if cfg.Off() {
-						d.log.Info("config reloaded", "datasets", 0)
-						d.logOff()
-					} else {
-						d.log.Info("config reloaded", "schedule", cfg.Schedule.String(), "time_zone", d.cur.describe(d.now()),
-							"datasets", len(cfg.Datasets))
-					}
+				var correct bool
+				if cfg, correct = d.reload(cfg); correct {
+					startPending = true
 				}
 				continue
 			}
@@ -577,6 +593,15 @@ func (d *daemon) stop(s os.Signal, running, recovering bool, runCancel context.C
 	}
 	d.log.Info("stopped")
 	return 0
+}
+
+// invalidStatus is the part of the STATUS line that says the daemon
+// keeps a previous config because the file is invalid.
+func (d *daemon) invalidStatus() string {
+	if d.invalidSince.IsZero() {
+		return ""
+	}
+	return "; config invalid: previous config in use"
 }
 
 // idleStatus is the STATUS line between runs, e.g. "idle, next run 02:00".

@@ -65,6 +65,11 @@ log report the same trend.
 - `not running, no zfs-tierd.service`: the binary runs without its
   unit.
 - `running (pid N)`: a daemon runs outside systemd.
+- `running, config invalid since Wed 16 Dec 14:02`, with
+  `zfs-tierd config edit` below: the config file is broken or missing;
+  the daemon keeps the previous config (`recover-only, ...` if it had
+  none). When status cannot read the config itself, it logs
+  `daemon keeps the previous config` after the error.
 
 The unit comes with the package; see [install](install.md).
 
@@ -99,6 +104,7 @@ Trouble shows as words on the line:
 - `full`: no room left on the SSD (`SSD FULL` is `full`).
 - `last run partial`, `last run failed`.
 - `daemon failed`, `daemon not running` instead of the next start.
+- `config invalid`: the daemon keeps a previous config.
 - `open window`, `correction marker`, `unfinished night`.
 - `state unreadable`: a state file cannot be read (exit status 1).
 
@@ -161,7 +167,8 @@ signal), stdout stays empty; the exit status is the same as without
     "status_text": "idle, next run 02:00",
     "running": false,
     "pid": null,
-    "fix": null
+    "fix": null,
+    "config_invalid_since": null
   },
   "run_active": false,
   "run_pid": null,
@@ -198,7 +205,8 @@ signal), stdout stays empty; the exit status is the same as without
 - `daemon`: `unit` (systemd knows `zfs-tierd.service`), its
   `unit_state` (`active`, `inactive`, `failed`, ...) and `status_text`;
   `running` and `pid` from the daemon lock; `fix`: the command of the
-  daemon line, if any.
+  daemon line, if any; `config_invalid_since`: the daemon's config
+  file is invalid since then (`null` if it is valid).
 - `run_active`, `run_pid`: a run holds the mover lock.
 - `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`

@@ -288,8 +288,8 @@ Description: SSD write cache for ZFS: special vdev to HDDs with zfs rewrite
  next day's writes.
  .
  The package starts the daemon with tiering off. Run "zfs-tierd dataset" to
- see the datasets, "zfs-tierd dataset add DATASET" to tier one, then
- "systemctl reload zfs-tierd".
+ see the datasets and "zfs-tierd dataset add DATASET" to tier one; the
+ daemon reads the changed config within a minute.
 EOF
 }
 

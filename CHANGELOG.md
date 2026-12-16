@@ -9,9 +9,20 @@
 - `dataset add X` refuses X when a dataset in X's tree is configured on
   its own (`X: Y is in its tree`, with `dataset remove Y` and
   `dataset add X` as fix): it wrote a config the mover refused.
-- The daemon's `config reload failed: keeping the previous config` always
-  has a `fix`; one without its own (the config path is a directory)
-  says `systemctl reload zfs-tierd`, as at the start.
+- The daemon reads its config again by itself: it looks at the file
+  once a minute (one stat) and loads a change once the file stayed the
+  same for 5 seconds. `systemctl reload zfs-tierd` still reads it at
+  once, but is no longer needed: `config set`, `config edit`,
+  `dataset add`/`remove`, the config template and the guides no longer
+  name it. A broken or missing file keeps the previous config and logs
+  `config reload failed: keeping the previous config` with its fix once
+  per change of the file; a cause without a fix command (the config
+  path is a directory) has no fix line.
+- `status` shows `daemon: running, config invalid since Wed 16 Dec
+  14:02` with `zfs-tierd config edit` below while the daemon keeps a
+  previous config; `--short` adds `config invalid`, `--json` the field
+  `daemon.config_invalid_since`. The daemon's `systemctl status` line
+  ends in `; config invalid: previous config in use`.
 - The memory sizing in guide/daemon.md and the unit counts the files of
   all pools together: a run holds the inventories of all pools at once.
 - Messages, help and guides follow STYLE.md more closely:

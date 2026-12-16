@@ -241,6 +241,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	case "status":
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
+			logDaemonMark(log, func(p string) (int, bool) { return runActive(log, p) }, o.lock)
 			return 1
 		}
 		if o.short {

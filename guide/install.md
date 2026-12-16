@@ -60,8 +60,9 @@ zfs-tierd dataset
 zfs-tierd dataset add tank/data
 zfs-tierd check
 zfs-tierd run-once --dry-run
-systemctl reload zfs-tierd
 ```
+
+The daemon reads the changed config within a minute.
 
 Upgrades never change the config.
 

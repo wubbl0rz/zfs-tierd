@@ -89,15 +89,6 @@ func fixAttrs(err error, attrs ...any) []any {
 	return attrs
 }
 
-// daemonLoadFix is the fix of a config the daemon cannot load (start
-// or reload): configFix, else a reload once the cause is fixed.
-func daemonLoadFix(err error) string {
-	if f := configFix(err); f != "" {
-		return f
-	}
-	return "systemctl reload zfs-tierd"
-}
-
 // logConfigErr logs a config or state directory that cannot be used:
 // the cause is the message (the same in every command), the fix its
 // own attr.
