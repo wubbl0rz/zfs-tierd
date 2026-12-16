@@ -33,10 +33,10 @@ func TestPrintCheck(t *testing.T) {
 	printCheck(ui.New(&buf, &buf, false, false, false), r)
 	want := `OpenZFS 2.4.4, zfs rewrite -P
 
-NAME           TYPE     SPECIAL  FILL  SSB   FILESYSTEMS  STATUS
-tiertest       pool     mirror   0%    -               -  ok
-tiertest/data  dataset  -        -     512K            2  warning
-tiertest/enc   dataset  -        -     1M              -  warning
+NAME           TYPE     SPECIAL  SSD FILL  SSB   FILESYSTEMS  STATUS
+tiertest       pool     mirror   0%        -               -  ok
+tiertest/data  dataset  -        -         512K            2  warning
+tiertest/enc   dataset  -        -         1M              -  warning
 
 tiertest: note: in a RAIDZ pool the special vdev can never be removed again
 tiertest/data: special_small_blocks is 512K, config says 1M
@@ -69,7 +69,7 @@ func TestPrintCheckClean(t *testing.T) {
 		Rows: []check.Row{{Name: "tank", Type: "pool", Special: "mirror", Fill: "12%", Status: "ok"}}}
 	var buf bytes.Buffer
 	printCheck(ui.New(&buf, &buf, false, false, false), r)
-	want := "OpenZFS 2.4.4 (kernel module 2.4.3)\n\nNAME  TYPE  SPECIAL  FILL  SSB  FILESYSTEMS  STATUS\ntank  pool  mirror   12%   -              -  ok\n\neverything ok\n"
+	want := "OpenZFS 2.4.4 (kernel module 2.4.3)\n\nNAME  TYPE  SPECIAL  SSD FILL  SSB  FILESYSTEMS  STATUS\ntank  pool  mirror   12%       -              -  ok\n\neverything ok\n"
 	if buf.String() != want {
 		t.Errorf("got:\n%q\nwant:\n%q", buf.String(), want)
 	}

@@ -146,7 +146,7 @@ func TestCorrectionCandidates(t *testing.T) {
 	env, _ := scriptEnv(&scriptRunner{})
 	env.Now = time.Now
 	moved := map[key]bool{{0, ino["moved.bin"]}: true}
-	res := Result{failed: map[key]bool{}, skipped: map[key]bool{}, corrected: map[key]bool{}}
+	res := Result{failed: map[key]bool{}, skipped: map[key]string{}, corrected: map[key]bool{}}
 
 	// Tonight's first window opened a moment ago, before the files were
 	// written. Without the tolerance the ctime lies after it.

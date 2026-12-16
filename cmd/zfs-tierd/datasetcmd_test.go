@@ -25,7 +25,7 @@ func TestDatasetOverview(t *testing.T) {
 	rc, stdout, stderr := runCmd(t, f, path, "dataset")
 	want := `DATASET         ENABLED  SSD_VALUE  MIN_AGE  SIZE  PINNED  SNAPSHOTS  TREE
 tiertest/media  yes      16M        7d       any   -       move       1 filesystem
-tiertest/gone   yes      16M        24h      any   -       move       missing
+tiertest/gone   yes      16M        24h      any   -       move       no such dataset
 
 tiertest: ashift 9 on /var/tmp/tiertest/hdd1.img, mirror-1: slow on 4K disks
 `
@@ -77,13 +77,18 @@ datasets:
   - name: tiertest/data/own
     rules:
       max_size: 1G
+  - name: tiertest/big/c
 `, 0o644)
 	_, stdout, _ = runCmd(t, poolFake(t), path, "dataset")
 	for _, w := range []string{
 		"DATASET            ENABLED  SSD_VALUE  MIN_AGE  SIZE   PINNED        SNAPSHOTS  TREE\n" +
 			"tiertest/data      no       1M         0        1M–4G  *.tmp cache/  skip       3 filesystems\n" +
 			"tiertest/media     yes      16M        24h      ≥ 64K  -             move       1 filesystem\n" +
-			"tiertest/data/own  yes      16M        24h      ≤ 1G   -             move       no longer a tree root (special_small_blocks=0)\n",
+			"tiertest/data/own  yes      16M        24h      ≤ 1G   -             move       special_small_blocks=0: opted out\n" +
+			"tiertest/big/c     yes      16M        24h      any    -             move       part of the tree of tiertest/big\n" +
+			"\n" +
+			"tiertest/big/c: part of the tree of tiertest/big\n" +
+			"  zfs-tierd dataset add tiertest/big\n\n",
 	} {
 		if !strings.Contains(stdout, w) {
 			t.Errorf("missing\n%s\nin\n%s", w, stdout)
@@ -134,7 +139,7 @@ func TestDatasetOverviewLog(t *testing.T) {
 		`"msg":"configured dataset","dataset":"tiertest/media","enabled":true,"ssd_value":"16M","min_age":"7d","min_size":"0",` +
 			`"max_size":"0","pinned":"","snapshot_shared":"move","filesystems":1}`,
 		`"msg":"configured dataset","dataset":"tiertest/gone",`,
-		`"tree":"missing"}`,
+		`"tree":"no such dataset"}`,
 		`"level":"WARN","msg":"ashift 9 on `,
 		`"msg":"dataset can be added","dataset":"tiertest/data","filesystems":3}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/nossb","reason":"special_small_blocks not set","fix":"zfs-tierd dataset add tiertest/nossb"}`,

@@ -24,9 +24,8 @@ type dsRow struct {
 	Bytes   uint64
 	Correct int
 	Skipped int
-	// Metadata: skipped files whose data lies in the metadata
-	// (in_metadata), counted in Skipped.
-	Metadata int
+	// Skips splits Skipped by reason (mover.Reason.Word).
+	Skips    map[string]int
 	Windows  int
 	Duration time.Duration
 	// Filesystems is the number of filesystems of the tree the run
@@ -47,7 +46,7 @@ type report struct {
 	files    int
 	bytes    uint64
 	correct  int
-	metadata int
+	skips    map[string]int
 }
 
 func newReport(out *ui.Out, cfg *config.Config, run bool) *report {
@@ -103,7 +102,12 @@ func (r *report) add(d dsRow) {
 		r.files += d.Files
 		r.bytes += d.Bytes
 		r.correct += d.Correct
-		r.metadata += d.Metadata
+		for why, n := range d.Skips {
+			if r.skips == nil {
+				r.skips = map[string]int{}
+			}
+			r.skips[why] += n
+		}
 	}
 	if r.run {
 		if d.Numbers {
@@ -166,19 +170,38 @@ func (r *report) finish(elapsed time.Duration) {
 	}
 	r.out.Println("")
 	r.out.Println(r.summary(elapsed))
-	if r.metadata > 0 {
-		r.out.Println(metadataNote(r.metadata))
+	if s := skipsNote(r.skips); s != "" {
+		r.out.Println(s)
 	}
 }
 
-// metadataNote explains the files skipped as in_metadata: without it a
-// dataset of tiny files looks like one the mover overlooked.
-func metadataNote(n int) string {
-	verb := "stay"
-	if n == 1 {
-		verb = "stays"
+// skipsNote groups the skipped files by reason, most first, e.g.
+// "skipped: 101 young, 2 in metadata (too small to move)": without it a
+// dataset of tiny files looks like one the mover overlooked. "" if none.
+func skipsNote(skips map[string]int) string {
+	whys := make([]string, 0, len(skips))
+	for why, n := range skips {
+		if n > 0 {
+			whys = append(whys, why)
+		}
 	}
-	return fmt.Sprintf("%s %s on the SSD: too small to move (data stored in metadata)", ui.Plural(n, "file"), verb)
+	if len(whys) == 0 {
+		return ""
+	}
+	sort.Slice(whys, func(i, j int) bool {
+		if a, b := skips[whys[i]], skips[whys[j]]; a != b {
+			return a > b
+		}
+		return whys[i] < whys[j]
+	})
+	parts := make([]string, len(whys))
+	for i, why := range whys {
+		parts[i] = fmt.Sprintf("%d %s", skips[why], why)
+		if why == mover.SkipInMetadata.Word() {
+			parts[i] += " (too small to move)"
+		}
+	}
+	return "skipped: " + strings.Join(parts, ", ")
 }
 
 func (r *report) summary(elapsed time.Duration) string {

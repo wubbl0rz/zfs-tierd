@@ -111,8 +111,12 @@ func (s *runSum) end(ctx context.Context, code int) {
 	hookRunner(s.log).Run(context.WithoutCancel(ctx), hooks.After, s.cfg.Hooks.After, timeout, s.vars(hooks.After, run))
 }
 
-// finish completes the summary at end.
+// finish completes the summary at end; on nil the summary of a run
+// that recorded nothing.
 func (s *runSum) finish(ctx context.Context, code int, end time.Time) runlog.Run {
+	if s == nil {
+		s = &runSum{counter: hooks.NewCounter(slog.DiscardHandler)}
+	}
 	run := s.run
 	run.Ended, run.ExitCode = end, code
 	w, e := s.counter.Counts()

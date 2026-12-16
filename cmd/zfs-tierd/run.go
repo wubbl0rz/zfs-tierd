@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"zfs-tierd/internal/check"
@@ -121,7 +122,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		}
 		rep.add(dsRow{Name: d.Name, Status: status, Numbers: true,
 			Files: len(s.Move), Bytes: mover.Bytes(s.Move), Correct: len(s.Correct),
-			Skipped: s.SkippedCount(), Metadata: s.SkippedTally(mover.SkipInMetadata).Files,
+			Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
 			Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
 			Outcomes: outcomes(env, p.Outcomes)})
 	}
@@ -211,7 +212,7 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		deadline = start.Add(length)
 	}
-	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, start, deadline, nil))
+	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, pendingCode, start, deadline, nil))
 }
 
 // startRun is what run-once and move do after they hold the lock:
@@ -342,17 +343,26 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 // is the guard of the correction of unfinished nights before (nil: a new
 // one). The run's summary (runSum) comes with ctx.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
-	start, deadline time.Time, status func(string)) int {
+	prior int, start, deadline time.Time, status func(string)) int {
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, deadline, status, nil, false)
 	if !ok {
 		return 1
 	}
 	// What check reports about the special vdevs, once per run (most
 	// users never run check after setup), and the fill before and after
-	// the moves for its fill trend.
+	// the moves for its fill trend and the closing line.
 	logAdvice(ctx, log, c, cfg)
-	recordFill(ctx, log, c, cfg, emergency.SampleBefore)
-	defer recordFill(context.WithoutCancel(ctx), log, c, cfg, emergency.SampleAfter)
+	before := recordFill(ctx, log, c, cfg, emergency.SampleBefore)
+	recorded := false
+	after := func() map[string]mover.Special {
+		recorded = true
+		return recordFill(context.WithoutCancel(ctx), log, c, cfg, emergency.SampleAfter)
+	}
+	defer func() {
+		if !recorded {
+			after()
+		}
+	}()
 	var enabled []config.Dataset
 	var names []string
 	for _, d := range cfg.Datasets {
@@ -388,7 +398,7 @@ func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			return 1
 		}
 	}
-	return r.finish()
+	return r.finish(ctx, prior, fillText(emergencyPools(cfg), before, after()))
 }
 
 // runner is one mover run: run-once, a daemon run, or a move (the
@@ -423,6 +433,8 @@ type runner struct {
 	lastMoved uint64
 	// total is the progress of the whole run (nil: none shown).
 	total *runTotal
+	// emergency: an emergency run, which closes with its own line.
+	emergency bool
 }
 
 // planned is a dataset planned by runner.plan.
@@ -624,8 +636,8 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	row := dsRow{Name: d.Name, Status: "done", Numbers: true,
 		Files: res.Moved.Files, Bytes: res.Moved.Bytes,
 		Correct: res.Corrected.Files, Skipped: res.Skipped,
-		Metadata: p.Selection.SkippedTally(mover.SkipInMetadata).Files,
-		Windows:  len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
+		Skips:   res.SkippedBy,
+		Windows: len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
 		Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers}
 	if toSSD {
 		row.Files, row.Bytes, row.Correct = res.Corrected.Files, res.Corrected.Bytes, 0
@@ -669,12 +681,51 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	return false
 }
 
-// finish logs "run finished", prints the closing line and returns the
-// exit code (runExit).
-func (r *runner) finish() int {
-	r.log.Info("run finished", "duration", time.Since(r.start).Round(time.Second), "failed_datasets", r.failed)
+// finish logs "run finished" with the run's result and totals (from the
+// summary ctx carries; prior is the exit code of what ran before, the
+// correction of unfinished nights), prints the closing line and returns
+// the exit code (runExit). fill is the SSD fill before and after ("" if
+// unknown). An emergency run closes with its own line.
+func (r *runner) finish(ctx context.Context, prior int, fill string) int {
+	code := runExit(r.log, r.failed, r.rewriteFailed)
+	if !r.emergency {
+		elapsed := time.Since(r.start)
+		run := summaryOf(ctx).finish(ctx, max(prior, code), time.Now())
+		attrs := []any{"skipped", run.Skipped, "errors", run.Errors, "failed_datasets", r.failed}
+		if fill != "" {
+			attrs = append(attrs, "ssd_fill", fill)
+		}
+		r.log.Info(finishedMsg("run finished", run.Result, run.Files, run.Bytes, elapsed), attrs...)
+	}
 	r.rep.finish(time.Since(r.start))
-	return runExit(r.log, r.failed, r.rewriteFailed)
+	return code
+}
+
+// finishedMsg is the closing line of a run, e.g.
+// "run finished: ok, moved 1203 files, 42.1 GiB in 1h12m".
+func finishedMsg(head, result string, files int, bytes uint64, elapsed time.Duration) string {
+	s := head + ": " + strings.ReplaceAll(result, "_", " ")
+	if files > 0 {
+		return s + fmt.Sprintf(", moved %s, %s in %s", ui.Plural(files, "file"), mover.HumanBytes(bytes), compactDuration(elapsed))
+	}
+	if bytes > 0 {
+		return s + fmt.Sprintf(", moved %s in %s", mover.HumanBytes(bytes), compactDuration(elapsed))
+	}
+	return s + ", nothing moved in " + compactDuration(elapsed)
+}
+
+// fillText is the SSD fill of pools before and after a run in percent of
+// the data limit, e.g. "tank 82% → 41%"; pools without both are left out.
+func fillText(pools []string, before, after map[string]mover.Special) string {
+	var parts []string
+	for _, p := range pools {
+		b, okB := before[p]
+		a, okA := after[p]
+		if okB && okA {
+			parts = append(parts, fmt.Sprintf("%s %.0f%% → %.0f%%", p, emergency.FillPct(b), emergency.FillPct(a)))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // planBytes is what the plan of pd moves: to the SSD for move --target

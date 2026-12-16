@@ -67,7 +67,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			for _, pd := range plans {
 				s := &pd.p.Selection
 				row := dsRow{Name: pd.d.Name, Status: "ready", Numbers: true, Files: len(s.Move), Bytes: mover.Bytes(s.Move),
-					Correct: len(s.Correct), Skipped: s.SkippedCount(), Metadata: s.SkippedTally(mover.SkipInMetadata).Files,
+					Correct: len(s.Correct), Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
 					Filesystems:    len(pd.p.Members),
 					SkippedMembers: pd.p.SkippedMembers, Outcomes: pd.p.Outcomes()}
 				if target.To == mover.ToSSD {
@@ -120,6 +120,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return 1
 	}
 	defer l.Unlock()
+	// Collects the totals of "run finished"; a move is no run of the
+	// history and runs no hooks (never begun).
+	_, ctx, log = newRunSum(ctx, log, "", "move")
 	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, nil, configPath, stateDir, nil)
 	if !ok {
 		return 1
@@ -163,7 +166,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		if out != nil {
 			out.Println("nothing to move")
 		}
-		return max(pendingCode, r.finish())
+		return max(pendingCode, r.finish(ctx, pendingCode, ""))
 	}
 	if out != nil {
 		r.rep = newReport(out, cfg, true)
@@ -191,7 +194,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		}
 		updateKeep(log, cfg, target, pd.d, time.Now())
 	}
-	return max(pendingCode, r.finish())
+	return max(pendingCode, r.finish(ctx, pendingCode, ""))
 }
 
 // takeMoveLock takes the mover lock without waiting; it logs why not.

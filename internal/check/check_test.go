@@ -206,7 +206,7 @@ func TestHealthy(t *testing.T) {
 		t.Errorf("header: %q %q %v", r.Userland, r.Kmod, r.RewriteP)
 	}
 	want := []Row{
-		{Name: "tiertest", Type: "pool", Special: "mirror", Fill: "1%", Status: "ok"},
+		{Name: "tiertest", Type: "pool", Special: "mirror", Fill: "2%", Status: "ok"},
 		{Name: "tiertest/data", Type: "dataset", SSB: "1M", Filesystems: 1, Status: "ok"},
 	}
 	if !slices.Equal(r.Rows, want) {
@@ -399,15 +399,18 @@ func TestNoSpecialVdev(t *testing.T) {
 	}
 }
 
+// The fill is in percent of the data limit, like status and
+// emergency.start_at: 80 of 100 bytes with a 25% metadata reserve is
+// 107%, above the limit; 74 bytes are 99%.
 func TestFillWarning(t *testing.T) {
 	r := &Report{}
-	checkFill(env, "tank", 80, 100, r)
-	if r.Warnings() != 1 {
+	checkFill("tank", mover.Special{Size: 100, Alloc: 80, ReservePct: 25}, r)
+	if f := find(r, "SSD at 107% of its data limit: new writes go to the HDDs"); r.Warnings() != 1 || f == nil {
 		t.Fatalf("%s", dump(r))
 	}
 	r = &Report{}
-	checkFill(env, "tank", 74, 100, r)
-	if r.Warnings() != 0 {
+	checkFill("tank", mover.Special{Size: 100, Alloc: 74, ReservePct: 25}, r)
+	if f := find(r, "SSD fill"); r.Warnings() != 0 || f == nil || !slices.Contains(f.Attrs, any("98.7")) {
 		t.Fatalf("%s", dump(r))
 	}
 }

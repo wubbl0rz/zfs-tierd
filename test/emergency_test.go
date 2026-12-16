@@ -135,7 +135,7 @@ func TestEmergencyDaemon(t *testing.T) {
 	if start.str("pool") != pool || start.str("level") != "WARN" || start.str("start_at") != "90%" || start.str("stop_at") != "75%" {
 		t.Errorf("start: %v", start)
 	}
-	done := d.waitFor(t, "emergency run done", "", 3*time.Minute)
+	done := d.waitFor(t, "emergency run finished", "", 3*time.Minute)
 	after := specialFill(t, pool)
 	if done.str("outcome") != "done" || after >= 75 || after >= before {
 		t.Errorf("done: %v; fill %.1f%% → %.1f%%", done, before, after)
@@ -196,7 +196,7 @@ func TestEmergencyNoProgress(t *testing.T) {
 	if w.str("level") != "WARN" || !strings.Contains(w.str("usedbysnapshots"), ds+": ") || w.str("snapshot_shared") != ds+": move" {
 		t.Errorf("no progress: %v", w)
 	}
-	if done := r.must(t, "emergency run done"); done.str("outcome") != "no_progress" {
+	if done := r.must(t, "emergency run finished"); done.str("outcome") != "no_progress" {
 		t.Errorf("done: %v", done)
 	}
 	if md := r.must(t, "mover done"); md.str("enough") != "no progress: the SSD fill does not drop" {

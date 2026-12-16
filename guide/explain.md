@@ -27,8 +27,17 @@ For a file it shows:
 - `new writes`: where writes to it go: blocks up to
   `special_small_blocks` land on the SSD.
 
-A path the mover never looks at says why: outside every configured
-tree, a disabled dataset, a skipped tree member or pool.
+A path the mover never looks at says why, with its dataset and the one
+fix where there is one:
+
+| Why | Fix |
+|---|---|
+| `not configured` | `zfs-tierd dataset add DATASET` |
+| `disabled in the config` | `zfs-tierd config set DATASET enabled true` |
+| `locked`, `not mounted` | `zfs mount -l DATASET`, `zfs mount DATASET` |
+| what `dataset add` says, e.g. `part of the tree of X` | its fix |
+| `not on ZFS` | - |
+| a skipped tree member or pool | as the skip says |
 
 For a directory (or a mountpoint: its dataset tree from there) it sums
 up the files: bytes on the SSD and the HDDs, what the next run moves,
@@ -68,9 +77,9 @@ Nothing.
 ## Exit status
 
 - 0: every path explained, also a path the mover never looks at.
-- 1: a dataset could not be planned.
-- 2: usage error, a path that does not exist or leads through a
-  symlink, or a start inside a container.
+- 1: a dataset could not be planned, or a path cannot be explained: it
+  does not exist or leads through a symlink.
+- 2: usage error, or a start inside a container.
 
 ## See also
 

@@ -383,9 +383,9 @@ func (s *Selection) skipCandidate(c *Candidate, r Reason, record bool) {
 		s.SkippedFiles = append(s.SkippedFiles, FileOutcome{Rel: c.shown(), Size: c.Size, SSD: c.OnSSD, Action: ActSkip, Reason: r.Word(), key: k})
 	}
 	if s.skippedKeys == nil {
-		s.skippedKeys = map[key]bool{}
+		s.skippedKeys = map[key]Reason{}
 	}
-	s.skippedKeys[k] = true
+	s.skippedKeys[k] = r
 	t := s.Skipped[r]
 	if t == nil {
 		t = &Tally{}

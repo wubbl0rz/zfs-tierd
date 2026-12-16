@@ -148,7 +148,9 @@ type Result struct {
 	SkippedOpen    int
 	// Skipped is the number of files skipped in the plan or the run,
 	// each counted once; a file corrected in the end is not skipped.
-	Skipped int
+	// SkippedBy splits it by reason (Reason.Word, or WhyUnchecked).
+	Skipped   int
+	SkippedBy map[string]int
 	// Failed counts the batches and corrections in which a rewrite
 	// failed.
 	Failed int
@@ -198,13 +200,13 @@ type Result struct {
 	unphysical  map[key]string      // files changed during zfs rewrite -P, rewritten again without -P, as shown
 	lost        map[int]bool        // members whose mountpoint shows another filesystem now
 	idx         map[key]int         // file → index in Files (moves)
-	skipped     map[key]bool        // skipped by the run
+	skipped     map[key]string      // skipped by the run: the reason's word
 	corrected   map[key]bool        // correction attempted: true if it succeeded
 	corrections []FileOutcome       // outcomes of the correction run
 }
 
 func newResult() Result {
-	return Result{failed: map[key]bool{}, skipped: map[key]bool{}, corrected: map[key]bool{},
+	return Result{failed: map[key]bool{}, skipped: map[key]string{}, corrected: map[key]bool{},
 		refused: map[Reason][]string{}, lost: map[int]bool{}}
 }
 
@@ -212,7 +214,7 @@ func newResult() Result {
 // skip, not a failure; finish logs one warning per reason.
 func (r *Result) refuse(p *Plan, c *Candidate, why Reason) {
 	k := c.key()
-	r.runSkip(p, k)
+	r.runSkip(p, k, why.Word())
 	r.mark(k, ActSkip, why.Word())
 	if r.refused == nil {
 		r.refused = map[Reason][]string{}
@@ -229,13 +231,14 @@ var refusedMsgs = map[Reason]string{
 	SkipAccess:     "files not moved: permission denied (AppArmor?)",
 }
 
-// runSkip records a file the run skips; it reports whether the file is
-// new to the skip counts (not skipped before by the plan or the run).
-func (r *Result) runSkip(p *Plan, k key) bool {
-	if r.skipped[k] || p.Selection.skippedKeys[k] {
+// runSkip records a file the run skips for why (a Reason.Word); it
+// reports whether the file is new to the skip counts (not skipped before
+// by the plan or the run).
+func (r *Result) runSkip(p *Plan, k key, why string) bool {
+	if r.skipped[k] != "" || p.Selection.skippedKeys[k] != "" {
 		return false
 	}
-	r.skipped[k] = true
+	r.skipped[k] = why
 	return true
 }
 
@@ -445,7 +448,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		}
 		for i, u := range batch {
 			k := u.c.key()
-			if res.skipped[k] {
+			if res.skipped[k] != "" {
 				continue // refused or gone while the batch ran
 			}
 			if done == nil || !done[i] {
@@ -552,7 +555,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		var cloned uint64
 		for i := range p.Selection.Move {
 			c := &p.Selection.Move[i]
-			if k := c.key(); moved[k] && !res.failed[k] && !res.skipped[k] {
+			if k := c.key(); moved[k] && !res.failed[k] && res.skipped[k] == "" {
 				cloned += c.Cloned
 			}
 		}
@@ -620,11 +623,11 @@ func (e *Env) verify(p *Plan, batch []unit, res *Result) []unit {
 		}
 		if res.lost[m] {
 			ok[k] = false
-			res.runSkip(p, k)
+			res.runSkip(p, k, SkipMountChanged.Word())
 			res.mark(k, ActSkip, SkipMountChanged.Word())
 			continue
 		}
-		if res.skipped[k] {
+		if res.skipped[k] != "" {
 			ok[k] = false
 			continue
 		}
@@ -634,7 +637,7 @@ func (e *Env) verify(p *Plan, batch []unit, res *Result) []unit {
 		if good {
 			want[k] = true
 		} else {
-			if res.runSkip(p, k) {
+			if res.runSkip(p, k, SkipChanged.Word()) {
 				res.SkippedChanged++
 			}
 			res.mark(k, ActSkip, SkipChanged.Word())
@@ -651,7 +654,7 @@ func (e *Env) verify(p *Plan, batch []unit, res *Result) []unit {
 		// Skipped, not silently dropped; blind detection (an ERROR) fails
 		// the run.
 		for k := range want {
-			res.runSkip(p, k)
+			res.runSkip(p, k, WhyUnchecked)
 			res.mark(k, ActSkip, WhyUnchecked)
 		}
 		if scan.IsBlind(err) {
@@ -661,7 +664,7 @@ func (e *Env) verify(p *Plan, batch []unit, res *Result) []unit {
 	}
 	for k := range open {
 		ok[k] = false
-		if res.runSkip(p, k) {
+		if res.runSkip(p, k, SkipOpen.Word()) {
 			res.SkippedOpen++
 		}
 		res.mark(k, ActSkip, SkipOpen.Word())
@@ -813,18 +816,18 @@ func (e *Env) rewriteBatch(ctx context.Context, p *Plan, batch []unit, opt Optio
 		case v == verdictOK:
 			written += u.bytes()
 		case v == verdictChanged:
-			if res.runSkip(p, k) {
+			if res.runSkip(p, k, SkipChanged.Word()) {
 				res.SkippedChanged++
 			}
 			res.mark(k, ActSkip, SkipChanged.Word())
 			gone++
 		case v == verdictOpen:
-			if res.runSkip(p, k) {
+			if res.runSkip(p, k, SkipOpen.Word()) {
 				res.SkippedOpen++
 			}
 			res.mark(k, ActSkip, SkipOpen.Word())
 		case v == verdictRefused && !res.failed[k]:
-			if !res.skipped[k] {
+			if res.skipped[k] == "" {
 				res.refuse(p, u.c, why)
 			}
 		default: // failed, I/O error, refused after another range failed
@@ -1160,17 +1163,33 @@ func (e *Env) finish(p *Plan, res *Result) {
 		e.Log.Info(UnphysicalMsg, "dataset", p.Dataset.Name, "files", len(names), "first", names[:min(len(names), 3)])
 		res.unphysical = nil
 	}
-	res.Skipped = p.Selection.SkippedCount() + len(res.skipped)
+	res.SkippedBy = p.Selection.SkippedWords()
+	for _, why := range res.skipped {
+		res.SkippedBy[why]++
+	}
 	res.Moved.Files = 0
 	for k := range res.reached {
-		if !res.failed[k] && !res.skipped[k] {
+		if !res.failed[k] && res.skipped[k] == "" {
 			res.Moved.Files++
 		}
 	}
 	for k, ok := range res.corrected {
-		if ok && (p.Selection.skippedKeys[k] || res.skipped[k]) {
-			res.Skipped--
+		if !ok {
+			continue
 		}
+		if r := p.Selection.skippedKeys[k]; r != "" {
+			res.SkippedBy[r.Word()]--
+		} else if why := res.skipped[k]; why != "" {
+			res.SkippedBy[why]--
+		}
+	}
+	res.Skipped = 0
+	for why, n := range res.SkippedBy {
+		if n <= 0 {
+			delete(res.SkippedBy, why)
+			continue
+		}
+		res.Skipped += n
 	}
 	if !e.RecordFiles {
 		return
@@ -1180,7 +1199,7 @@ func (e *Env) finish(p *Plan, res *Result) {
 		switch {
 		case o.Action != ActSkip && planned:
 			res.Files[i] = o
-		case o.Action == ActSkip && (planned || p.Selection.skippedKeys[o.key]):
+		case o.Action == ActSkip && (planned || p.Selection.skippedKeys[o.key] != ""):
 		default:
 			res.Files = append(res.Files, o)
 		}
