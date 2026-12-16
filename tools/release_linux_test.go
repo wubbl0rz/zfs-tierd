@@ -439,7 +439,7 @@ func TestReleaseFinal(t *testing.T) {
 		t.Errorf("SHA256SUMS.asc: %q", got)
 	}
 	names := tarNames(t, filepath.Join(rel, "zfs-tierd-repo-v9.9.9.tar.gz"))
-	if want := "InRelease Packages Packages.gz Release Release.gpg index.html zfs-tierd.asc zfs-tierd.gpg " +
+	if want := "InRelease Packages Packages.gz Release Release.gpg zfs-tierd.asc zfs-tierd.gpg " +
 		"zfs-tierd_9.9.7_amd64.deb zfs-tierd_9.9.7_arm64.deb zfs-tierd_9.9.9_amd64.deb zfs-tierd_9.9.9_arm64.deb"; names != want {
 		t.Errorf("the repository tarball: %s\nwant: %s", names, want)
 	}
