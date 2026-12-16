@@ -590,9 +590,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	attrs = append(attrs, "schedule", si.schedule, "datasets", si.datasets, "disabled", si.disabled)
 	if si.inWindow {
-		attrs = append(attrs, "window_end", si.windowEnd.Format(logx.Minute))
+		attrs = append(attrs, "schedule_end", si.windowEnd.Format(logx.Minute))
 	} else {
-		attrs = append(attrs, "next_window", si.nextWindow.Format(logx.Minute))
+		attrs = append(attrs, "next_schedule", si.nextWindow.Format(logx.Minute))
 	}
 	if si.runActive {
 		attrs = append(attrs, "run_pid", si.runPID)

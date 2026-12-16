@@ -70,8 +70,8 @@ type explainFileDoc struct {
 	NextRun          bool     `json:"next_run"`
 	MovesAt          jsonTime `json:"moves_at"`
 	Pinned           *string  `json:"pinned"`
-	HeldPath         *string  `json:"held_path"`
-	HeldUntil        jsonTime `json:"held_until"`
+	KeptPath         *string  `json:"kept_path"`
+	KeptUntil        jsonTime `json:"kept_until"`
 	SharedBytes      uint64   `json:"shared_bytes"`
 	SharedReason     *string  `json:"shared_reason"`
 	SharedWith       *string  `json:"shared_with"`
@@ -149,7 +149,7 @@ func fileDocOf(arg string, d config.Dataset, v verdictOf, nw newWrites) explainF
 		doc.MoveBytes, doc.Partial = e.Move, e.Partial
 	}
 	if e.Kept != nil {
-		doc.HeldPath, doc.HeldUntil = optString(e.Kept.Path), jsonTime(e.Kept.Until)
+		doc.KeptPath, doc.KeptUntil = optString(e.Kept.Path), jsonTime(e.Kept.Until)
 	}
 	if e.Shared > 0 {
 		doc.SharedBytes, doc.SharedReason, doc.SharedWith = e.Shared, optString(string(e.SharedWhy)), optString(e.SharedWith)

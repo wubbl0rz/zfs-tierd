@@ -24,9 +24,9 @@ type statusDoc struct {
 	RunActive        bool      `json:"run_active"`
 	RunPID           *int      `json:"run_pid"`
 	Schedule         string    `json:"schedule"`
-	InWindow         bool      `json:"in_window"`
-	WindowEnd        jsonTime  `json:"window_end"`
-	NextWindow       jsonTime  `json:"next_window"`
+	InSchedule       bool      `json:"in_schedule"`
+	ScheduleEnd      jsonTime  `json:"schedule_end"`
+	NextSchedule     jsonTime  `json:"next_schedule"`
 	Datasets         int       `json:"datasets"`
 	DisabledDatasets int       `json:"disabled_datasets"`
 	OpenWindows      []string  `json:"open_windows"`
@@ -136,12 +136,12 @@ func statusJSONWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *con
 // doc is the status as the document of status --json.
 func (si *statusInfo) doc() statusDoc {
 	d := statusDoc{Version: jsonVersion, Time: jsonTime(si.now), EmergencyDays: si.emergencyDays,
-		Schedule: si.schedule, InWindow: si.inWindow, NextWindow: jsonTime(si.nextWindow),
+		Schedule: si.schedule, InSchedule: si.inWindow, NextSchedule: jsonTime(si.nextWindow),
 		Datasets: si.datasets, DisabledDatasets: si.disabled, RunActive: si.runActive, Days: si.days,
 		Pools: []poolDoc{}, OpenWindows: nonNil(si.windows), Markers: nonNil(si.markers),
 		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}}
 	if si.inWindow {
-		d.WindowEnd = jsonTime(si.windowEnd)
+		d.ScheduleEnd = jsonTime(si.windowEnd)
 	}
 	if si.runActive {
 		d.RunPID = &si.runPID

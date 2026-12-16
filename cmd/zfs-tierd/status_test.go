@@ -164,7 +164,7 @@ func TestStatusLog(t *testing.T) {
 	for _, want := range []string{
 		`level=INFO msg="SSD fill" pool=tank fill="30% of 100G" writes_per_day="after 2 nights" room="after 2 nights" ssd_full="after 3 nights" emergency_runs=0 emergency_days=1`,
 		`level=INFO msg="last run" kind=night started="2026-12-15 02:00:00+00:00" duration=59m0s result=ok moved_files=2 moved=2K skipped=0 errors=0`,
-		`level=INFO msg=daemon daemon="not running" schedule=02:00-06:00 datasets=2 disabled=1 window_end="2026-12-15 06:00+00:00" run_pid=42`,
+		`level=INFO msg=daemon daemon="not running" schedule=02:00-06:00 datasets=2 disabled=1 schedule_end="2026-12-15 06:00+00:00" run_pid=42`,
 		`level=INFO msg=run kind=night`,
 	} {
 		if !strings.Contains(buf.String(), want) {

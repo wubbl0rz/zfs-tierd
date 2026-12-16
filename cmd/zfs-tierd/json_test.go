@@ -108,9 +108,9 @@ func TestStatusJSONFresh(t *testing.T) {
 		"run_active":                   false,
 		"run_pid":                      nil,
 		"schedule":                     "02:00-06:00",
-		"in_window":                    false,
-		"window_end":                   nil,
-		"next_window":                  "2026-12-16T02:00:00+01:00",
+		"in_schedule":                  false,
+		"schedule_end":                 nil,
+		"next_schedule":                "2026-12-16T02:00:00+01:00",
 		"datasets":                     2.0,
 		"disabled_datasets":            1.0,
 		"open_windows":                 []any{},
@@ -184,7 +184,7 @@ func TestStatusJSONRuns(t *testing.T) {
 		"daemon.fix":                                   startFix,
 		"run_active":                                   true,
 		"run_pid":                                      42.0,
-		"in_window":                                    false,
+		"in_schedule":                                  false,
 		"open_windows":                                 []any{"tank/data"},
 		"days":                                         7.0,
 		"runs.0.started":                               "2026-12-15T10:00:00Z",
@@ -386,7 +386,7 @@ func TestJSONFieldNames(t *testing.T) {
 			emergency_days last_run last_run.kind last_run.pools last_run.started last_run.ended last_run.duration_seconds
 			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.corrected_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
-			daemon.running daemon.pid daemon.fix run_active run_pid schedule in_window window_end next_window datasets
+			daemon.running daemon.pid daemon.fix run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
 			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
 			runs.exit_code runs.moved_files runs.moved_bytes runs.corrected_files runs.skipped runs.warnings runs.errors`},
@@ -401,7 +401,7 @@ func TestJSONFieldNames(t *testing.T) {
 		{explainErrorDoc{}, `path kind`},
 		{explainOutsideDoc{}, `path kind reason detail dataset fix`},
 		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed action
-			reason move_bytes partial next_run moves_at pinned held_path held_until shared_bytes shared_reason
+			reason move_bytes partial next_run moves_at pinned kept_path kept_until shared_bytes shared_reason
 			shared_with back_to_ssd_bytes new_writes new_writes_reason`},
 		{explainDirDoc{}, `path kind dataset member filesystems files size_bytes ssd_bytes hdd_bytes removed_vdev_bytes
 			move_files move_bytes next_run back_to_ssd_files back_to_ssd_bytes stays stays.reason stays.files

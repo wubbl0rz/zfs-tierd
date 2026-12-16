@@ -102,8 +102,8 @@ signal), stdout stays empty; the exit status is the same as without
       "next_run": false,
       "moves_at": "2026-12-18T02:00:00+01:00",
       "pinned": null,
-      "held_path": null,
-      "held_until": null,
+      "kept_path": null,
+      "kept_until": null,
       "shared_bytes": 0,
       "shared_reason": null,
       "shared_with": null,
@@ -129,8 +129,8 @@ follow:
 - `file`: `action` (`move`, `skip`, `none`) and `reason` (the keys of
   [run-once](run-once.md#dry-run)); `moves_at` (`null`: not by itself),
   `next_run` (the next run moves it), `changed` (its ctime),
-  `move_bytes`, `partial`, `pinned` (the pattern), `held_path` and
-  `held_until` (keep list), `shared_bytes`, `shared_reason`,
+  `move_bytes`, `partial`, `pinned` (the pattern), `kept_path` and
+  `kept_until` (keep list), `shared_bytes`, `shared_reason`,
   `shared_with`, `back_to_ssd_bytes`. `new_writes`: `ssd` or `hdd`,
   `new_writes_reason`: `above_special_small_blocks` or `ssd_full`.
 - `directory` (also a mountpoint): `files`, `size_bytes`, `ssd_bytes`,

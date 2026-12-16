@@ -166,9 +166,9 @@ signal), stdout stays empty; the exit status is the same as without
   "run_active": false,
   "run_pid": null,
   "schedule": "02:00-06:00",
-  "in_window": false,
-  "window_end": null,
-  "next_window": "2026-12-17T02:00:00+01:00",
+  "in_schedule": false,
+  "schedule_end": null,
+  "next_schedule": "2026-12-17T02:00:00+01:00",
   "datasets": 2,
   "disabled_datasets": 1,
   "open_windows": [],
@@ -200,7 +200,7 @@ signal), stdout stays empty; the exit status is the same as without
   `running` and `pid` from the daemon lock; `fix`: the command of the
   daemon line, if any.
 - `run_active`, `run_pid`: a run holds the mover lock.
-- `schedule`, `in_window`, `window_end` (inside the window), `next_window`.
+- `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
   (datasets), `unfinished_nights` (pools).
 - `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
