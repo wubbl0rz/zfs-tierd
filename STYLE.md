@@ -57,6 +57,11 @@ Log lines, errors, `check` findings, notes, prompts.
 6. A note `check` shows every time only when the user can act on it.
 7. Whatever `check` reports, `run-once` (also with `--dry-run`) and the
    daemon also log (WARN/ERROR).
+8. No explaining asides: no "(…)" or "; …" that says why or what to do.
+   Never repeat what the fix line below already says. Status lines and
+   table cells give the fact and a date or number, not a sentence
+   (`until Fri 18 Dec 02:00`, not `moved back to the HDDs on …`).
+   The why belongs to `explain` or the guide.
 
 ## --help
 
