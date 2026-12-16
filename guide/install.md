@@ -117,3 +117,15 @@ Moving to the package later: stop the daemon and remove
 `/etc/systemd/system/zfs-tierd.service` (it would hide the package's
 unit); copy the config to `/etc/zfs-tierd/config.yaml` and the state
 directory to `/var/lib/zfs-tierd`.
+
+## Troubleshooting
+
+Every command that reads ZFS checks it first and stops with one error
+(exit 1); the daemon waits and looks again every 2 minutes.
+
+| Error | What to do |
+|---|---|
+| `zfs not found` (or `zpool`, `zdb`) | Install OpenZFS, see [OpenZFS first](#openzfs-first). |
+| `ZFS kernel module not loaded` | `modprobe zfs`; with `zfs-dkms`, check that the module built for the running kernel (`dkms status`). |
+| `OpenZFS 2.3.9 is too old` | Upgrade OpenZFS, see [OpenZFS first](#openzfs-first). |
+| `OpenZFS kernel module 2.3.9 is too old` | The new module loads at the next reboot. |

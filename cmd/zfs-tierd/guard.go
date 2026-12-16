@@ -51,7 +51,7 @@ func newGuard(log *slog.Logger, c *zfs.Client, cfg *config.Config, save bool) *g
 		log.Warn("pool health state unreadable: starting a new baseline", "err", err)
 	}
 	g.state = st
-	g.c = &zfs.Client{R: &zfs.TimedRunner{R: c.R, Limit: zfs.SlowCommand, OnSlow: g.slow}, Log: c.Log}
+	g.c = &zfs.Client{R: &zfs.TimedRunner{R: c.R, Limit: zfs.SlowCommand, OnSlow: g.slow}, Log: c.Log, Known: c.Known}
 	return g
 }
 

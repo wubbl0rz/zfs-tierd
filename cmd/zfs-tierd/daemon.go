@@ -106,6 +106,8 @@ type daemon struct {
 	cur      zone
 	zoneWait string
 	zoneErr  string
+	// zfsCheck is the precheck (waitZFS); nil: none.
+	zfsCheck func(ctx context.Context) (zfs.Versions, error)
 }
 
 // cmdDaemon runs the daemon until SIGTERM/SIGINT.
@@ -164,6 +166,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 		emergencyInterval: emergencyInterval(),
 		zone:              loadZone,
 		setLocal:          func(l *time.Location) { time.Local = l },
+		zfsCheck:          func(ctx context.Context) (zfs.Versions, error) { return c.Check(ctx, zfsProbe) },
 	}
 	return d.run(sigs)
 }
@@ -275,6 +278,9 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 		} else {
 			d.log.Debug("cannot read the local time zone", "err", err)
 		}
+	}
+	if code, stop := d.waitZFS(sigs); stop {
+		return code
 	}
 	cfg, err := d.load()
 	if err != nil {

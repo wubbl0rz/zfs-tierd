@@ -59,6 +59,15 @@ files in the tiered datasets of all pools together (0.55 GB the first
 night), `zdb` 0.6 GB plus up to 1.3 GB per million dedup'd blocks of
 one pool; raise `MemoryMax=` (`systemctl edit zfs-tierd`).
 
+## Without ZFS
+
+Without the ZFS tools, without the kernel module or with an OpenZFS
+older than 2.4.1, the daemon logs the error once, shows it in
+`systemctl status` (`waiting: ZFS kernel module not loaded`) and looks
+again every 2 minutes. It closes no windows and runs nothing until
+then; once ZFS is there it logs `ZFS 2.4.5 found` and starts as usual.
+See [install](install.md#troubleshooting).
+
 ## Hardening
 
 The unit has no network; zfs-tierd drops every capability it does not

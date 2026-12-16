@@ -241,7 +241,8 @@ Nothing.
 ## Exit status
 
 - 0: shown.
-- 1: the config or a state file cannot be read.
+- 1: the config or a state file cannot be read, or ZFS is missing,
+  not loaded or too old.
 - 2: usage error, or a start inside a container.
 
 ## See also

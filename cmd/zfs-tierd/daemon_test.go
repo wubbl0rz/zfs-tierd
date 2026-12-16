@@ -173,6 +173,8 @@ type harness struct {
 	emergencyRelease chan int
 	// zone: the daemon reads the local time zone from it (nil: none).
 	zone func() (zone, error)
+	// zfsCheck: the daemon's precheck (nil: none).
+	zfsCheck func(context.Context) (zfs.Versions, error)
 }
 
 type emergencyCall struct {
@@ -270,6 +272,7 @@ func (h *harness) start(n *sdnotify.Notifier) {
 		},
 	}
 	d.zone = h.zone
+	d.zfsCheck = h.zfsCheck
 	if h.emergency {
 		d.emergencyInterval = 5 * time.Minute
 		d.emergency = func(ctx context.Context, _ *config.Config, deadline time.Time, status func(string)) int {
