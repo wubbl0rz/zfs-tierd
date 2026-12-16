@@ -37,7 +37,7 @@ func keepEntries(t *testing.T, dir string) []map[string]any {
 	return f.Entries
 }
 
-// move --target hdd of a file and a directory: only they move (young
+// move --to hdd of a file and a directory: only they move (young
 // files too: move ignores min_age), pinned files below the directory
 // stay, the window is closed and the night state gone after the
 // correction run; the overview and the log name the targets. --dry-run
@@ -54,7 +54,7 @@ func TestMoveToHDD(t *testing.T) {
 	cfg := config(t, ds, "    rules:\n      min_age: 24h\n      pinned: [\"*.tmp\"]\n")
 	sum := sha(t, mp+"/dir/sub/b.bin")
 
-	dr := cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--dry-run", mp+"/dir", mp+"/c.bin")
+	dr := cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--dry-run", mp+"/dir", mp+"/c.bin")
 	if dr.code != 0 {
 		t.Fatalf("dry run: %d\n%s", dr.code, dr.raw)
 	}
@@ -64,7 +64,7 @@ func TestMoveToHDD(t *testing.T) {
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "c.bin": onSSD})
 
-	r := cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", mp+"/dir", mp+"/c.bin")
+	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/dir", mp+"/c.bin")
 	if r.code != 0 {
 		t.Fatalf("move: %d\n%s", r.code, r.raw)
 	}
@@ -93,10 +93,10 @@ func TestMoveToHDD(t *testing.T) {
 	}
 }
 
-// move --target ssd brings HDD blocks back without a window and keeps
+// move --to ssd brings HDD blocks back without a window and keeps
 // the target for min_age: one keep entry for the directory; the nights
 // skip its files (kept_on_ssd), also a file moved into it, not one moved
-// out; an expired entry no longer protects; move --target hdd of the
+// out; an expired entry no longer protects; move --to hdd of the
 // target removes its entry.
 func TestMoveToSSDKept(t *testing.T) {
 	t.Parallel()
@@ -116,7 +116,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onHDD, "dir/sub/b.bin": onHDD, "out.bin": onHDD})
 
-	r = cli(t, nil, append(st, "--config", keepCfg, "move", "--target", "ssd", "--yes", mp+"/dir")...)
+	r = cli(t, nil, append(st, "--config", keepCfg, "move", "--to", "ssd", "--yes", mp+"/dir")...)
 	if r.code != 0 {
 		t.Fatalf("move: %d\n%s", r.code, r.raw)
 	}
@@ -157,7 +157,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.kept_on_ssd"), "2 ") {
 		t.Errorf("plan: %v", p)
 	}
-	if k := r.must(t, "kept on the SSD by move --target ssd until the entry expires"); k.num("files") != 2 {
+	if k := r.must(t, "kept on the SSD by move --to ssd until the entry expires"); k.num("files") != 2 {
 		t.Errorf("kept: %v", k)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/new.bin": onSSD, "b-out.bin": onHDD})
@@ -171,13 +171,13 @@ func TestMoveToSSDKept(t *testing.T) {
 		t.Errorf("expired: plan %v", p)
 	}
 
-	// move --target hdd of the target drops its entry; a corrupt list
+	// move --to hdd of the target drops its entry; a corrupt list
 	// is only a warning.
-	cli(t, nil, append(st, "--config", keepCfg, "move", "--target", "ssd", "--yes", mp+"/dir")...)
+	cli(t, nil, append(st, "--config", keepCfg, "move", "--to", "ssd", "--yes", mp+"/dir")...)
 	if len(keepEntries(t, state)) != 1 {
 		t.Fatal("no entry after the second move to the SSD")
 	}
-	r = cli(t, nil, append(st, "--config", keepCfg, "move", "--target", "hdd", "--yes", mp+"/dir")...)
+	r = cli(t, nil, append(st, "--config", keepCfg, "move", "--to", "hdd", "--yes", mp+"/dir")...)
 	if r.code != 0 || keepEntries(t, state) != nil {
 		t.Errorf("move to the HDDs: %d %v\n%s", r.code, keepEntries(t, state), r.raw)
 	}
@@ -199,11 +199,11 @@ func TestMoveDataset(t *testing.T) {
 	poolSync(t)
 	cfg := config(t, ds, "")
 
-	r := cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", mp+"/child")
+	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/child")
 	if r.code != 2 || !strings.Contains(r.raw, "is the mountpoint of "+ds+"/child") || !strings.Contains(r.raw, "--dataset "+ds+"/child") {
 		t.Errorf("mountpoint as a directory: %d\n%s", r.code, r.raw)
 	}
-	r = cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", "--dataset", ds+"/child")
+	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "--dataset", ds+"/child")
 	if r.code != 0 {
 		t.Fatalf("--dataset: %d\n%s", r.code, r.raw)
 	}
@@ -221,7 +221,7 @@ func TestMoveRefusals(t *testing.T) {
 	os.Symlink(mp+"/dir", mp+"/link")
 	cfg := config(t, ds, "")
 
-	r := cli(t, nil, "--config", cfg, "move", "--target", "hdd", mp+"/dir")
+	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", mp+"/dir")
 	if r.code != 2 || !strings.Contains(r.raw, "stdin is not a terminal: pass --yes") || r.find("plan") != nil {
 		t.Errorf("no terminal: %d\n%s", r.code, r.raw)
 	}
@@ -235,17 +235,17 @@ func TestMoveRefusals(t *testing.T) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
-	r = cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", "--lock", lockPath, mp+"/dir")
+	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "--lock", lockPath, mp+"/dir")
 	if r.code != 1 || !strings.Contains(r.raw, "another zfs-tierd run is active, not starting") {
 		t.Errorf("lock held: %d\n%s", r.code, r.raw)
 	}
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 
-	r = cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", mp+"/link/a.bin")
+	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/link/a.bin")
 	if r.code != 2 || !strings.Contains(r.raw, "the path leads through the symlink "+mp+"/link") {
 		t.Errorf("symlink: %d\n%s", r.code, r.raw)
 	}
-	r = cli(t, nil, "--config", cfg, "move", "--target", "hdd", "--yes", "/etc/hostname")
+	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "/etc/hostname")
 	if r.code != 2 || !strings.Contains(r.raw, "not inside a configured, enabled dataset tree") {
 		t.Errorf("outside: %d\n%s", r.code, r.raw)
 	}
@@ -262,7 +262,7 @@ func TestMovePromptWithoutLock(t *testing.T) {
 	writeRandom(t, mp+"/a.bin", 2*MiB)
 	poolSync(t)
 	lockPath := filepath.Join(t.TempDir(), "lock")
-	c := tierd(t, "--config", config(t, ds, ""), "--lock", lockPath, "move", "--target", "hdd", mp+"/a.bin")
+	c := tierd(t, "--config", config(t, ds, ""), "--lock", lockPath, "move", "--to", "hdd", mp+"/a.bin")
 	words := make([]string, len(c.Args))
 	for i, a := range c.Args {
 		words[i] = shell.Quote(a)

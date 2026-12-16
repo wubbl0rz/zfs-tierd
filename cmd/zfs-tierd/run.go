@@ -677,7 +677,7 @@ func (r *runner) finish() int {
 	return runExit(r.log, r.failed, r.rewriteFailed)
 }
 
-// planBytes is what the plan of pd moves: to the SSD for move --target
+// planBytes is what the plan of pd moves: to the SSD for move --to
 // ssd (target t), to the HDDs otherwise.
 func planBytes(t *mover.Target, pd *planned) uint64 {
 	if t != nil && t.To == mover.ToSSD {

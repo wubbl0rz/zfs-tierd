@@ -32,9 +32,8 @@ mover lock count as a run in progress, not a crash. The nightly log of
 ## Flags
 
 - `--full`: also scan every file (slow, like the nightly scan)
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## Full check

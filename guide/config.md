@@ -29,7 +29,7 @@ The options are described under Options below.
 
 No flags of its own.
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## The overview
@@ -90,6 +90,9 @@ the file:
 - The new config is checked like the daemon does it. An invalid value
   is an error naming the key and its form; nothing is written (exit 1).
   An unknown key exits 2 and names the keys it may mean.
+- It prints the old and the new value and how to apply them, e.g.
+  `schedule: 02:00-06:00 → 01:00-05:00; apply: systemctl reload zfs-tierd`.
+  An option not set before shows its default, or `(unset)`.
 - A dataset not in the config is an error: add it with `dataset add`.
 - DATASET may be given as its mountpoint; see [dataset](dataset.md).
 - `ssd_value` only changes what `check` expects; set the property with

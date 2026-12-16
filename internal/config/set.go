@@ -576,3 +576,68 @@ func maxLine(n *yaml.Node) int {
 }
 
 func isCommentLine(l string) bool { return strings.HasPrefix(strings.TrimLeft(l, " \t"), "#") }
+
+// Value returns the value of k in c (of the entry of dataset for a
+// dataset key) as `config` shows it, defaults applied; "(unset)" for an
+// option without a value or default. ok is false if dataset is not in c.
+func (c *Config) Value(dataset string, k Key) (s string, ok bool) {
+	v := reflect.ValueOf(c).Elem()
+	if k.Dataset {
+		i := slices.IndexFunc(c.Datasets, func(d Dataset) bool { return d.Name == dataset })
+		if i < 0 {
+			return "", false
+		}
+		v = v.FieldByName("Datasets").Index(i)
+	}
+	for _, p := range strings.Split(k.Name, ".") {
+		f, found := yamlField(v, p)
+		if !found {
+			return "", false
+		}
+		v = f
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			if v.Type().Elem().Kind() == reflect.Bool {
+				return "true", true // every enabled defaults to true
+			}
+			return "(unset)", true
+		}
+		v = v.Elem()
+	}
+	if sz, isSize := v.Interface().(Size); isSize && sz == 0 {
+		return "0", true // 0 = no limit, not a size
+	}
+	if st, isStringer := v.Interface().(fmt.Stringer); isStringer {
+		return st.String(), true
+	}
+	switch v.Kind() {
+	case reflect.Slice:
+		if v.IsNil() {
+			return "(unset)", true
+		}
+		q := make([]string, v.Len())
+		for i := range q {
+			q[i] = doubleQuoted(v.Index(i).String())
+		}
+		return "[" + strings.Join(q, ", ") + "]", true
+	case reflect.String:
+		if v.String() == "" {
+			return "(unset)", true
+		}
+	}
+	return fmt.Sprint(v.Interface()), true
+}
+
+// yamlField returns the field of struct v with the YAML name name.
+func yamlField(v reflect.Value, name string) (reflect.Value, bool) {
+	if v.Kind() != reflect.Struct {
+		return reflect.Value{}, false
+	}
+	for i := range v.NumField() {
+		if tag, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("yaml"), ","); tag == name {
+			return v.Field(i), true
+		}
+	}
+	return reflect.Value{}, false
+}

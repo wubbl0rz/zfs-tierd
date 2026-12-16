@@ -59,7 +59,7 @@ func TestMinAgeOverride(t *testing.T) {
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onHDD, "pinned.db": onSSD})
 
 	// The daemon and move do not take the flag.
-	for _, args := range [][]string{{"daemon", "--min-age", "1s"}, {"move", "--target", "hdd", "--min-age", "1s", mp}} {
+	for _, args := range [][]string{{"daemon", "--min-age", "1s"}, {"move", "--to", "hdd", "--min-age", "1s", mp}} {
 		if h := human(t, append([]string{"--config", cfg}, args...)...); h.code != 2 || !strings.Contains(h.stderr, "flag --min-age is not valid for "+args[0]) {
 			t.Errorf("%v: exit %d stderr %q", args, h.code, h.stderr)
 		}

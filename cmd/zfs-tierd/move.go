@@ -280,7 +280,7 @@ func askStart(ctx context.Context, out *ui.Out, in io.Reader) (bool, error) {
 // resolveTargets turns the arguments into targets (mover.Resolver). A
 // wrong target is a usage error: exit 2, nothing changed.
 func resolveTargets(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, a moveArgs) (*mover.Target, int) {
-	res := &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets,
+	res := &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets, To: a.to,
 		Warn: func(msg string, attrs ...any) { log.Warn(msg, attrs...) }}
 	t := &mover.Target{To: a.to}
 	var errs []error
@@ -628,14 +628,14 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 	}
 }
 
-// moveUsage checks the move flags (parseCLI): --target ssd|hdd, either
+// moveUsage checks the move flags (parseCLI): --to ssd|hdd, either
 // --dataset or paths, --yes and --dry-run not together.
 func moveUsage(to, dataset string, paths []string, yes, dry bool) string {
 	switch {
 	case to == "":
-		return "move needs --target ssd or --target hdd"
+		return "move needs --to ssd or --to hdd"
 	case !slices.Contains([]string{"ssd", "hdd"}, to):
-		return fmt.Sprintf("unknown --target %q (ssd, hdd)", to)
+		return fmt.Sprintf("unknown --to %q (ssd, hdd)", to)
 	case dataset != "" && len(paths) > 0:
 		return "give either --dataset or paths, not both"
 	case dataset == "" && len(paths) == 0:

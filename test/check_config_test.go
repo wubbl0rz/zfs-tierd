@@ -189,7 +189,7 @@ func human(t *testing.T, args ...string) humanResult {
 func humanWith(t *testing.T, env []string, args ...string) humanResult {
 	t.Helper()
 	var flags []string
-	// --lock is only valid for the commands that take the lock; a --lock
+	// A lock of its own for the commands that take the lock; a --lock
 	// in args comes later and wins.
 	if slices.Contains(args, "run-once") || slices.Contains(args, "recover") {
 		flags = []string{"--lock", filepath.Join(t.TempDir(), "lock")}

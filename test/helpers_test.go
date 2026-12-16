@@ -292,7 +292,7 @@ func cli(t *testing.T, onLog func(record, *os.Process), args ...string) result {
 func cliEnv(t *testing.T, env []string, onLog func(record, *os.Process), args ...string) result {
 	t.Helper()
 	flags := []string{"--log-format", "json", "--debug"}
-	// --lock is only valid for the commands that take the lock.
+	// A lock of its own for the commands that take the lock.
 	if (slices.Contains(args, "run-once") || slices.Contains(args, "recover") || slices.Contains(args, "move")) &&
 		!slices.Contains(args, "--lock") {
 		flags = append(flags, "--lock", filepath.Join(t.TempDir(), "lock"))

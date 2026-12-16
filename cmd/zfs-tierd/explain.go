@@ -337,9 +337,9 @@ func reasonText(e mover.Explained, r config.Rules) string {
 		return "block-cloned (zfs rewrite -C keeps it)"
 	case mover.SkipKept:
 		if e.Kept != nil {
-			return fmt.Sprintf("kept by move --target ssd %s", e.Kept.Path)
+			return fmt.Sprintf("kept by move --to ssd %s", e.Kept.Path)
 		}
-		return "kept by move --target ssd"
+		return "kept by move --to ssd"
 	case mover.SkipSpace:
 		return "no space on the HDDs or under the quota"
 	case mover.SkipIndirect:

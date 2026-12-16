@@ -19,7 +19,7 @@ For a file it shows:
 - `where`: its bytes on the SSD and the HDDs.
 - `next run`: what the next run does with it: moves it, or why it stays
   on the SSD (the pinned pattern, `min_age`, the size rules, the keep
-  list of `move --target ssd`, open for writing, immutable, data in
+  list of `move --to ssd`, open for writing, immutable, data in
   metadata, shared with a snapshot or a clone origin, ...).
 - `moves`: when a young or kept file will move: the first schedule
   window after its `min_age` (counted from its ctime) or its keep entry.
@@ -39,9 +39,8 @@ verdict.
 ## Flags
 
 - `-v, --verbose`: list every file
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## Cost

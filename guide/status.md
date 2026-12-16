@@ -27,9 +27,8 @@ directory; it runs no `zdb` and reads no files of the datasets.
 ## Flags
 
 - `--days N`: also list the runs of the last N days
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## Columns

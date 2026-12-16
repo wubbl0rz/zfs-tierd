@@ -88,7 +88,8 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		log.Error("cannot edit the config; nothing written", "path", f.path, "err", err)
 		return 1
 	}
-	if _, err := config.Parse(text); err != nil {
+	newCfg, err := config.Parse(text)
+	if err != nil {
 		if _, oldErr := config.Parse(f.old); oldErr != nil {
 			log.Error("invalid config; nothing written", "path", f.path, "err", oldErr)
 			return 1
@@ -111,12 +112,31 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 	if rc := writeConfig(log, f, text); rc != 0 {
 		return rc
 	}
+	old, now := oldNew(f.old, newCfg, dataset, k)
 	if out != nil {
-		out.Printf("set %s; apply: %s\n", what, reloadCmd)
+		name := k.Name
+		if dataset != "" {
+			name = shell.Quote(dataset) + " " + name
+		}
+		out.Printf("%s: %s → %s; apply: %s\n", name, old, now, reloadCmd)
 	} else {
-		log.Info("config written", "key", k.Name, "value", value, "dataset", dataset, "path", f.path, "apply", reloadCmd)
+		log.Info("config written", "key", k.Name, "value", value, "old", old, "dataset", dataset, "path", f.path, "apply", reloadCmd)
 	}
 	return 0
+}
+
+// oldNew are the value of k before (in the config text old) and after
+// the change, as config shows them: a key not set before shows its
+// default, or "(unset)".
+func oldNew(old []byte, newCfg *config.Config, dataset string, k config.Key) (before, after string) {
+	after, _ = newCfg.Value(dataset, k)
+	before = "(unset)"
+	if c, err := config.Parse(old); err == nil {
+		if v, ok := c.Value(dataset, k); ok {
+			before = v
+		}
+	}
+	return before, after
 }
 
 // keyList lists keys for the help, those of a block in braces

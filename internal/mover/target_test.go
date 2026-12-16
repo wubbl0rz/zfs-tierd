@@ -268,7 +268,7 @@ func TestSelectTargets(t *testing.T) {
 	}
 }
 
-// The SSD space guard of move --target ssd: candidates fit below the
+// The SSD space guard of move --to ssd: candidates fit below the
 // special class's data limit less the margin, in order; the rest is
 // cut with the numbers.
 // Only young files with something to move count as young ("moved
@@ -349,7 +349,7 @@ func TestResolveTargets(t *testing.T) {
 		filepath.Join(root, "link/sub/f"): "leads through the symlink " + filepath.Join(root, "link"),
 		filepath.Join(root, "flink"):      "is a symlink",
 		filepath.Join(outside, "x"):       "not inside a configured, enabled dataset tree (configured: tank/d)",
-		root:                              "is the mountpoint of tank/d (zfs-tierd move --target ssd|hdd --dataset tank/d)",
+		root:                              "is the mountpoint of tank/d (zfs-tierd move --to ssd|hdd --dataset tank/d)",
 		filepath.Join(root, "nope"):       "no such file or directory",
 	} {
 		_, err := res.Path(ctx, arg)
@@ -358,6 +358,12 @@ func TestResolveTargets(t *testing.T) {
 			t.Errorf("%s: %v, want %q", arg, err, want)
 		}
 	}
+	// move names its own direction in the hint.
+	res.To = ToHDD
+	if _, err := res.Path(ctx, root); err == nil || !strings.Contains(err.Error(), "(zfs-tierd move --to hdd --dataset tank/d)") {
+		t.Errorf("mountpoint, --to hdd: %v", err)
+	}
+	res.To = ""
 	// A skipped member's files are refused with its reason.
 	os.MkdirAll(filepath.Join(root, "locked"), 0o755)
 	write(t, filepath.Join(root, "locked/y"), 1)
@@ -391,7 +397,7 @@ func inodeOf(t *testing.T, p string) uint64 {
 
 func slogTo(w io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(w, nil)) }
 
-// move --target ssd runs through the correction run of Env.Move: no
+// move --to ssd runs through the correction run of Env.Move: no
 // window is opened, no night state written, the ranges are rewritten in
 // chunks of at most 128 MiB with -P, a file changed since the plan is
 // skipped as changed without a zdb call, and the result counts them as

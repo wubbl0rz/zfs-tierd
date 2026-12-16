@@ -516,7 +516,7 @@ func TestDatasetPathArgs(t *testing.T) {
 	var o, e bytes.Buffer
 	log := slog.New(logx.NewPretty(&e, slog.LevelWarn, false))
 	if rc := cmdConfigSet(log, ui.New(&o, &e, false, false, false), path,
-		[]string{dir + "/media/", "rules.min_age", "7d"}); rc != 0 || !strings.Contains(o.String(), "(tiertest/media)") {
+		[]string{dir + "/media/", "rules.min_age", "7d"}); rc != 0 || !strings.Contains(o.String(), "tiertest/media rules.min_age: 24h → 7d;") {
 		t.Errorf("config set: rc %d\n%s%s", rc, o.String(), e.String())
 	}
 	f := zfstest.New(t)

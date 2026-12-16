@@ -80,7 +80,7 @@ func correctOutcome(c *Candidate, a Action) FileOutcome {
 	case "":
 		o.Reason = WhyWindow
 	case WhyToSSD:
-		// move --target ssd: a move, rewritten like a correction.
+		// move --to ssd: a move, rewritten like a correction.
 		o.Reason, o.SSD = "", c.Bytes
 		switch a {
 		case ActCorrect:

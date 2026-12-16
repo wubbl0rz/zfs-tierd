@@ -149,7 +149,7 @@ type Cut struct {
 	// a second time (snapshots, block clones). The warning and its fixes
 	// follow the limits reached.
 	HDDLimit, GrowthLimit bool
-	// ToSSD: the cut of a move --target ssd (guardSSD); Bytes are then
+	// ToSSD: the cut of a move --to ssd (guardSSD); Bytes are then
 	// the HDD bytes left there.
 	ToSSD bool
 }
@@ -268,19 +268,19 @@ func (p *Plan) guardSpace(committed *spaceUse, record bool) {
 // written to the HDDs and growth (Env.committed).
 type spaceUse struct {
 	hdd, growth uint64
-	ssd         uint64 // bytes move --target ssd writes to the special class
+	ssd         uint64 // bytes move --to ssd writes to the special class
 }
 
 // minSSDMargin is what guardSSD keeps free below the special class's
 // data limit at least.
 const minSSDMargin = 16 << 20
 
-// SSDCutMsg is the warning when move --target ssd does not fit:
+// SSDCutMsg is the warning when move --to ssd does not fit:
 // above the data limit of the special class the rewrites
 // would land on the HDDs again.
 const SSDCutMsg = "not enough room on the SSD: files not moved"
 
-// guardSSD cuts the candidates of move --target ssd (Selection.Correct,
+// guardSSD cuts the candidates of move --to ssd (Selection.Correct,
 // Why WhyToSSD) to what fits: below the data limit of the
 // special class (size × (100 − reserve) %) less a margin
 // (5 %, at least 16 MiB), and, for data shared with a snapshot (stored a

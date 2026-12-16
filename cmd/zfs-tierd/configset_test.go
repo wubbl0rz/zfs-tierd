@@ -34,25 +34,25 @@ func TestConfigSet(t *testing.T) {
 	}{
 		// A global option; the comment on its line stays.
 		{[]string{"schedule", "22:00-04:00"}, `schedule: "01:00-05:00"   # short nights`, `schedule: 22:00-04:00   # short nights`,
-			"set schedule = 22:00-04:00"},
-		{[]string{"batch.max_seconds", "10"}, "  max_seconds: 3\n", "  max_seconds: 10\n", "set batch.max_seconds = 10"},
+			"schedule: 01:00-05:00 → 22:00-04:00"},
+		{[]string{"batch.max_seconds", "10"}, "  max_seconds: 3\n", "  max_seconds: 10\n", "batch.max_seconds: 3 → 10"},
 		// A dataset option.
 		{[]string{"tiertest/media", "rules.min_age", "0"}, "      min_age: 7d          #", "      min_age: 0          #",
-			"set rules.min_age = 0 (tiertest/media)"},
+			"tiertest/media rules.min_age: 7d → 0"},
 		// Absent: inserted at its place.
 		{[]string{"tiertest/media", "enabled", "false"}, "  - name: tiertest/media\n", "  - name: tiertest/media\n    enabled: false\n",
-			"set enabled = false (tiertest/media)"},
+			"tiertest/media enabled: true → false"},
 		{[]string{"tiertest/gone", "rules.max_size", "4G"}, "  - name: tiertest/gone    # dataset destroyed since\n",
-			"  - name: tiertest/gone    # dataset destroyed since\n    rules:\n      max_size: 4G\n", "set rules.max_size = 4G (tiertest/gone)"},
-		{[]string{"batch.max_bytes", "1G"}, "batch:\n", "batch:\n  max_bytes: 1G\n", "set batch.max_bytes = 1G"},
+			"  - name: tiertest/gone    # dataset destroyed since\n    rules:\n      max_size: 4G\n", "tiertest/gone rules.max_size: 0 → 4GiB"},
+		{[]string{"batch.max_bytes", "1G"}, "batch:\n", "batch:\n  max_bytes: 1G\n", "batch.max_bytes: 512MiB → 1GiB"},
 		{[]string{"emergency.enabled", "false"}, "  max_seconds: 3\n", "  max_seconds: 3\nemergency:\n  enabled: false\n",
-			"set emergency.enabled = false"},
+			"emergency.enabled: true → false"},
 		// A list, set and emptied.
 		{[]string{"tiertest/media", "rules.pinned", "*.iso", "cache/"}, "      min_age: 7d          # a week on the SSD\n",
 			"      min_age: 7d          # a week on the SSD\n      pinned: [\"*.iso\", \"cache/\"]\n",
-			`set rules.pinned = ["*.iso", "cache/"] (tiertest/media)`},
+			`tiertest/media rules.pinned: (unset) → ["*.iso", "cache/"]`},
 		{[]string{"tiertest/media", "rules.pinned"}, "      min_age: 7d          # a week on the SSD\n",
-			"      min_age: 7d          # a week on the SSD\n      pinned: []\n", "set rules.pinned = [] (tiertest/media)"},
+			"      min_age: 7d          # a week on the SSD\n      pinned: []\n", "tiertest/media rules.pinned: (unset) → []"},
 	} {
 		path := writeConfigFile(t, existing, 0o600)
 		rc, stdout, stderr := runSet(t, path, tc.args...)
@@ -192,5 +192,16 @@ func TestKeyList(t *testing.T) {
 	got := keyList("Global keys:", []string{"schedule", "batch.a", "batch.b", "x.c", "y"})
 	if want := "Global keys: schedule, batch.{a,b}, x.c, y"; got != want {
 		t.Errorf("%q", got)
+	}
+}
+
+// Without the human output, config written carries the old value.
+func TestConfigSetLogsOld(t *testing.T) {
+	path := writeConfigFile(t, existing, 0o600)
+	var e bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&e, nil))
+	if rc := cmdConfigSet(log, nil, path, []string{"tiertest/media", "rules.min_age", "0"}); rc != 0 ||
+		!strings.Contains(e.String(), `msg="config written" key=rules.min_age value=0 old=7d dataset=tiertest/media`) {
+		t.Errorf("rc %d\n%s", rc, e.String())
 	}
 }

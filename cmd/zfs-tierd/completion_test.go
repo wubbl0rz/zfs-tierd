@@ -81,35 +81,35 @@ var completionCases = []struct {
 	{"zfs-tierd config set ", "tank/a tank/b " + setKeyWords()},
 	{"zfs-tierd config set batch.max_s", "batch.max_seconds"},
 	{"zfs-tierd dataset r", "remove"},
-	{"zfs-tierd config --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd dataset add --", "--yes --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd dataset remove --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd config edit --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd config --", "--config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
+	{"zfs-tierd dataset add --", "--yes --config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
+	{"zfs-tierd dataset remove --", "--config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
+	{"zfs-tierd config edit --", "--config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
 	{"zfs-tierd config edit ", ""},
 	{"zfs-tierd dataset add ", "tank/a tank/b"},
 	{"zfs-tierd --config /x/c.yaml dataset remove tank/a ", "tank/a tank/b"},
 	{"zfs-tierd dataset --yes add t", "tank/a tank/b"},
 	{"zfs-tierd h", "help"},
-	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd --", "--config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd help --", "--guide --config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
+	{"zfs-tierd --", "--config --state-dir --log-format --debug --lock --allow-unsafe-paths --version"},
 	{"zfs-tierd r", "run-once recover"},
-	{"zfs-tierd run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd --debug run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd --debug run-once --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
 	{"zfs-tierd run-once --min-age ", "0 1h 2h 24h 7d"},
 	{"zfs-tierd run-once --dry-run --min-age ", "0 1h 2h 24h 7d"},
-	{"zfs-tierd --config /x/c.yaml run-once --dry-run --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd check --", "--full --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd run-once -", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd recover --", "--all --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd daemon --", "--lock --recover-interval --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd --config /x/c.yaml run-once --dry-run --", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd check --", "--full --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd run-once -", "--now --min-age --emergency --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd recover --", "--all --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd daemon --", "--lock --recover-interval --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
 	{"zfs-tierd daemon --recover-interval ", "1m 5m 15m"},
 	{"zfs-tierd completion ", "bash zsh fish"},
-	{"zfs-tierd explain --", "--verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
+	{"zfs-tierd explain --", "--verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
 	{"zfs-tierd --log-format ", "auto pretty text json"},
 	{"zfs-tierd run-once --log-format j", "json"},
-	{"zfs-tierd move --", "--target --dataset --yes --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths"},
-	{"zfs-tierd move --target ", "ssd hdd"},
-	{"zfs-tierd move --target hdd --dataset ", "tank/a tank/b"},
+	{"zfs-tierd move --", "--to --dataset --yes --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd move --to ", "ssd hdd"},
+	{"zfs-tierd move --to hdd --dataset ", "tank/a tank/b"},
 }
 
 func sameSet(got, want string) bool {
@@ -253,10 +253,10 @@ func TestMovePathCompletion(t *testing.T) {
 	dir := t.TempDir()
 	os.Mkdir(filepath.Join(dir, "d1"), 0o755)
 	os.WriteFile(filepath.Join(dir, "f1"), nil, 0o644)
-	line := "zfs-tierd move --target hdd " + dir + "/"
+	line := "zfs-tierd move --to hdd " + dir + "/"
 	if _, err := exec.LookPath("bash"); err == nil {
 		prog := fmt.Sprintf(`source %q
-COMP_WORDS=(zfs-tierd move --target hdd %q)
+COMP_WORDS=(zfs-tierd move --to hdd %q)
 COMP_CWORD=4
 _zfs_tierd
 echo "${COMPREPLY[*]}"`, completionFile(t, "bash"), dir+"/")

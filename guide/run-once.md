@@ -40,16 +40,15 @@ windows and warns.
 - `--emergency`: emergency run: oldest files of pools above stop_at
 - `--dry-run`: show the overview only, move nothing
 - `-v, --verbose`: list every file
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## Flags in detail
 
 - `--min-age DURATION`: replaces every dataset's `min_age` for this run,
   correction included (`2h`, `7d`, `1d12h`, `0`). Pinned files, the
-  keep list of `move --target ssd` and the size rules still apply.
+  keep list of `move --to ssd` and the size rules still apply.
 - `--emergency`: one emergency run now, as the daemon does when the SSD
   fills up (see [config](config.md)). It ignores `start_at`, the
   cooldown and `--now`, stops at the next schedule window, and counts
@@ -57,7 +56,6 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-uns
   pools above `emergency.stop_at`; the real run stops earlier, once the
   fill is below `stop_at`.
 - `--dry-run`: see [Dry run](#dry-run).
-- `--lock PATH`: the same for every zfs-tierd on the host.
 
 ## Dry run
 

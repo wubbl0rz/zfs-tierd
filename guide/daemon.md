@@ -33,14 +33,10 @@ next wake-up or reload.
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 - `--recover-interval DURATION`: how often to close crashed windows (default: 5m)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
-
-`--lock` must be the same for every zfs-tierd on the host: a mover with
-another lock file looks like a crash to recovery.
 
 ## Signals
 

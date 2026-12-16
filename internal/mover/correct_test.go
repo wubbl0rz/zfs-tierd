@@ -326,7 +326,7 @@ func (d *deadlineRewriter) Run(ctx context.Context, req rewrite.Request) ([]rewr
 }
 
 // A big pinned file is corrected in chunks with time for its size, like
-// move --target ssd: one 10-minute call would be killed every night and
+// move --to ssd: one 10-minute call would be killed every night and
 // end the correction run.
 func TestPinnedCorrectionScalesTimeout(t *testing.T) {
 	dir := t.TempDir()

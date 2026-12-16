@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -244,4 +245,53 @@ func lineDiffT(got, want string) string {
 		}
 	}
 	return b.String()
+}
+
+// Value finds every key and shows set values, defaults and unset
+// options as config shows them.
+func TestConfigValue(t *testing.T) {
+	c, err := Parse([]byte(`schedule: "02:00-06:00"
+batch:
+  max_bytes: 1G
+hooks:
+  before: /usr/local/bin/x
+datasets:
+  - name: tank/data
+    rules:
+      min_age: 7d
+      pinned: ["*.iso", "cache/"]
+  - name: tank/b
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range Keys {
+		if _, ok := c.Value("tank/data", k); !ok {
+			t.Errorf("%s: not found", k.Name)
+		}
+	}
+	for _, tc := range []struct{ dataset, key, want string }{
+		{"", "schedule", "02:00-06:00"},
+		{"", "batch.max_bytes", "1GiB"},
+		{"", "batch.max_seconds", strconv.Itoa(DefaultMaxSeconds)},
+		{"", "emergency.enabled", "true"},
+		{"", "emergency.start_at", "90%"},
+		{"", "hooks.before", "/usr/local/bin/x"},
+		{"", "hooks.after", "(unset)"},
+		{"tank/data", "rules.min_age", "7d"},
+		{"tank/b", "rules.min_age", DefaultMinAge.String()},
+		{"tank/data", "rules.pinned", `["*.iso", "cache/"]`},
+		{"tank/b", "rules.pinned", "(unset)"},
+		{"tank/b", "enabled", "true"},
+		{"tank/b", "rules.max_size", "0"},
+		{"tank/b", "rules.snapshot_shared", "move"},
+	} {
+		k, _ := FindKey(tc.key, tc.dataset != "")
+		if got, ok := c.Value(tc.dataset, k); !ok || got != tc.want {
+			t.Errorf("%s %s: %q %v, want %q", tc.dataset, tc.key, got, ok, tc.want)
+		}
+	}
+	if _, ok := c.Value("tank/none", Keys[len(Keys)-1]); ok {
+		t.Error("unknown dataset found")
+	}
 }

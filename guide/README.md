@@ -54,8 +54,13 @@ They go before or after the command.
 - `--state-dir DIR`: state directory (default: next to the binary)
 - `--log-format FORMAT`: auto, pretty, text or json (default: auto)
 - `--debug`: log debug messages too
+- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 - `--allow-unsafe-paths`: warn instead of refusing an unsafe config or state dir
+- `--version`: show the version of zfs-tierd and OpenZFS
 <!-- END GENERATED commands -->
+
+`--lock` must be the same for every zfs-tierd on the host: recovery takes
+a mover with another lock file for a crash. `--version` runs without root.
 
 ## Getting started
 

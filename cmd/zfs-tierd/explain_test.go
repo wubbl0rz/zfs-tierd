@@ -85,7 +85,7 @@ func TestExplainWords(t *testing.T) {
 	kept := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipKept,
 		Kept: &mover.KeepEntry{Path: "/tank/data/proj", Until: until}}
 	v = x.verdict(d, kept)
-	if got, want := v.stay, "kept by move --target ssd /tank/data/proj"; got != want {
+	if got, want := v.stay, "kept by move --to ssd /tank/data/proj"; got != want {
 		t.Errorf("kept: %q, want %q", got, want)
 	}
 	if want := time.Date(2026, 12, 21, 2, 0, 0, 0, time.Local); !v.at.Equal(want) {

@@ -23,13 +23,9 @@ by hand during the window is kept.
 ## Flags
 
 - `--all`: close windows on all pools, not only the config's
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
-
-`--lock` must be the same for every zfs-tierd on the host: recover
-takes a mover with another lock file for a crash.
 
 ## Scope
 

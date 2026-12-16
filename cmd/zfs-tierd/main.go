@@ -54,10 +54,10 @@ type opts struct {
 	// minAge is --min-age (run-once); nil: the config's.
 	minAge *config.Duration
 	// move; dryRun also run-once
-	target, dataset string
-	yes, dryRun     bool
-	guide           bool // help --guide
-	days            int  // status --days
+	to, dataset string
+	yes, dryRun bool
+	guide       bool // help --guide
+	days        int  // status --days
 }
 
 func run(args []string) int {
@@ -237,7 +237,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdExplain(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.verbose, o.args)
 	case "move":
 		return cmdMove(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock,
-			moveArgs{to: mover.Tier(o.target), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
+			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
 	}
 	return 2 // not reached: parseCLI knows only the commands above
 }
@@ -594,14 +594,14 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.StringVar(&o.stateDir, "state-dir", "", "")
 	fs.BoolVar(&o.debug, "debug", false, "")
 	fs.BoolVar(&o.allowUnsafePaths, "allow-unsafe-paths", false, "")
-	fs.StringVar(&o.lock, flagLock.name, lock.DefaultPath, "")
+	fs.StringVar(&o.lock, "lock", lock.DefaultPath, "")
 	fs.BoolVar(&o.now, flagNow.name, false, "")
 	fs.DurationVar(&o.recoverInterval, flagRecoverInterval.name, DefaultRecoverInterval, "")
 	fs.BoolVar(&o.all, flagAll.name, false, "")
 	fs.BoolVar(&o.full, flagFull.name, false, "")
 	fs.BoolVar(&o.verbose, flagVerbose.name, false, "")
 	fs.BoolVar(&o.verbose, flagVerbose.short, false, "")
-	fs.StringVar(&o.target, flagTarget.name, "", "")
+	fs.StringVar(&o.to, flagTo.name, "", "")
 	fs.StringVar(&o.dataset, flagDataset.name, "", "")
 	fs.BoolVar(&o.yes, flagYes.name, false, "")
 	fs.BoolVar(&o.dryRun, flagDryRun.name, false, "")
@@ -610,13 +610,19 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.IntVar(&o.days, flagDays.name, 0, "")
 	var minAge string
 	fs.StringVar(&minAge, flagMinAge.name, "", "")
-	var help bool
+	var help, showVersion bool
 	fs.BoolVar(&help, "help", false, "")
 	fs.BoolVar(&help, "h", false, "")
+	fs.BoolVar(&showVersion, "version", false, "")
 
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return o, usageError(stderr, guessCommand(args), flagErrorText(err)), true
+	}
+	if showVersion && !help {
+		// Like --help: any user, with or without a command.
+		fmt.Fprint(stdout, versionText(version, readBuildSettings(), zfsVersions))
+		return o, 0, true
 	}
 	if len(pos) == 0 {
 		if help {
@@ -674,7 +680,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 			return o, usageError(stderr, c, msg), true
 		}
 	case c.name == "move":
-		if msg := moveUsage(o.target, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
+		if msg := moveUsage(o.to, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
 			return o, usageError(stderr, c, msg), true
 		}
 	}

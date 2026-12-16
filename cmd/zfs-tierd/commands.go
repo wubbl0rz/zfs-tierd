@@ -37,7 +37,9 @@ var globalFlags = []flagSpec{
 	{name: "state-dir", arg: "DIR", desc: "state directory (default: " + defaultStateDirText() + ")", values: "dir"},
 	{name: "log-format", arg: "FORMAT", desc: "auto, pretty, text or json (default: auto)", values: "auto pretty text json"},
 	{name: "debug", desc: "log debug messages too"},
+	{name: "lock", arg: "PATH", desc: "mover lock file (default: " + lock.DefaultPath + ")", values: "file"},
 	{name: "allow-unsafe-paths", desc: "warn instead of refusing an unsafe config or state dir"},
+	{name: "version", desc: "show the version of zfs-tierd and OpenZFS"},
 }
 
 // Command flags; each command lists the ones it accepts. The same flag
@@ -45,10 +47,9 @@ var globalFlags = []flagSpec{
 var (
 	flagVerbose = flagSpec{name: "verbose", short: "v", desc: "list every file"}
 	flagNow     = flagSpec{name: "now", desc: "start even outside the schedule window"}
-	flagLock    = flagSpec{name: "lock", arg: "PATH", desc: "mover lock file (default: " + lock.DefaultPath + ")", values: "file"}
 	flagAll     = flagSpec{name: "all", desc: "close windows on all pools, not only the config's"}
 	flagFull    = flagSpec{name: "full", desc: "also scan every file (slow, like the nightly scan)"}
-	flagTarget  = flagSpec{name: "target", arg: "ssd|hdd", desc: "where to move the files (required)", values: "ssd hdd"}
+	flagTo      = flagSpec{name: "to", arg: "ssd|hdd", desc: "where to move the files (required)", values: "ssd hdd"}
 	flagDataset = flagSpec{name: "dataset", arg: "DATASET", desc: "move a whole filesystem instead of paths", values: "dataset"}
 	flagYes     = flagSpec{name: "yes", desc: "do not ask"}
 	flagDryRun  = flagSpec{name: "dry-run", desc: "show the overview only, move nothing"}
@@ -234,7 +235,7 @@ errors.`,
 			"zfs-tierd check",
 			"zfs-tierd check --full   # also find files the mover can never move",
 		},
-		flags: []flagSpec{flagFull, flagLock},
+		flags: []flagSpec{flagFull},
 	},
 	{
 		name:  "status",
@@ -245,7 +246,7 @@ emergency runs, the daemon and the next window. Change nothing.`,
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",
 		},
-		flags: []flagSpec{flagDays, flagLock},
+		flags: []flagSpec{flagDays},
 	},
 	{
 		name:  "daemon",
@@ -257,7 +258,7 @@ SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
 			"systemctl enable --now zfs-tierd",
 			"systemctl reload zfs-tierd   # read the changed config",
 		},
-		flags: []flagSpec{flagLock, flagRecoverInterval},
+		flags: []flagSpec{flagRecoverInterval},
 	},
 	{
 		name:  "run-once",
@@ -270,23 +271,23 @@ With --dry-run, show what a run would move: take no lock, change nothing.`,
 			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
 			"zfs-tierd run-once --dry-run -v   # list what would move",
 		},
-		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose, flagLock},
+		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose},
 	},
 	{
 		name: "move", args: "PATH ...", nargs: -1, values: "file",
 		short: "move files to the HDDs or the SSD now",
 		usage: []string{
-			"move --target ssd|hdd [FLAGS] PATH ...",
-			"move --target ssd|hdd [FLAGS] --dataset DATASET",
+			"move --to ssd|hdd [FLAGS] PATH ...",
+			"move --to ssd|hdd [FLAGS] --dataset DATASET",
 		},
 		long: `Move files and directories of a configured tree to the HDDs or the SSD
 now. Show an overview first and ask; without a terminal, pass --yes.`,
 		examples: []string{
-			"zfs-tierd move --target hdd /tank/data/old-photos",
-			"zfs-tierd move --target ssd --yes /tank/data/project",
-			"zfs-tierd move --target hdd --dataset tank/data/archive",
+			"zfs-tierd move --to hdd /tank/data/old-photos",
+			"zfs-tierd move --to ssd --yes /tank/data/project",
+			"zfs-tierd move --to hdd --dataset tank/data/archive",
 		},
-		flags: []flagSpec{flagTarget, flagDataset, flagYes, flagDryRun, flagVerbose, flagLock},
+		flags: []flagSpec{flagTo, flagDataset, flagYes, flagDryRun, flagVerbose},
 	},
 	{
 		name: "explain", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
@@ -298,7 +299,7 @@ up its files by reason. Take no lock and change nothing.`,
 			"zfs-tierd explain /tank/data/db/main.sqlite",
 			"zfs-tierd explain -v /tank/data/photos   # every file with its reason",
 		},
-		flags: []flagSpec{flagVerbose, flagLock},
+		flags: []flagSpec{flagVerbose},
 	},
 	{
 		name:  "recover",
@@ -310,7 +311,7 @@ the daemon do this by themselves.`,
 			"zfs-tierd recover",
 			"zfs-tierd recover --all",
 		},
-		flags: []flagSpec{flagAll, flagLock},
+		flags: []flagSpec{flagAll},
 	},
 	{
 		name: "completion", args: strings.Join(shells, "|"), nargs: 1, values: strings.Join(shells, " "),
@@ -368,10 +369,13 @@ func writeFlags(b *strings.Builder, flags []flagSpec) {
 // generalUsage is the usage line of the general help.
 const generalUsage = "zfs-tierd [FLAGS] COMMAND"
 
+// generalHint follows the usage line of the general help.
+const generalHint = `Start with "zfs-tierd dataset". More: zfs-tierd COMMAND --help, help --guide`
+
 // usageText is the general help: commands and global flags.
 func usageText() string {
 	var b strings.Builder
-	b.WriteString("Usage: " + generalUsage + "\n\nCommands:\n")
+	b.WriteString("Usage: " + generalUsage + "\n" + generalHint + "\n\nCommands:\n")
 	w := 0
 	for _, c := range commands {
 		w = max(w, len(c.name))
@@ -381,9 +385,6 @@ func usageText() string {
 	}
 	b.WriteString("\nFlags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
-	b.WriteString(`
-Start with "zfs-tierd dataset". More: zfs-tierd COMMAND --help, help --guide
-`)
 	return b.String()
 }
 

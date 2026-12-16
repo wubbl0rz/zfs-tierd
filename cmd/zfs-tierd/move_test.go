@@ -13,29 +13,29 @@ import (
 	"zfs-tierd/internal/ui"
 )
 
-// move: --target ssd|hdd is required, --dataset xor paths, --yes and
+// move: --to ssd|hdd is required, --dataset xor paths, --yes and
 // --dry-run not together and valid for move only.
 func TestMoveFlags(t *testing.T) {
-	o, code, done, _, errs := parse("move", "--target", "hdd", "/a", "--yes", "/b")
-	if done || code != 0 || o.target != "hdd" || !o.yes || strings.Join(o.args, " ") != "/a /b" {
+	o, code, done, _, errs := parse("move", "--to", "hdd", "/a", "--yes", "/b")
+	if done || code != 0 || o.to != "hdd" || !o.yes || strings.Join(o.args, " ") != "/a /b" {
 		t.Errorf("ok: %+v code %d stderr %q", o, code, errs)
 	}
-	o, _, done, _, _ = parse("--dry-run", "move", "--target=ssd", "--dataset", "tank/d")
-	if done || !o.dryRun || o.dataset != "tank/d" || o.target != "ssd" {
+	o, _, done, _, _ = parse("--dry-run", "move", "--to=ssd", "--dataset", "tank/d")
+	if done || !o.dryRun || o.dataset != "tank/d" || o.to != "ssd" {
 		t.Errorf("dataset: %+v", o)
 	}
 	for args, want := range map[string]string{
-		"move /a":                                      "move needs --target ssd or --target hdd",
-		"move --target sdd /a":                         `unknown --target "sdd" (ssd, hdd)`,
-		"move --target hdd":                            "move needs files or directories, or --dataset DATASET",
-		"move --target hdd --dataset tank/d /a":        "give either --dataset or paths, not both",
-		"move --target hdd --yes --dry-run /a":         "--yes and --dry-run exclude each other",
-		"run-once --yes":                               "flag --yes is not valid for run-once",
-		"run-once --dry-run --dataset tank/d":          "flag --dataset is not valid for run-once",
-		"check --target hdd":                           "flag --target is not valid for check",
-		"move --target hdd --now /a":                   "flag --now is not valid for move",
-		"recover --dry-run":                            "flag --dry-run is not valid for recover",
-		"move --target hdd --dataset tank/d --all /a ": "flag --all is not valid for move",
+		"move /a":                                  "move needs --to ssd or --to hdd",
+		"move --to sdd /a":                         `unknown --to "sdd" (ssd, hdd)`,
+		"move --to hdd":                            "move needs files or directories, or --dataset DATASET",
+		"move --to hdd --dataset tank/d /a":        "give either --dataset or paths, not both",
+		"move --to hdd --yes --dry-run /a":         "--yes and --dry-run exclude each other",
+		"run-once --yes":                           "flag --yes is not valid for run-once",
+		"run-once --dry-run --dataset tank/d":      "flag --dataset is not valid for run-once",
+		"check --to hdd":                           "flag --to is not valid for check",
+		"move --to hdd --now /a":                   "flag --now is not valid for move",
+		"recover --dry-run":                        "flag --dry-run is not valid for recover",
+		"move --to hdd --dataset tank/d --all /a ": "flag --all is not valid for move",
 	} {
 		_, code, done, _, errs := parse(strings.Fields(args)...)
 		if !done || code != 2 || !strings.Contains(errs, "zfs-tierd: "+want) || !strings.Contains(errs, "Usage: zfs-tierd ") {
@@ -43,8 +43,8 @@ func TestMoveFlags(t *testing.T) {
 		}
 	}
 	h := findCommand("move").helpText()
-	for _, want := range []string{"Usage: zfs-tierd move --target ssd|hdd [FLAGS] PATH ...\n",
-		"       zfs-tierd move --target ssd|hdd [FLAGS] --dataset DATASET\n", "  --target ssd|hdd ", "pass --yes"} {
+	for _, want := range []string{"Usage: zfs-tierd move --to ssd|hdd [FLAGS] PATH ...\n",
+		"       zfs-tierd move --to ssd|hdd [FLAGS] --dataset DATASET\n", "  --to ssd|hdd ", "pass --yes"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("move help lacks %q:\n%s", want, h)
 		}

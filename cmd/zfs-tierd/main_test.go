@@ -33,14 +33,14 @@ func TestGeneralHelp(t *testing.T) {
 		}
 	}
 	u := usageText()
-	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\n\nCommands:\n  dataset     ", "  run-once    move files to the HDDs now",
-		"--log-format FORMAT", "\n  help        show this help or the guide pages of all commands\n\nFlags (before or after the command):\n",
-		"\n\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help", "help --guide\n"} {
+	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help, help --guide\n\nCommands:\n  dataset     ",
+		"  run-once    move files to the HDDs now", "--log-format FORMAT", "\n  help        show this help or the guide pages of all commands\n\nFlags (before or after the command):\n",
+		"  --lock PATH           mover lock file (default: /run/zfs-tierd.lock)\n", "  --version             show the version of zfs-tierd and OpenZFS\n"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("general help lacks %q:\n%s", want, u)
 		}
 	}
-	for _, f := range []string{"--now", "--all", "--lock", "--verbose"} {
+	for _, f := range []string{"--now", "--all", "--verbose"} {
 		if regexp.MustCompile(regexp.QuoteMeta(f) + `\b[^-]`).MatchString(u) {
 			t.Errorf("general help lists command flag %s", f)
 		}
@@ -58,7 +58,7 @@ func TestCommandHelp(t *testing.T) {
 	}
 	h := findCommand("run-once").helpText()
 	for _, want := range []string{"Usage: zfs-tierd run-once [FLAGS]\n",
-		"  -v, --verbose       list every file\n", "  --lock PATH         mover lock file (default: /run/zfs-tierd.lock)\n",
+		"  -v, --verbose       list every file\n",
 		"  zfs-tierd run-once --now --min-age 2h", "Global flags: zfs-tierd --help. More: zfs-tierd help --guide\n"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)
@@ -144,7 +144,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"daemon", "--recover-interval", "x"}, `zfs-tierd: invalid value "x" for --recover-interval DURATION`, "daemon"},
 		{[]string{"run-once", "--now=maybe"}, `zfs-tierd: invalid boolean value "maybe" for --now`, "run-once"},
 		{[]string{"recover", "--lock"}, "zfs-tierd: flag --lock needs a value: --lock PATH", "recover"},
-		{[]string{"move", "--target", "hdd", "--yes", "--dry-run", "/a"}, "zfs-tierd: --yes and --dry-run exclude each other: drop one", "move"},
+		{[]string{"move", "--to", "hdd", "--yes", "--dry-run", "/a"}, "zfs-tierd: --yes and --dry-run exclude each other: drop one", "move"},
 	} {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
@@ -323,5 +323,28 @@ func TestStopExitCode(t *testing.T) {
 	log.Error("e")
 	if !seen.Load() {
 		t.Fatal("ERROR not seen")
+	}
+}
+
+// --lock is a global flag: before or after any command, listed only in
+// the general help.
+func TestLockGlobal(t *testing.T) {
+	for _, args := range [][]string{
+		{"--lock", "/l", "check"}, {"status", "--lock", "/l"}, {"--lock=/l", "daemon"},
+		{"run-once", "--dry-run", "--lock", "/l"}, {"move", "--to", "hdd", "--lock", "/l", "/a"},
+		{"explain", "--lock", "/l", "/a"}, {"recover", "--lock", "/l"}, {"--lock", "/l", "dataset"},
+	} {
+		o, code, done, _, errs := parse(args...)
+		if done || code != 0 || o.lock != "/l" {
+			t.Errorf("%v: done %v code %d lock %q stderr %q", args, done, code, o.lock, errs)
+		}
+	}
+	if o, _, _, _, _ := parse("check"); o.lock != "/run/zfs-tierd.lock" {
+		t.Errorf("default lock %q", o.lock)
+	}
+	for _, c := range allCommands() {
+		if strings.Contains(c.helpText(), "--lock") {
+			t.Errorf("%s help lists --lock:\n%s", c.fullName(), c.helpText())
+		}
 	}
 }

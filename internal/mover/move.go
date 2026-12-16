@@ -43,7 +43,7 @@ type Options struct {
 	// Night keeps tonight's window state next to the config;
 	// the zero value keeps it in memory only.
 	Night night.Store
-	// ToSSD: a move --target ssd. Its candidates go through
+	// ToSSD: a move --to ssd. Its candidates go through
 	// the correction run, which then has no time budget (only the
 	// Deadline) and bounds each rewrite call by its size.
 	ToSSD bool

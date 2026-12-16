@@ -78,7 +78,7 @@ func (it TargetItem) covers(dataset, member string) bool {
 	return it.Member == member || it.Whole && strings.HasPrefix(member, it.Member+"/")
 }
 
-// Keep returns the keep entry of the item (move --target ssd).
+// Keep returns the keep entry of the item (move --to ssd).
 func (it TargetItem) Keep(until time.Time) KeepEntry {
 	return KeepEntry{Dataset: it.Dataset, Member: it.Member, Path: it.Arg, Inode: it.Ino, Btime: it.Btime,
 		IsDir: it.IsDir, Whole: it.Whole, Until: until}
@@ -141,6 +141,8 @@ type Resolver struct {
 	// Mountpoints: Path resolves a member's mountpoint as Dataset does
 	// (explain); move asks for --dataset instead.
 	Mountpoints bool
+	// To is the direction of the move, for the hints; empty: either.
+	To Tier
 
 	members []treeMember
 }
@@ -267,7 +269,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 	}
 	if abs == best.mountpoint {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: "is the mountpoint of " + best.name,
-			Hint: "zfs-tierd move --target ssd|hdd --dataset " + shell.Quote(best.name)}
+			Hint: r.moveDataset(best.name)}
 	}
 	rel := strings.TrimPrefix(abs, strings.TrimSuffix(best.mountpoint, "/")+"/")
 	root, err := rewrite.OpenDir(best.mountpoint)
@@ -302,13 +304,22 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 			if m.dataset == best.dataset && strings.HasPrefix(m.mountpoint, abs+"/") && r.Warn != nil {
 				r.Warn(m.name+" is mounted inside the target: not included",
 					"target", arg, "member", m.name, "mountpoint", m.mountpoint,
-					"fix", "zfs-tierd move --target ssd|hdd --dataset "+shell.Quote(m.name))
+					"fix", r.moveDataset(m.name))
 			}
 		}
 	default:
 		return TargetItem{}, &TargetError{Arg: arg, Msg: "not a regular file or directory"}
 	}
 	return it, nil
+}
+
+// moveDataset is the command that moves the whole dataset name.
+func (r *Resolver) moveDataset(name string) string {
+	to := string(r.To)
+	if to == "" {
+		to = "ssd|hdd"
+	}
+	return "zfs-tierd move --to " + to + " --dataset " + shell.Quote(name)
 }
 
 // symlinkOn returns the first symlink on the absolute path abs (every

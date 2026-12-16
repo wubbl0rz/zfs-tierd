@@ -19,12 +19,12 @@ import (
 // there. A variable for tests.
 var correctBudget = 30 * time.Minute
 
-// ToSSDFullMsg: move --target ssd found the special class above its data
+// ToSSDFullMsg: move --to ssd found the special class above its data
 // limit when it started: its rewrites would land on the HDDs.
 const ToSSDFullMsg = "SSD above its data limit: nothing moved to the SSD"
 
 // correctRate (bytes per second) bounds a rewrite call of the correction
-// run and of move --target ssd: correctTimeout plus one second per
+// run and of move --to ssd: correctTimeout plus one second per
 // correctRate bytes. A big pinned file (a directory pinned after the
 // fact) would otherwise be killed at correctTimeout every night and end
 // the correction run.
@@ -118,7 +118,7 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 			continue
 		}
 		if !ctime.Equal(c.Ctime()) && c.Why == WhyToSSD {
-			// move --target ssd: changed since the plan, its HDD ranges
+			// move --to ssd: changed since the plan, its HDD ranges
 			// are stale (moved by the next move).
 			if res.runSkip(p, c.key()) {
 				res.SkippedChanged++

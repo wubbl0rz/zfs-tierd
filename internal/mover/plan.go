@@ -316,7 +316,7 @@ func (m *Member) placed(f zfs.FileMap, pinned []string) {
 		m.explained = append(m.explained, f)
 	}
 	if onHDD && m.toSSD && m.target != nil && m.target[i] >= 0 {
-		onHDD = false // move --target ssd needs its HDD blocks
+		onHDD = false // move --to ssd needs its HDD blocks
 	}
 	if onHDD && len(pinned) > 0 {
 		if file, ok := m.Tree.Lookup(f.Obj); ok && matchAny(pinned, m.Fold, m.patternPaths(file.Paths)) {

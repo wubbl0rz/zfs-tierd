@@ -13,7 +13,7 @@ import (
 	"zfs-tierd/internal/fsx"
 )
 
-// The keep list: `zfs-tierd move --target ssd` keeps its
+// The keep list: `zfs-tierd move --to ssd` keeps its
 // targets on the SSD for the dataset's min_age without touching the
 // files (no xattr, no ctime change: backup tools see nothing). One entry
 // per target, not per file: a directory with two million files is one
@@ -136,7 +136,7 @@ func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt err
 
 // KeptMsg is the INFO of every plan per keep entry that holds files on
 // the SSD tonight.
-const KeptMsg = "kept on the SSD by move --target ssd until the entry expires"
+const KeptMsg = "kept on the SSD by move --to ssd until the entry expires"
 
 // KeepUnreadableMsg warns about a corrupt keep list.
 const KeepUnreadableMsg = "keep list unreadable: ignored"

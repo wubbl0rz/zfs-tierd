@@ -4,8 +4,8 @@
 ## Synopsis
 
 ```
-zfs-tierd move --target ssd|hdd [FLAGS] PATH ...
-zfs-tierd move --target ssd|hdd [FLAGS] --dataset DATASET
+zfs-tierd move --to ssd|hdd [FLAGS] PATH ...
+zfs-tierd move --to ssd|hdd [FLAGS] --dataset DATASET
 ```
 <!-- END GENERATED synopsis -->
 
@@ -23,14 +23,13 @@ or to bring back a directory you will work on.
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-- `--target ssd|hdd`: where to move the files (required)
+- `--to ssd|hdd`: where to move the files (required)
 - `--dataset DATASET`: move a whole filesystem instead of paths
 - `--yes`: do not ask
 - `--dry-run`: show the overview only, move nothing
 - `-v, --verbose`: list every file
-- `--lock PATH`: mover lock file (default: /run/zfs-tierd.lock)
 
-Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--allow-unsafe-paths`; see [zfs-tierd](README.md).
+Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
 ## Overview and question
@@ -52,12 +51,12 @@ While it moves, a progress line on a terminal shows the dataset
 
 Like a night: in tiering windows, with a correction run afterwards.
 Pinned files are skipped; young files move (`min_age`, the size rules
-and the keep list do not apply). `--target hdd` removes its targets
+and the keep list do not apply). `--to hdd` removes its targets
 from the keep list.
 
 ## To the SSD
 
-`--target ssd` rewrites the files without a window. They then stay on
+`--to ssd` rewrites the files without a window. They then stay on
 the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
 state directory) has one entry per target, and nightly runs skip it. A
 directory covers files moved into it later. With `min_age: 0` there is
@@ -70,10 +69,10 @@ a warning; if nothing fits, move refuses (exit 1).
 ## Examples
 
 ```
-zfs-tierd move --target hdd /tank/data/old-photos
-zfs-tierd move --target ssd --yes /tank/data/project
-zfs-tierd move --target hdd --dataset tank/data/archive
-zfs-tierd move --target ssd --dry-run -v /tank/data/project
+zfs-tierd move --to hdd /tank/data/old-photos
+zfs-tierd move --to ssd --yes /tank/data/project
+zfs-tierd move --to hdd --dataset tank/data/archive
+zfs-tierd move --to ssd --dry-run -v /tank/data/project
 ```
 
 ## What it changes

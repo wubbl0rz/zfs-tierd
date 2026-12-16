@@ -67,13 +67,13 @@ const (
 	// might keep it on the SSD by that path.
 	SkipLinkUnread Reason = "link_unreadable"
 	// SkipKept: covered by an entry of the keep list (zfs-tierd move
-	// --target ssd) that has not expired.
+	// --to ssd) that has not expired.
 	SkipKept Reason = "kept_on_ssd"
 	// SkipInMetadata: the file's data is so small that ZFS stores it
 	// inside the block pointer (embedded data), with the metadata on
 	// the special vdev. It has no data block: no rewrite can move it.
 	SkipInMetadata Reason = "in_metadata"
-	// WhyToSSD is the Why of a candidate of zfs-tierd move --target
+	// WhyToSSD is the Why of a candidate of zfs-tierd move --to
 	// ssd: its HDD blocks go to the SSD (rewritten without a window,
 	// like a correction).
 	WhyToSSD Reason = "to_ssd"
@@ -270,7 +270,7 @@ type TargetTally struct {
 	Move     Tally  // to move (bytes: what the rewrite writes)
 	Already  int    // already where the target wants them (nothing to move)
 	Open     int    // open for writing: skipped
-	Pinned   int    // pinned: skipped (move --target hdd)
+	Pinned   int    // pinned: skipped (move --to hdd)
 	Young    int    // younger than min_age: moved anyway
 	Other    int    // skipped for another reason (changed, immutable, …)
 	NoSpace  int    // left out by the space guard (no_space)
@@ -706,7 +706,7 @@ func (s *Selection) inMetadata(in *Input, f *scan.File, tt *TargetTally) {
 	}
 }
 
-// addToSSD selects file f (position pos) of a target of move --target
+// addToSSD selects file f (position pos) of a target of move --to
 // ssd: its HDD blocks that may move (hdd: not shared with a
 // clone origin or, with snapshot_shared: skip, a snapshot) become a
 // Correct candidate with Why WhyToSSD, rewritten without a window like

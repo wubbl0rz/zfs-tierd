@@ -2,11 +2,18 @@
 
 ## Unreleased
 
+- `--version` prints the version of zfs-tierd (a dev build adds its
+  revision) and of OpenZFS; it runs without root.
+- `--lock` is a global flag: before or after any command.
+- `move --target ssd|hdd` is now `move --to ssd|hdd`; hints name the
+  direction of the move.
+- `config set` shows the old and the new value
+  (`schedule: 02:00-06:00 → 01:00-05:00`); the log has an `old` attribute.
 - `run-once` and the daemon read the files and blocks of every pool
   before the first move; each dataset is still planned right before it
   moves. The progress line of `run-once` and `move` shows the dataset's
   place (`[2/5]`), its bytes and the run's total with percent and time
-  left (`~`: an estimate); `move --target ssd` now shows its progress
+  left (`~`: an estimate); `move --to ssd` now shows its progress
   too. `systemctl status` shows the same place and total.
 - `run-once --emergency` no longer crashes when an unfinished night has
   to be corrected first.
@@ -113,7 +120,7 @@ First release, not yet tagged. zfs-tierd uses the special vdev as an SSD
 write cache and moves data to the HDDs at night with `zfs rewrite`.
 
 - CLI and daemon: `config`, `check` (`--full`), `run-once` (`--dry-run`),
-  `move --target ssd|hdd`, `recover`; nightly windows with
+  `move --to ssd|hdd`, `recover`; nightly windows with
   `special_small_blocks=0`, correction run for files written during a window.
 - Per-dataset rules (min_age, patterns, pinning), `--min-age` override.
 - Inventory from `zdb` per pool: already moved blocks are not rewritten,
