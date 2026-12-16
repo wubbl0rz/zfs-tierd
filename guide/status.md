@@ -26,7 +26,7 @@ directory; it runs no `zdb` and reads no files of the datasets.
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-- `--days N`: also list the runs of the last N days
+- `--days N`: list the runs of the last N days, count emergency runs over N days
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -41,8 +41,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 - `FULL IN`: when the fill left after the nightly runs reaches the data
   limit at its trend (3 runs over 2 days needed); `not growing` if it
   does not grow.
-- `EMERGENCY RUNS`: count in the last 7 days (or `--days N`), with the
-  last one and its outcome.
+- `EMERGENCY RUNS`: count in the last 7 days, or the last N days with
+  `--days N`, with the last one and its outcome.
 
 `-` means not enough samples yet: they are taken before and after every
 nightly run. `check` and the nightly log report the same trend.

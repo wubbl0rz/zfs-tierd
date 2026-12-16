@@ -11,6 +11,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/health"
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -65,7 +66,7 @@ func (g *guard) slow(cmd string, took time.Duration) {
 	}
 	ps.slow = cmd
 	g.log.Warn(fmt.Sprintf("%s took %s (limit %s): pool %s skipped tonight",
-		cmd, took.Round(time.Second), zfs.SlowCommand, g.cur), "pool", g.cur, "command", cmd, "took", took.Round(time.Millisecond))
+		cmd, ui.Duration(took), ui.Duration(zfs.SlowCommand), g.cur), "pool", g.cur, "command", cmd, "took", took.Round(time.Millisecond))
 }
 
 // slowCmd returns the slow command of pool, "" if none.

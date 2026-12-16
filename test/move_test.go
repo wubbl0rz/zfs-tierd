@@ -287,7 +287,7 @@ func TestMovePromptWithoutLock(t *testing.T) {
 		for {
 			n, err := pr.Read(buf)
 			out.Write(buf[:n])
-			if !once && strings.Contains(out.String(), "Start? [y/N]") {
+			if !once && strings.Contains(out.String(), "[y/N]") {
 				once = true
 				close(asked)
 			}

@@ -21,9 +21,6 @@ import (
 	"zfs-tierd/internal/zfs"
 )
 
-// explainWhen is how explain writes a time of the schedule.
-const explainWhen = "Mon 2 Jan 15:04"
-
 // cmdExplain says for each path why its data is where it is: a file
 // with its verdict, a directory as a summary (-v: every file). It plans
 // like a night with the mover's own code, takes no lock and changes
@@ -262,11 +259,16 @@ type verdictOf struct {
 	at time.Time
 	// next: the next run moves it (at is that run's start).
 	next bool
+	// now is the time of the explain, for the dates shown.
+	now time.Time
 }
+
+// when formats t for the output of v.
+func (v verdictOf) when(t time.Time) string { return ui.WhenAt(t, v.now) }
 
 // verdict puts the mover's verdict on e into words.
 func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
-	v := verdictOf{e: e}
+	v := verdictOf{e: e, now: x.now}
 	sched := x.cfg.Schedule
 	minAge := time.Duration(d.Rules.MinAge)
 	switch e.Action {
@@ -384,9 +386,9 @@ func nextText(v verdictOf) string {
 	e := v.e
 	switch {
 	case e.Action == mover.ActMove && e.Partial:
-		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", mover.HumanBytes(e.Move), v.at.Format(explainWhen))
+		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", mover.HumanBytes(e.Move), v.when(v.at))
 	case e.Action == mover.ActMove:
-		return fmt.Sprintf("moves %s to the HDDs, %s", mover.HumanBytes(e.Move), v.at.Format(explainWhen))
+		return fmt.Sprintf("moves %s to the HDDs, %s", mover.HumanBytes(e.Move), v.when(v.at))
 	case v.stay != "":
 		return "stays on the SSD: " + v.stay
 	case e.Back > 0:
@@ -428,11 +430,11 @@ func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw
 	lines := [][2]string{{"where", where(e)}, {"next run", nextText(v)}}
 	if !v.at.IsZero() && !v.next {
 		lines = append(lines, [2]string{"moves", fmt.Sprintf("night of %s (changed %s)",
-			v.at.Format(explainWhen), e.File.Ctime.Local().Format(explainWhen))})
+			v.when(v.at), v.when(e.File.Ctime.Local()))})
 	} else if !v.at.IsZero() && e.Action != mover.ActMove {
-		lines = append(lines, [2]string{"moves", "tried again " + v.at.Format(explainWhen)})
+		lines = append(lines, [2]string{"moves", "tried again " + v.when(v.at)})
 	}
-	lines = append(lines, extraLines(e)...)
+	lines = append(lines, extraLines(e, x.now)...)
 	lines = append(lines, [2]string{"dataset", dsText(d, e)})
 	if writes != "" {
 		lines = append(lines, [2]string{"new writes", writes})
@@ -468,7 +470,7 @@ func fileAttrs(v verdictOf) []any {
 
 // extraLines are the notes of a file beyond its verdict: pinned data
 // brought back, shared bytes left behind, a keep entry.
-func extraLines(e mover.Explained) [][2]string {
+func extraLines(e mover.Explained, now time.Time) [][2]string {
 	var ls [][2]string
 	if e.Back > 0 && e.Action != "" {
 		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD (pinned by %q)", mover.HumanBytes(e.Back), e.Pinned)})
@@ -485,7 +487,7 @@ func extraLines(e mover.Explained) [][2]string {
 		}
 	}
 	if e.Kept != nil {
-		ls = append(ls, [2]string{"keep list", fmt.Sprintf("%s until %s", e.Kept.Path, e.Kept.Until.Local().Format(explainWhen))})
+		ls = append(ls, [2]string{"keep list", fmt.Sprintf("%s until %s", e.Kept.Path, ui.WhenAt(e.Kept.Until.Local(), now))})
 	}
 	return ls
 }
@@ -618,7 +620,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 	lines = append(lines, [2]string{"where", strings.Join(pos, ", ")})
 	if s.move.Files > 0 {
 		lines = append(lines, [2]string{"next run", fmt.Sprintf("moves %s, %s, %s", ui.Plural(s.move.Files, "file"),
-			mover.HumanBytes(s.move.Bytes), next.Format(explainWhen))})
+			mover.HumanBytes(s.move.Bytes), ui.WhenAt(next, x.now))})
 	} else {
 		lines = append(lines, [2]string{"next run", "nothing to move"})
 	}
@@ -630,7 +632,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		g := s.stays[k]
 		t := fmt.Sprintf("%s, %s: %s", ui.Plural(g.files, "file"), mover.HumanBytes(g.bytes), k)
 		if !g.at.IsZero() {
-			t += "; first moves " + g.at.Format(explainWhen)
+			t += "; first moves " + ui.WhenAt(g.at, x.now)
 		}
 		label := ""
 		if i == 0 {
@@ -657,7 +659,7 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 	x.out.Println("")
 	slices.SortFunc(s.list, func(a, b verdictOf) int { return cmp.Compare(a.e.Shown, b.e.Shown) })
 	tb := x.out.NewTable(ui.Col{Name: "FILE"}, ui.Col{Name: "ON SSD", Right: true}, ui.Col{Name: "ON HDD", Right: true},
-		ui.Col{Name: "VERDICT"})
+		ui.Col{Name: "REASON"})
 	var rows [][]string
 	for _, v := range s.list {
 		rows = append(rows, []string{ui.Safe(v.e.Shown), zeroBytes(v.e.SSD), zeroBytes(v.e.HDD), shortVerdict(v)})
@@ -672,7 +674,7 @@ func shortVerdict(v verdictOf) string {
 	case e.Action == mover.ActMove:
 		return "moves next run"
 	case v.stay != "" && !v.at.IsZero():
-		return "stays: " + v.stay + "; moves " + v.at.Format(explainWhen)
+		return "stays: " + v.stay + "; moves " + v.when(v.at)
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.Back > 0:

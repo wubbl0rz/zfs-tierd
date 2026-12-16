@@ -107,7 +107,7 @@ func (r *report) add(d dsRow) {
 	}
 	if r.run {
 		if d.Numbers {
-			cells = append(cells, count(d.Windows), compactDuration(d.Duration))
+			cells = append(cells, count(d.Windows), ui.Duration(d.Duration))
 		} else {
 			cells = append(cells, "", "")
 		}
@@ -151,7 +151,7 @@ func (r *report) fileTable(list []mover.FileOutcome) {
 	}
 	r.out.NewTable(
 		ui.Col{Name: "ACTION"}, ui.Col{Name: "FILE"}, ui.Col{Name: "SIZE", Right: true},
-		ui.Col{Name: "SSD", Right: true}, ui.Col{Name: "REASON"},
+		ui.Col{Name: "ON SSD", Right: true}, ui.Col{Name: "REASON"},
 	).Rows(rows)
 }
 
@@ -195,24 +195,12 @@ func (r *report) summary(elapsed time.Duration) string {
 	}
 	s := "nothing to move"
 	if r.files > 0 {
-		s = fmt.Sprintf("moved %s, %s in %s", ui.Plural(r.files, "file"), mover.HumanBytes(r.bytes), compactDuration(elapsed))
+		s = fmt.Sprintf("moved %s, %s in %s", ui.Plural(r.files, "file"), mover.HumanBytes(r.bytes), ui.Duration(elapsed))
 	}
 	if r.correct > 0 {
 		s += ", corrected " + ui.Plural(r.correct, "file")
 	}
 	return s
-}
-
-// compactDuration formats d as "41s", "2m04s" or "1h02m".
-func compactDuration(d time.Duration) string {
-	d = d.Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
-	}
-	return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // runTotal is the progress of a whole run over its datasets, in order:

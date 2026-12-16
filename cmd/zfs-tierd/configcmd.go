@@ -109,9 +109,9 @@ func batchText(b config.Batch) string {
 
 func emergencyText(e config.Emergency) string {
 	if !e.IsEnabled() {
-		return "off"
+		return ui.YesNo(false)
 	}
-	return fmt.Sprintf("on: %s → %s, min_age %s, cooldown %s", e.StartAt, e.StopAt, *e.MinAge, *e.Cooldown)
+	return fmt.Sprintf("yes, %s → %s, min_age %s, cooldown %s", e.StartAt, e.StopAt, *e.MinAge, *e.Cooldown)
 }
 
 func rewriteText(r config.Rewrite) string {

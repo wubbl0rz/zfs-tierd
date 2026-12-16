@@ -268,7 +268,7 @@ func TestConfigOverview(t *testing.T) {
 	want := "config: " + path + `
   schedule       01:00-05:00
   batch          512 MiB / 3s, open 50%
-  emergency      on: 90% → 75%, min_age 1h, cooldown 2h
+  emergency      yes, 90% → 75%, min_age 1h, cooldown 2h
   rewrite_flags  physical auto, skip_cloned auto
   datasets       2 datasets, list them: zfs-tierd dataset
 `
@@ -292,7 +292,7 @@ hooks:
   timeout: 2m
 `, 0o644)
 	_, stdout, _ = runCmd(t, f, path, "config")
-	if w := "  batch          1 GiB / 5s, open 100%\n  emergency      off\n  rewrite_flags  physical off, skip_cloned auto\n" +
+	if w := "  batch          1 GiB / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off, skip_cloned auto\n" +
 		"  hooks.after    /usr/local/sbin/ntfy, timeout 2m\n" +
 		"  datasets       none, tiering is off: zfs-tierd dataset add DATASET\n"; !strings.HasSuffix(stdout, w) {
 		t.Errorf("got\n%s\nwant suffix\n%s", stdout, w)

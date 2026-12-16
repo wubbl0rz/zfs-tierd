@@ -156,7 +156,7 @@ func TestSetValueErrors(t *testing.T) {
 		key    string
 		values []string
 	}{
-		{"emergency.enabled", []string{"yes"}},
+		{"emergency.enabled", []string{"maybe"}},
 		{"batch.max_seconds", []string{"5s"}},
 		{"batch.max_open_ratio", []string{"half"}},
 		{"batch.max_open_ratio", []string{"NaN"}},
@@ -293,5 +293,22 @@ datasets:
 	}
 	if _, ok := c.Value("tank/none", Keys[len(Keys)-1]); ok {
 		t.Error("unknown dataset found")
+	}
+}
+
+// A switch takes yes/no and on/off as the overviews show it; the file
+// gets true or false.
+func TestFormatValueBool(t *testing.T) {
+	k, _ := FindKey("enabled", true)
+	for in, want := range map[string]string{"true": "true", "yes": "true", "on": "true", "Yes": "true",
+		"false": "false", "no": "false", "off": "false", "OFF": "false"} {
+		if got, err := FormatValue(k, []string{in}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"1", "y", "enabled", ""} {
+		if got, err := FormatValue(k, []string{in}); err == nil {
+			t.Errorf("%q accepted as %q", in, got)
+		}
 	}
 }

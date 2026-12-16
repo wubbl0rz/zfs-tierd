@@ -82,7 +82,8 @@ the reason and fix and writes nothing (exit 1):
 If a dataset only lacks `special_small_blocks`, add shows the
 `zfs set special_small_blocks=16M` commands, the children that join the
 tree, and the zvols below with commands to exclude them (else their
-writes stay on the SSD for good). Then it asks `Continue? [y/N]`;
+writes stay on the SSD for good). Then it asks, for example,
+`Set special_small_blocks and add 2 datasets? [y/N]`;
 `--yes` does not ask. Without a terminal and without `--yes`: exit 2.
 
 16M sends every block of any recordsize to the SSD first. It is the only

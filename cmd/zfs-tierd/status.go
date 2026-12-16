@@ -236,17 +236,6 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	return si
 }
 
-// stamp is a time on the status screen.
-func stamp(t time.Time) string { return t.Format("2006-01-02 15:04") }
-
-// shortDuration is "42s", "1m30s", "1h12m".
-func shortDuration(d time.Duration) string {
-	if d < time.Hour {
-		return d.Round(time.Second).String()
-	}
-	return strings.TrimSuffix(d.Round(time.Minute).String(), "0s")
-}
-
 // fillText is "12% of 1.8 GiB" (the data limit), "no SSD" without a
 // special vdev.
 func (ps poolStatus) fillText() string {
@@ -298,23 +287,23 @@ func daysText(d float64) string {
 	return fmt.Sprintf("%.0f days", d)
 }
 
-// emergencyText is "none" or "2, last 2026-12-14 15:20 done".
-func (ps poolStatus) emergencyText() string {
+// emergencyText is "none" or "2, last Mon 14 Dec 15:20 done".
+func (ps poolStatus) emergencyText(now time.Time) string {
 	if len(ps.emergency) == 0 {
 		return "none"
 	}
 	l := ps.emergency[len(ps.emergency)-1]
-	return fmt.Sprintf("%d, last %s %s", len(ps.emergency), stamp(l.Started), l.Outcome)
+	return fmt.Sprintf("%d, last %s %s", len(ps.emergency), ui.WhenAt(l.Started, now), l.Outcome)
 }
 
 // runText is the summary of a run on one line.
-func runText(r runlog.Run) string {
+func runText(r runlog.Run, now time.Time) string {
 	kind := r.Kind
 	if p := runPools(r); p != "" {
 		kind += " " + p
 	}
 	return fmt.Sprintf("%s, %s, %s: %s, moved %s (%s), %d skipped, %s",
-		kind, stamp(r.Started), shortDuration(r.Duration()), r.Result,
+		kind, ui.WhenAt(r.Started, now), ui.Duration(r.Duration()), r.Result,
 		ui.Plural(r.Files, "file"), mover.HumanBytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
 }
 
@@ -335,13 +324,13 @@ func (si *statusInfo) daemonText() string {
 	return "not running"
 }
 
-// scheduleText is "02:00-06:00, next window 2026-12-16 02:00" or
+// scheduleText is "02:00-06:00, next window Wed 16 Dec 02:00" or
 // "02:00-06:00, in the window until 06:00".
 func (si *statusInfo) scheduleText() string {
 	if si.inWindow {
 		return fmt.Sprintf("%s, in the window until %s", si.schedule, si.windowEnd.Format("15:04"))
 	}
-	return fmt.Sprintf("%s, next window %s", si.schedule, stamp(si.nextWindow))
+	return fmt.Sprintf("%s, next window %s", si.schedule, ui.WhenAt(si.nextWindow, si.now))
 }
 
 // datasetsText is "3" or "3 (1 disabled)".
@@ -360,7 +349,7 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	if len(si.pools) > 0 {
 		rows := make([][]string, len(si.pools))
 		for i, ps := range si.pools {
-			rows[i] = []string{ps.pool, ps.fillText(), ps.writesText(), ps.roomText(), ps.fullText(), ps.emergencyText()}
+			rows[i] = []string{ps.pool, ps.fillText(), ps.writesText(), ps.roomText(), ps.fullText(), ps.emergencyText(si.now)}
 		}
 		out.NewTable(ui.Col{Name: "POOL"}, ui.Col{Name: "SSD FILL"}, ui.Col{Name: "WRITES/DAY", Right: true},
 			ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "FULL IN", Right: true},
@@ -369,7 +358,7 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	}
 	last := noRunsMsg
 	if si.last != nil {
-		last = runText(*si.last)
+		last = runText(*si.last, si.now)
 	}
 	run := si.daemonText()
 	if si.runActive {
@@ -410,11 +399,11 @@ func printStatus(out *ui.Out, si *statusInfo) {
 		if p := runPools(r); p != "" {
 			kind += " " + p
 		}
-		rows[i] = []string{stamp(r.Started), kind, count(r.Files), size(r.Bytes), count(r.Skipped), count(r.Errors), r.Result}
+		rows[i] = []string{ui.WhenAt(r.Started, si.now), kind, count(r.Files), size(r.Bytes), count(r.Skipped), count(r.Errors), r.Result}
 	}
 	out.NewTable(ui.Col{Name: "STARTED"}, ui.Col{Name: "KIND"}, ui.Col{Name: "FILES", Right: true},
-		ui.Col{Name: "MOVED", Right: true}, ui.Col{Name: "SKIPPED", Right: true}, ui.Col{Name: "ERRORS", Right: true},
-		ui.Col{Name: "RESULT"}).Rows(rows)
+		ui.Col{Name: "SIZE", Right: true}, ui.Col{Name: "SKIPPED", Right: true}, ui.Col{Name: "ERRORS", Right: true},
+		ui.Col{Name: "STATUS"}).Rows(rows)
 }
 
 // logStatus logs the status as records (journald, --log-format).

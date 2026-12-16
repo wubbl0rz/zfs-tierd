@@ -46,7 +46,7 @@ func printCheck(out *ui.Out, r *check.Report) {
 		}
 		out.NewTable(
 			ui.Col{Name: "NAME"}, ui.Col{Name: "TYPE"}, ui.Col{Name: "SPECIAL"},
-			ui.Col{Name: "FILL"}, ui.Col{Name: "SSB"}, ui.Col{Name: "FILESYSTEMS", Right: true}, ui.Col{Name: "STATUS"},
+			ui.Col{Name: "FILL"}, ui.Col{Name: "SMALL BLOCKS"}, ui.Col{Name: "FILESYSTEMS", Right: true}, ui.Col{Name: "STATUS"},
 		).Rows(rows)
 		out.Println("")
 	}
