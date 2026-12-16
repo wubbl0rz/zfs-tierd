@@ -289,7 +289,10 @@
   `B735D2CC447D7990B194DF6DD57995D272BD46AC`; the install steps write a
   deb822 `zfs-tierd.sources` with the key as `zfs-tierd.asc`. The Pages
   site has no `index.html`; the repository is in `deb/`, the keys at
-  the top. Unit:
+  the top. Pre-releases are `X.Y.Z-alpha.N`, `-beta.N` or `-rc.N`
+  (Debian `X.Y.Z~beta.N`); like a final they date `## Unreleased`, go
+  into the apt repository (the last five releases, pre-releases
+  counted) and onto the Pages site. Unit:
   `TimeoutStartSec=4min`, `KillMode=mixed`. Package: `apt remove` runs
   `zfs-tierd recover`; a dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.

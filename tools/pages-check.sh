@@ -14,7 +14,8 @@
 # OUT (new) gets the checked site.
 #
 # The rules; a file no rule covers fails the check:
-#   - vX is X.Y.Z (a pre-release has no repository)
+#   - vX is a release's tag: vX.Y.Z, or a pre-release's vX.Y.Z-beta.N
+#     (also alpha, rc)
 #   - the tarball: plain files only (no folders, links, devices), names
 #     NAME or deb/NAME, NAME of [A-Za-z0-9._+~-], none twice, 100 MB a
 #     file, 1 GB in all
@@ -78,8 +79,7 @@ tag=$(printf %s "$pos" | sed -n 1p)
 rel=$(printf %s "$pos" | sed -n 2p)
 out=$(printf %s "$pos" | sed -n 3p)
 v=${tag#v}
-if [ "v$v" != "$tag" ] || ! echo "$v" | grep -Eq "$relversion"; then die "not a release's tag: \"$tag\" (v1.2.3)"; fi
-echo "$v" | grep -Eq "$finalversion" || die "$tag is a pre-release: it has no apt repository"
+if [ "v$v" != "$tag" ] || ! echo "$v" | grep -Eq "$relversion"; then die "not a release's tag: \"$tag\" (v1.2.3, v1.2.3-beta.1)"; fi
 [ ! -e "$out" ] || die "$out is there already"
 
 missing=
@@ -181,7 +181,7 @@ while read -r f; do
 		a=${x##*_}
 		a=${a%.deb}
 		x=${x%_*}
-		echo "$x" | grep -Eq "$finalversion" || die "a file no rule covers: $f"
+		echo "$x" | grep -Eq "$relversion" || die "a file no rule covers: $f"
 		case " $arches " in *" $a "*) ;; *) die "a file no rule covers: $f" ;; esac
 		case " $debvs " in *" $x "*) ;; *) debvs="$debvs $x" ;; esac
 		;;

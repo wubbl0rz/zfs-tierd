@@ -3,8 +3,8 @@
 # signed by tools/release.sh) is checked by tools/pages-check.sh of the
 # tag's checkout (every file: each release's SHA256SUMS signed by the
 # repository key, the .debs in it, the key's signatures of the apt
-# metadata, the plain files written again) and deployed. A pre-release
-# has no repository: nothing runs. By hand (Actions, pages, Run
+# metadata, the plain files written again) and deployed; pre-releases
+# too (vX.Y.Z-beta.N, also alpha, rc). By hand (Actions, pages, Run
 # workflow; or gh workflow run pages.yml -f tag=vX) for a release whose
 # tarball came later, or to run it again. Once: Settings, Pages, Source:
 # GitHub Actions; the github-pages environment must allow tags v*.
@@ -32,7 +32,6 @@ concurrency:
 
 jobs:
   pages:
-    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -47,8 +46,8 @@ jobs:
     steps:
       - name: The tag
         run: |
-          printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' ||
-            { echo "::error::not a final release's tag: $TAG"; exit 1; }
+          printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.[1-9][0-9]*)?' ||
+            { echo "::error::not a release's tag: $TAG"; exit 1; }
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

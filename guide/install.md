@@ -47,8 +47,9 @@ The key is also in the source tree (`deploy/apt/zfs-tierd.asc`). It
 never leaves the maintainer's machine. Each release is built from its
 tag in a container, reproducibly: the same tag gives the same files,
 bit for bit. GitHub only checks the signatures before it publishes the
-repository. The repository holds the last five releases; release
-candidates are only on the release page.
+repository. The repository holds the last five releases, pre-releases
+(`0.1.0-beta.1`) included: `apt upgrade` installs a pre-release when it
+is the newest.
 
 ### What the package does
 
