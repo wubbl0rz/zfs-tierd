@@ -57,7 +57,9 @@ log report the same trend.
 
 - `active: idle, next run 02:00`: the status line of the running daemon.
 - `not running; start it: systemctl enable --now zfs-tierd`: the unit
-  is installed but stopped (`failed; ...` after a failure).
+  is installed but stopped.
+- `failed; see why: journalctl -u zfs-tierd -n 50`: the daemon failed;
+  read the log before starting it again.
 - `not running (no zfs-tierd.service; see the install guide)`: the
   binary runs without its unit.
 - `running (pid N)`: a daemon runs outside systemd.

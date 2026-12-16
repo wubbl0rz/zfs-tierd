@@ -374,6 +374,9 @@ func runText(r runlog.Run, now time.Time) string {
 // startFix starts the installed but stopped daemon.
 const startFix = "systemctl enable --now zfs-tierd"
 
+// logFix shows why the daemon failed.
+const logFix = "journalctl -u zfs-tierd -n 50"
+
 // noUnitText is the daemon of a binary installed without its unit.
 const noUnitText = "not running (no zfs-tierd.service; see the install guide)"
 
@@ -389,7 +392,8 @@ func (si *statusInfo) daemonState() (state, fix string) {
 	case d.unit && d.active == "inactive":
 		return "not running", startFix
 	case d.unit && d.active == "failed":
-		return "failed", startFix
+		// A restart rarely helps before the cause is known.
+		return "failed", logFix
 	case d.unit:
 		return d.active, ""
 	case d.running:
@@ -402,6 +406,8 @@ func (si *statusInfo) daemonState() (state, fix string) {
 func (si *statusInfo) daemonText() string {
 	state, fix := si.daemonState()
 	switch {
+	case fix == logFix:
+		return state + "; see why: " + fix
 	case fix != "":
 		return state + "; start it: " + fix
 	case si.daemon.noUnit && !si.daemon.running:

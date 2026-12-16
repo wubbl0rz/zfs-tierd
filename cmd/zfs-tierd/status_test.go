@@ -260,8 +260,8 @@ func TestStatusDaemonLine(t *testing.T) {
 	}{
 		{show: "LoadState=loaded\nActiveState=inactive\n", line: "not running; start it: systemctl enable --now zfs-tierd",
 			attrs: `daemon="not running" fix="systemctl enable --now zfs-tierd" schedule=`},
-		{show: "LoadState=loaded\nActiveState=failed\n", line: "failed; start it: systemctl enable --now zfs-tierd",
-			attrs: `daemon=failed fix="systemctl enable --now zfs-tierd" schedule=`},
+		{show: "LoadState=loaded\nActiveState=failed\n", line: "failed; see why: journalctl -u zfs-tierd -n 50",
+			attrs: `daemon=failed fix="journalctl -u zfs-tierd -n 50" schedule=`},
 		{show: "LoadState=loaded\nActiveState=active\nStatusText=idle, next run 02:00\n", line: "active: idle, next run 02:00",
 			attrs: `daemon="active: idle, next run 02:00" schedule=`},
 		{show: "LoadState=not-found\nActiveState=inactive\n", line: "not running (no zfs-tierd.service; see the install guide)",

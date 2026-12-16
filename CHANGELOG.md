@@ -91,7 +91,7 @@
   `check` reports still lacks nightly runs), the emergency runs, the last
   run (kind, result, moved, skipped, errors, duration), the daemon (with
   `systemctl enable --now zfs-tierd` when the unit is installed but
-  stopped), the next window, open windows, correction markers and the
+  stopped, `journalctl -u zfs-tierd` when it failed), the next window, open windows, correction markers and the
   paths moved to the SSD by `move --to ssd` with the night they go back
   (`-v`: every path); `--days N` lists the runs of the
   last N days. `run-once` and the daemon (emergency runs included) keep
