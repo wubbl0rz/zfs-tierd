@@ -190,5 +190,5 @@ func logDaemonMark(log *slog.Logger, holder func(path string) (int, bool), lockP
 	if m.RecoverOnly {
 		msg = "daemon runs recover-only"
 	}
-	log.Info(msg, "config_invalid_since", m.Since.Format(logx.Minute))
+	log.Warn(msg, "config_invalid_since", m.Since.Format(logx.Minute))
 }

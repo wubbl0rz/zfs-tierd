@@ -272,7 +272,8 @@ func TestLogDaemonMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&buf, nil))
+	// Commands log from WARN up by default: the line must get through.
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	logDaemonMark(log, func(string) (int, bool) { return 0, false }, lockPath)
 	if buf.Len() != 0 {
 		t.Errorf("logged without a daemon: %s", &buf)
