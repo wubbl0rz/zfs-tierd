@@ -134,7 +134,7 @@ func TestDaemonTimeZoneChange(t *testing.T) {
 		}
 		return h, func(z string) { mu.Lock(); cur = z; mu.Unlock() }
 	}
-	const switched = `msg="time zone changed; the schedule uses the new one from now on" old="Europe/Berlin (CET, +01:00)" new="UTC (UTC, +00:00)"`
+	const switched = `msg="time zone changed: the schedule uses the new one from now on" old="Europe/Berlin (CET, +01:00)" new="UTC (UTC, +00:00)"`
 
 	// Idle: the reload switches, the next run is 02:00 UTC.
 	h, set := harness(b(0, 7, 0))
@@ -165,7 +165,7 @@ func TestDaemonTimeZoneChange(t *testing.T) {
 	h.expectRun(b(0, 6, 0))
 	set("utc")
 	h.advance(b(0, 2, 5)) // recover interval: a wake-up
-	const later = `msg="time zone changed; the schedule switches to it after the current window"`
+	const later = `msg="time zone changed: the schedule switches to it after the current window"`
 	if !strings.Contains(h.logs.String(), later) || strings.Contains(h.logs.String(), switched) {
 		t.Fatalf("during the run:\n%s", h.logs)
 	}

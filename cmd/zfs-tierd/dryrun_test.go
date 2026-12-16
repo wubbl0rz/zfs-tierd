@@ -35,7 +35,7 @@ func TestRunOnceDryRunTakesNoLock(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			code = runCommand(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, o)
-			if code != 1 || !strings.Contains(logs.String(), "cannot load config") || strings.Contains(logs.String(), "another zfs-tierd run") {
+			if code != 1 || !strings.Contains(logs.String(), `msg="no config yet: `+missing+`" fix="zfs-tierd dataset"`) || strings.Contains(logs.String(), "another zfs-tierd run") {
 				t.Errorf("%v (lock held %v): exit %d\n%s", args, held, code, logs.String())
 			}
 			if _, err := os.Stat(lockPath); !held && !os.IsNotExist(err) {

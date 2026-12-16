@@ -7,6 +7,16 @@
 - `--lock` is a global flag: before or after any command.
 - `move --target ssd|hdd` is now `move --to ssd|hdd`; hints name the
   direction of the move.
+- Errors say the fact first and put the fix on a line of its own:
+  `no config yet: PATH` with `zfs-tierd dataset`, `explain needs root`
+  with the command line under `sudo`, a wrong `move` target as
+  `PATH: mountpoint of DATASET, move it with --dataset` with the
+  command. Config errors read the same in every command; prose hints
+  (memory sizing) moved to the guide, an error no longer repeats itself
+  in `err=`.
+- Log messages put the consequence after a colon
+  (`config reload failed: keeping the previous config`); `run-once`
+  outside the window names `zfs-tierd run-once --now`.
 - `config set` shows the old and the new value
   (`schedule: 02:00-06:00 → 01:00-05:00`); the log has an `old` attribute.
 - `run-once` and the daemon read the files and blocks of every pool

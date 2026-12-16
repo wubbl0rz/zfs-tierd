@@ -366,7 +366,7 @@ func TestDaemonReloadBroken(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.signal(t, syscall.SIGHUP)
-	if r := d.waitFor(t, "config reload failed; keeping the previous config", "", 10*time.Second); r.str("level") != "ERROR" {
+	if r := d.waitFor(t, "config reload failed: keeping the previous config", "", 10*time.Second); r.str("level") != "ERROR" {
 		t.Errorf("reload record: %v", r)
 	}
 	select {

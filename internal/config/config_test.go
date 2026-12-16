@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"strings"
@@ -157,7 +158,7 @@ func TestParseRejects(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := Load("/nonexistent/config.yaml"); err == nil || !strings.Contains(err.Error(), "--config") {
+	if _, err := Load("/nonexistent/config.yaml"); !errors.Is(err, os.ErrNotExist) || err.Error() != "no config yet: /nonexistent/config.yaml" {
 		t.Errorf("missing file: %v", err)
 	}
 }

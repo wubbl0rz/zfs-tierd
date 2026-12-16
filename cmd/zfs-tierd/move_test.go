@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/ui"
 )
@@ -163,5 +164,17 @@ func TestMoveOverview(t *testing.T) {
 	}
 	if strings.Contains(s, "new writes") {
 		t.Errorf("SSD overview mentions windows:\n%s", s)
+	}
+}
+
+// A target that cannot be used: the path first, the fix on its own line.
+func TestTargetErrorLine(t *testing.T) {
+	var b bytes.Buffer
+	logTargetError(slog.New(logx.NewPretty(&b, slog.LevelWarn, false)), &mover.TargetError{Arg: "/tank/projects",
+		Msg: "mountpoint of tank/projects, move it with --dataset", Fix: "zfs-tierd move --to hdd --dataset tank/projects"})
+	want := "error: /tank/projects: mountpoint of tank/projects, move it with --dataset\n" +
+		"  zfs-tierd move --to hdd --dataset tank/projects\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
 	}
 }

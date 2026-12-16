@@ -102,9 +102,11 @@ func TestConfigSetRefuses(t *testing.T) {
 		rc   int
 		msg  string
 	}{
-		{[]string{"batch.max_seconds", "5s"}, 1, `batch.max_seconds: invalid value "5s", expected whole seconds, at least 1; nothing written`},
-		{[]string{"batch.max_seconds", "-1"}, 1, "batch.max_seconds: invalid value -1, expected whole seconds, at least 1; nothing written"},
-		{[]string{"schedule", "02:00"}, 1, `schedule: invalid value "02:00", expected HH:MM-HH:MM, e.g. 02:00-06:00; nothing written`},
+		{[]string{"batch.max_seconds", "5s"}, 1, `batch.max_seconds: invalid value "5s", expected whole seconds, at least 1: nothing written`},
+		{[]string{"batch.max_seconds", "-1"}, 1, "batch.max_seconds: invalid value -1, expected whole seconds, at least 1: nothing written"},
+		{[]string{"schedule", "02:00"}, 1, `schedule: invalid value "02:00", expected HH:MM-HH:MM (e.g. 02:00-06:00): nothing written`},
+		// The value passes as text, the validation refuses it: no err with the same words.
+		{[]string{"schedule", "1-5"}, 1, "error: schedule: invalid value 1-5, expected HH:MM-HH:MM (e.g. 02:00-06:00): nothing written\n"},
 		{[]string{"emergency.stop_at", "95%"}, 1, "emergency.stop_at: invalid value 95%, expected a percentage below start_at"},
 		{[]string{"rewrite_flags.physical", "maybe"}, 1, "rewrite_flags.physical: invalid value maybe, expected auto, on or off"},
 		{[]string{"tiertest/media", "rules.pinned", "/abs"}, 1, `rules.pinned: invalid value ["/abs"], expected .gitignore patterns`},
@@ -129,12 +131,12 @@ func TestConfigSetRefuses(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "config.yaml")
 	rc, _, stderr := runSet(t, missing, "tank/a", "enabled", "false")
-	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "no config yet  path="+missing+"\n  zfs-tierd dataset add tank/a\n") {
+	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "error: no config yet: "+missing+"\n  zfs-tierd dataset add tank/a\n") {
 		t.Errorf("missing config: rc %d\n%s", rc, stderr)
 	}
 	// An invalid config is named as such, not the value.
 	path := writeConfigFile(t, "schedule: nope\n", 0o600)
-	if rc, _, stderr := runSet(t, path, "batch.max_seconds", "4"); rc != 1 || !strings.Contains(stderr, "invalid config; nothing written") {
+	if rc, _, stderr := runSet(t, path, "batch.max_seconds", "4"); rc != 1 || !strings.Contains(stderr, "invalid config: nothing written") {
 		t.Errorf("invalid config: rc %d\n%s", rc, stderr)
 	}
 }

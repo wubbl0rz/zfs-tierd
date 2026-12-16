@@ -198,11 +198,7 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	deadline, inside := cfg.Schedule.EndAfter(start)
 	if !inside {
 		if !now {
-			if out != nil {
-				out.Println(fmt.Sprintf("outside the schedule window %s, nothing to do (use --now)", cfg.Schedule.String()))
-			} else {
-				log.Info("outside the schedule window; nothing to do (use --now to force)", "schedule", cfg.Schedule.String())
-			}
+			noteOutsideWindow(log, out, cfg.Schedule.String())
 			return pendingCode
 		}
 		length := cfg.Schedule.End - cfg.Schedule.Start
@@ -267,11 +263,11 @@ func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 		return nil, nil, 0, false
 	}
 	if err != nil {
-		log.Error("recover failed; not moving anything", "closed", n, "err", err)
+		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return nil, nil, 0, false
 	}
 	if cfgErr != nil {
-		log.Error("cannot load config", errAttrs(cfgErr)...)
+		logConfigErr(log, cfgErr)
 		return nil, nil, 0, false
 	}
 	overrideMinAge(log, out, cfg, minAge)
@@ -902,4 +898,18 @@ func selfTest(log *slog.Logger) bool {
 		log.Warn(scan.FownerMsg, "fix", scan.FownerFix)
 	}
 	return ok
+}
+
+// OutsideWindowFix starts run-once outside the schedule window.
+const OutsideWindowFix = "zfs-tierd run-once --now"
+
+// noteOutsideWindow says that run-once has nothing to do outside the
+// schedule window sched, in the same words in the table and the log.
+func noteOutsideWindow(log *slog.Logger, out *ui.Out, sched string) {
+	msg := "outside the schedule window " + sched + ": nothing to do"
+	if out != nil {
+		out.Println(msg + "\n  " + OutsideWindowFix)
+		return
+	}
+	log.Info(msg, "fix", OutsideWindowFix)
 }

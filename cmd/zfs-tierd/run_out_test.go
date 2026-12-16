@@ -296,7 +296,7 @@ func TestAbortMsg(t *testing.T) {
 }
 
 // A plan that failed because zdb was SIGKILLed from outside is logged as
-// out of memory with the sizing hint and the MemoryMax fix.
+// out of memory with the MemoryMax fix.
 func TestLogPlanErrorKilled(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
@@ -304,14 +304,33 @@ func TestLogPlanErrorKilled(t *testing.T) {
 	logPlanError(log, "dataset skipped", "tank/data", fmt.Errorf("inventory of tank/data failed, dataset skipped tonight: %w", killed))
 	l := logs.String()
 	for _, want := range []string{`level=ERROR msg="zdb was killed: out of memory" dataset=tank/data`,
-		"hint=", "per million files", `fix="systemctl edit zfs-tierd`, "MemoryMax="} {
+		`fix="systemctl edit zfs-tierd`, "MemoryMax="} {
 		if !strings.Contains(l, want) {
 			t.Errorf("log lacks %q:\n%s", want, l)
 		}
+	}
+	if strings.Contains(l, "hint=") {
+		t.Errorf("prose hint logged:\n%s", l)
 	}
 	logs.Reset()
 	logPlanError(log, "dataset skipped", "tank/data", errors.New("zdb: exit 1"))
 	if !strings.Contains(logs.String(), `level=ERROR msg="dataset skipped" dataset=tank/data err="zdb: exit 1"`) {
 		t.Errorf("plain error:\n%s", logs.String())
+	}
+}
+
+// Outside the window run-once says so in the same words in the table
+// and the log, with the command that runs anyway.
+func TestOutsideWindowNote(t *testing.T) {
+	var buf bytes.Buffer
+	noteOutsideWindow(nil, ui.New(&buf, &buf, false, false, false), "02:00-06:00")
+	want := "outside the schedule window 02:00-06:00: nothing to do\n  zfs-tierd run-once --now\n"
+	if buf.String() != want {
+		t.Errorf("table:\n%s\nwant\n%s", buf.String(), want)
+	}
+	buf.Reset()
+	noteOutsideWindow(slog.New(slog.NewTextHandler(&buf, nil)), nil, "02:00-06:00")
+	if !strings.Contains(buf.String(), `level=INFO msg="outside the schedule window 02:00-06:00: nothing to do" fix="zfs-tierd run-once --now"`) {
+		t.Errorf("log:\n%s", buf.String())
 	}
 }

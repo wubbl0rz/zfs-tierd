@@ -27,6 +27,7 @@ import (
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -117,7 +118,7 @@ func run(args []string) int {
 	// Every other command runs as root: the tool needs zfs set, zfs
 	// rewrite, zdb and /proc, and its config belongs to root as well.
 	if os.Geteuid() != 0 {
-		log.Error("must run as root (sudo)", "command", o.cmd.fullName())
+		logNotRoot(log, o.cmd.fullName(), args)
 		return 1
 	}
 	// A run from a shell gets the limits of the unit too, and so do zfs,
@@ -142,6 +143,16 @@ func run(args []string) int {
 		log.Warn("stopped by signal", "command", o.cmd.fullName(), "signal", signalName(sig), "exit_code", code)
 	}
 	return code
+}
+
+// logNotRoot logs that cmd needs root; the fix repeats the command line
+// args under sudo.
+func logNotRoot(log *slog.Logger, cmd string, args []string) {
+	words := []string{"sudo", "zfs-tierd"}
+	for _, a := range args {
+		words = append(words, shell.Quote(a))
+	}
+	log.Error(cmd+" needs root", "fix", strings.Join(words, " "))
 }
 
 // stopExitCode is the exit code of a command (not the daemon) stopped by
@@ -477,7 +488,7 @@ func warnUnreachable(log *slog.Logger, unreach []zfs.UnreachablePool, err error)
 func recoverScope(log *slog.Logger, path string) *zfs.Scope {
 	cfg, err := readConfigFile(path)
 	if err != nil {
-		log.Warn("config unreadable, recovering windows on all pools", errAttrs(err)...)
+		log.Warn("config unreadable, recovering windows on all pools", fixAttrs(err, "err", err)...)
 		return nil
 	}
 	return scope(cfg)
@@ -517,7 +528,7 @@ func loadConfig(log *slog.Logger, path, stateDir string) (*config.Config, bool) 
 	warnBinary(log)
 	cfg, err := readConfig(path, stateDir)
 	if err != nil {
-		log.Error("cannot load config", errAttrs(err)...)
+		logConfigErr(log, err)
 		return nil, false
 	}
 	log.Debug("config loaded", "path", cfg.Path, "state_dir", cfg.StateDir)

@@ -132,7 +132,7 @@ func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	s.begin(ctx, cfg, pools)
 	defer func() { s.end(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
-		log.Error("recover failed; not moving anything", "closed", n, "err", err)
+		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return 1
 	}
 	if !selfTest(log) {
@@ -423,7 +423,7 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 	warnBinary(log)
 	cfg, err := readConfig(configPath, stateDir)
 	if err != nil {
-		log.Error("cannot load config", errAttrs(err)...)
+		logConfigErr(log, err)
 		return 1
 	}
 	if tieringOff(log, cfg) {

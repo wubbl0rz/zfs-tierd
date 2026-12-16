@@ -171,11 +171,18 @@ const (
 	FileName      = "config.yaml"
 )
 
+// NotFoundError says that there is no config file at Path.
+type NotFoundError struct{ Path string }
+
+func (e *NotFoundError) Error() string { return "no config yet: " + e.Path }
+
+func (e *NotFoundError) Unwrap() error { return os.ErrNotExist }
+
 // Load reads and validates the file at path.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("config file not found: %s (create one with \"zfs-tierd dataset add DATASET\" or use --config PATH)", path)
+		return nil, &NotFoundError{Path: path}
 	}
 	if err != nil {
 		return nil, err

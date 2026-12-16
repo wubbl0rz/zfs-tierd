@@ -200,7 +200,7 @@ func TestMoveDataset(t *testing.T) {
 	cfg := config(t, ds, "")
 
 	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/child")
-	if r.code != 2 || !strings.Contains(r.raw, "is the mountpoint of "+ds+"/child") || !strings.Contains(r.raw, "--dataset "+ds+"/child") {
+	if r.code != 2 || !strings.Contains(r.raw, "mountpoint of "+ds+"/child, move it with --dataset") || !strings.Contains(r.raw, "--dataset "+ds+"/child") {
 		t.Errorf("mountpoint as a directory: %d\n%s", r.code, r.raw)
 	}
 	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "--dataset", ds+"/child")
@@ -242,7 +242,7 @@ func TestMoveRefusals(t *testing.T) {
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 
 	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/link/a.bin")
-	if r.code != 2 || !strings.Contains(r.raw, "the path leads through the symlink "+mp+"/link") {
+	if r.code != 2 || !strings.Contains(r.raw, "leads through the symlink "+mp+"/link") {
 		t.Errorf("symlink: %d\n%s", r.code, r.raw)
 	}
 	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "/etc/hostname")

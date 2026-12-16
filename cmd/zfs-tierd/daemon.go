@@ -113,7 +113,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 	dl := filepath.Join(filepath.Dir(lockPath), daemonLockName)
 	l, err := lock.TryLock(dl)
 	if errors.Is(err, lock.ErrLocked) {
-		log.Error("another zfs-tierd daemon is running; not starting", "lock", dl)
+		log.Error("another zfs-tierd daemon is running: not starting", "lock", dl)
 		return 1
 	}
 	if err != nil {
@@ -176,7 +176,7 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 	s.begin(ctx, cfg, nil)
 	defer func() { s.end(ctx, code) }()
 	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
-		log.Error("recover failed; not moving anything", "closed", n, "err", err)
+		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return 1
 	}
 	if !selfTest(log) {
@@ -197,7 +197,7 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 func daemonRecover(ctx context.Context, log *slog.Logger, c *zfs.Client, lockPath string, scope *zfs.Scope, watch *poolWatch) {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
-		log.Debug("mover lock held, its windows are legitimate; recover skipped")
+		log.Debug("mover lock held, its windows are legitimate: recover skipped")
 		return
 	}
 	if err != nil {
@@ -279,11 +279,11 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 	cfg, err := d.load()
 	if err != nil {
 		// Crash safety must not depend on a valid config.
-		attrs := errAttrs(err)
-		if len(attrs) == 2 { // no fix of its own
-			attrs = append(attrs, "fix", "systemctl reload zfs-tierd")
+		fix := configFix(err)
+		if fix == "" {
+			fix = "systemctl reload zfs-tierd"
 		}
-		d.log.Error("cannot load config: recover-only until it is fixed", attrs...)
+		d.log.Error(err.Error()+": recover-only until it is fixed", "fix", fix)
 		d.log.Warn("config unreadable, recovering windows on all pools")
 		cfg = nil
 	}
@@ -296,7 +296,7 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 	case cfg == nil:
 	case cfg.Off():
 		d.log.Info("daemon started", "version", version, "datasets", 0, "recover_interval", d.recoverInterval)
-		d.log.Info(offLogMsg)
+		d.logOff()
 	default:
 		d.log.Info("daemon started", "version", version, "schedule", cfg.Schedule.String(), "time_zone", d.cur.describe(d.now()),
 			"datasets", len(cfg.Datasets), "recover_interval", d.recoverInterval)
@@ -305,9 +305,9 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 	return d.loop(cfg, sigs)
 }
 
-// offLogMsg is logged by the daemon at its start and at every reload
+// logOff is logged by the daemon at its start and at every reload
 // while no dataset is configured.
-const offLogMsg = config.OffMsg + "; run " + config.OffFix
+func (d *daemon) logOff() { d.log.Info(config.OffMsg, "fix", config.OffFix) }
 
 // scope returns what recover may close: the windows of the datasets of
 // cfg, all (nil) without a config or without datasets (a window left
@@ -353,7 +353,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			// minus the window length ago).
 			if start, end, inside := cfg.Schedule.Window(now); inside && !lastRun.IsZero() && now.Sub(lastRun) < 24*time.Hour-end.Sub(start) {
 				lastRun = now
-				d.log.Info("this night had its run before the time zone change; next run in the next window")
+				d.log.Info("this night had its run before the time zone change: next run in the next window")
 			}
 		}
 		// A wall clock that jumped back (RTC ahead at boot, then NTP)
@@ -361,7 +361,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		// the clock passes it. Round(0) compares wall clocks, not
 		// the monotonic readings.
 		if lastRun.Round(0).After(now.Round(0)) {
-			d.log.Warn("the clock went back since the last run; treating the last run as now",
+			d.log.Warn("the clock went back since the last run: treating the last run as now",
 				"last_run", lastRun.Format(logx.Second), "now", now.Format(logx.Second))
 			lastRun = now
 		}
@@ -371,7 +371,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			case running:
 				// The daemon's own mover holds the lock; its windows
 				// are legitimate.
-				d.log.Debug("mover running; recover skipped")
+				d.log.Debug("mover running: recover skipped")
 			case !recovering:
 				recovering = true
 				ps := scope(cfg)
@@ -431,7 +431,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			case err != nil:
 				lockWait = false
 				lastRun, lastCode = now, 1
-				d.log.Error("cannot take the mover lock; no run in this window", "err", err)
+				d.log.Error("cannot take the mover lock: no run in this window", "err", err)
 			default:
 				if lockWait {
 					lockWait = false
@@ -465,9 +465,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			switch {
 			case inside:
 			case errors.Is(err, lock.ErrLocked):
-				d.log.Debug("mover lock held; emergency check skipped")
+				d.log.Debug("mover lock held: emergency check skipped")
 			case err != nil:
-				d.log.Error("cannot take the mover lock; emergency check skipped", "err", err)
+				d.log.Error("cannot take the mover lock: emergency check skipped", "err", err)
 			default:
 				running, emergencyJob = true, true
 				var ctx context.Context
@@ -532,7 +532,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		case s := <-sigs:
 			if s == syscall.SIGHUP {
 				if c, err := d.load(); err != nil {
-					d.log.Error("config reload failed; keeping the previous config", errAttrs(err)...)
+					d.log.Error("config reload failed: keeping the previous config", fixAttrs(err, "err", err)...)
 				} else {
 					// Broken at the start, fixed now: the unfinished night
 					// is corrected right away, as at a start with a good
@@ -544,7 +544,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 					// The zone is read again at the top of the loop.
 					if cfg.Off() {
 						d.log.Info("config reloaded", "datasets", 0)
-						d.log.Info(offLogMsg)
+						d.logOff()
 					} else {
 						d.log.Info("config reloaded", "schedule", cfg.Schedule.String(), "time_zone", d.cur.describe(d.now()),
 							"datasets", len(cfg.Datasets))
@@ -666,7 +666,7 @@ func (d *daemon) checkZone(cfg *config.Config, now time.Time, busy bool) (time.T
 	if err != nil {
 		if err.Error() != d.zoneErr {
 			d.zoneErr = err.Error()
-			d.log.Debug("cannot read the local time zone; keeping the one in use", "err", err)
+			d.log.Debug("cannot read the local time zone: keeping the one in use", "err", err)
 		}
 		return now, false
 	}
@@ -682,12 +682,12 @@ func (d *daemon) checkZone(cfg *config.Config, now time.Time, busy bool) (time.T
 	if busy || inside {
 		if d.zoneWait != z.key {
 			d.zoneWait = z.key
-			d.log.Info("time zone changed; the schedule switches to it after the current window",
+			d.log.Info("time zone changed: the schedule switches to it after the current window",
 				"old", d.cur.describe(now), "new", z.describe(now))
 		}
 		return now, false
 	}
-	d.log.Info("time zone changed; the schedule uses the new one from now on", "old", d.cur.describe(now), "new", z.describe(now))
+	d.log.Info("time zone changed: the schedule uses the new one from now on", "old", d.cur.describe(now), "new", z.describe(now))
 	d.cur, d.zoneWait = z, ""
 	if d.setLocal != nil {
 		d.setLocal(z.loc)

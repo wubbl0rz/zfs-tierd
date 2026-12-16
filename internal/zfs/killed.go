@@ -115,12 +115,6 @@ func (w OOMWatch) Killed(tool string, err error) *KilledError {
 	return ke
 }
 
-// OOMHint sizes the memory a run needs (measured 2026-12-05, ZFS 2.4.4).
-const OOMHint = "zfs-tierd needs about 0.3 GB RAM per million files of the planned pool " +
-	"(0.55 GB on the first night), zdb about 0.6 GB flat plus up to 1.3 GB per million dedup'd " +
-	"and 0.15 GB per million block-cloned blocks of the pool; MemoryMax=: 1 GB + 0.6 GB per million files; " +
-	"`journalctl -k | grep -i oom` shows the OOM killer"
-
 // OOMFix are the suggested remedies.
 var OOMFix = []string{
 	"systemctl edit zfs-tierd   # raise MemoryMax=",
@@ -128,8 +122,8 @@ var OOMFix = []string{
 
 // Killed reports whether err wraps a *KilledError and returns the
 // message ("zdb was killed by the OOM killer …") and the log attributes:
-// with the sizing hint and the fixes unless the cgroup shows that no OOM
-// kill happened.
+// with the fix unless the cgroup shows that no OOM kill happened. How
+// much memory a run needs is in the guide (daemon.md).
 func Killed(err error) (msg string, attrs []any, ok bool) {
 	var ke *KilledError
 	if !errors.As(err, &ke) {
@@ -139,7 +133,6 @@ func Killed(err error) (msg string, attrs []any, ok bool) {
 	if ke.OOM == OOMNo {
 		return ke.Error(), attrs, true
 	}
-	attrs = append(attrs, "hint", OOMHint)
 	for _, f := range OOMFix {
 		attrs = append(attrs, "fix", f)
 	}

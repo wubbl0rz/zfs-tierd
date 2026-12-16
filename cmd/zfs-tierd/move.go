@@ -309,11 +309,7 @@ func resolveTargets(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 				log.Error("cannot resolve the targets", "err", err)
 				continue
 			}
-			attrs := []any{"target", te.Arg, "reason", te.Msg}
-			if te.Hint != "" {
-				attrs = append(attrs, "hint", te.Hint)
-			}
-			log.Error("cannot move this target", attrs...)
+			logTargetError(log, te)
 		}
 		return nil, code
 	}
@@ -616,7 +612,7 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 	}
 	corrupt, err := mover.UpdateKeep(cfg.StateDir, add, remove, now)
 	if corrupt != nil {
-		log.Warn(mover.KeepUnreadableMsg+"; replaced", "err", corrupt)
+		log.Warn("keep list unreadable: replaced", "err", corrupt)
 	}
 	if err != nil {
 		log.Warn("cannot save the keep list: the next night may move them back", "err", err)
@@ -644,4 +640,14 @@ func moveUsage(to, dataset string, paths []string, yes, dry bool) string {
 		return "--yes and --dry-run exclude each other: drop one"
 	}
 	return ""
+}
+
+// logTargetError logs a target that cannot be used: the path first,
+// its fix on a line of its own.
+func logTargetError(log *slog.Logger, te *mover.TargetError) {
+	var attrs []any
+	if te.Fix != "" {
+		attrs = append(attrs, "fix", te.Fix)
+	}
+	log.Error(te.Error(), attrs...)
 }
