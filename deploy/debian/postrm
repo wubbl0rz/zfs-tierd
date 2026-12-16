@@ -1,5 +1,5 @@
 #!/bin/sh
-# postrm of the zfs-tierd package (tools/release.sh). The systemd parts
+# postrm of the zfs-tierd package (tools/nfpm.yaml). The systemd parts
 # follow what dh_installsystemd generates; purge also removes the config
 # and the state directory, which the package does not own as files.
 set -e

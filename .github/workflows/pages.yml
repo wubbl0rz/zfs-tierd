@@ -1,0 +1,68 @@
+# The apt repository on GitHub Pages (https://wubbl0rz.github.io/zfs-tierd/):
+# when a release is published, its zfs-tierd-repo-vX.tar.gz (made and
+# signed by tools/release.sh) is checked by tools/pages-check.sh of the
+# tag's checkout (every file: each release's SHA256SUMS signed by the
+# repository key, the .debs in it, the key's signatures of the apt
+# metadata, the plain files written again) and deployed. A pre-release
+# has no repository: nothing runs. By hand (Actions, pages, Run
+# workflow; or gh workflow run pages.yml -f tag=vX) for a release whose
+# tarball came later, or to run it again. Once: Settings, Pages, Source:
+# GitHub Actions; the github-pages environment must allow tags v*.
+#
+# Actions pinned by commit (a tag can move), versions at least 7 days
+# old by their release date. No secrets: GITHUB_TOKEN reads the
+# releases, Pages' OIDC token deploys. The signing key never comes here.
+name: pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "the release's tag, e.g. v1.0.0"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: The tag
+        run: |
+          printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' ||
+            { echo "::error::not a final release's tag: $TAG"; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Check the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/pages-check.sh --gh "$GITHUB_REPOSITORY" "$TAG" "$RUNNER_TEMP/releases" "$RUNNER_TEMP/site"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

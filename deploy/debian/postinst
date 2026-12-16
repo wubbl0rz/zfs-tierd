@@ -1,5 +1,5 @@
 #!/bin/sh
-# postinst of the zfs-tierd package (tools/release.sh). The systemd parts
+# postinst of the zfs-tierd package (tools/nfpm.yaml). The systemd parts
 # follow what dh_installsystemd generates.
 set -e
 

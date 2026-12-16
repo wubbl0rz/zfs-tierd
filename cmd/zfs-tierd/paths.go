@@ -18,7 +18,7 @@ var (
 	defaultStateDir string
 )
 
-// Set by release builds (tools/release.sh): the version, and "deb" when
+// Set by release builds (tools/release/package.sh): the version, and "deb" when
 // the package manager owns the binary (a self-update must refuse then).
 var (
 	version     = "dev"
