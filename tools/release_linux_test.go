@@ -81,6 +81,7 @@ exit 0
 
 // fakeCurl: -o FILE [-w '%{http_code}'] URL, served from $FAKE_GH
 // (URL .../releases/download/TAG/NAME → $FAKE_GH/TAG/NAME); 404 else.
+// .../releases/latest redirects to the tag in $FAKE_GH/latest (none: 404).
 const fakeCurl = `#!/bin/sh
 echo "curl $*" >>"$FAKE_DOCKER_LOG"
 out= w= f= url=
@@ -94,6 +95,13 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
+case $url in
+*/releases/latest)
+	[ -f "$FAKE_GH/latest" ] || exit 22
+	[ "$w" != '%{redirect_url}' ] || printf '%s/tag/%s' "${url%/latest}" "$(cat "$FAKE_GH/latest")"
+	exit 0
+	;;
+esac
 p=$FAKE_GH/${url#*/releases/download/}
 if [ -f "$p" ]; then
 	cp "$p" "$out"
@@ -106,13 +114,16 @@ echo "Not Found" >"$out"
 exit 0
 `
 
+const sandboxChangelog = "# Changelog\n\n## Unreleased\n\n- next\n- more\n\n## 9.9.8 - 2026-12-01\n\n- old\n"
+
 type sandbox struct {
 	dir, repo, bin, log, gh string
 }
 
 // newSandbox: a repo with the release tools, a key whose fingerprint
-// guide/install.md shows, a CHANGELOG.md with the section 9.9.9, and a
-// bin folder of real tools and fakes.
+// guide/install.md shows, a CHANGELOG.md with two entries under
+// Unreleased and a section 9.9.8, and a bin folder of real tools and
+// fakes.
 func newSandbox(t *testing.T) *sandbox {
 	t.Helper()
 	d := t.TempDir()
@@ -137,7 +148,7 @@ func newSandbox(t *testing.T) *sandbox {
 		t.Fatal("guide/install.md has no FINGERPRINT-TO-BE-FILLED-IN")
 	}
 	write(t, filepath.Join(r, "guide/install.md"), install, 0o644)
-	write(t, filepath.Join(r, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- next\n\n## 9.9.9 - 2026-12-16\n\n- the notes of 9.9.9\n- more\n\n## 9.9.8\n\n- old\n", 0o644)
+	write(t, filepath.Join(r, "CHANGELOG.md"), sandboxChangelog, 0o644)
 	write(t, filepath.Join(r, ".gitignore"), "/dist/\n", 0o644)
 	s.git(t, "init", "-q", "-b", "main")
 	s.git(t, "add", "-A")
@@ -201,9 +212,20 @@ func (s *sandbox) untouched(t *testing.T) {
 	if tags := s.git(t, "tag", "-l"); tags != "" {
 		t.Errorf("tagged: %s", tags)
 	}
+	if log := s.git(t, "log", "--format=%s"); strings.Contains(log, "CHANGELOG:") {
+		t.Errorf("committed:\n%s", log)
+	}
 	if strings.Contains(s.dockerLog(t), "--target out") {
 		t.Error("the release was built")
 	}
+}
+
+// commit: one more commit, so that HEAD is not the first.
+func (s *sandbox) commit(t *testing.T) {
+	t.Helper()
+	write(t, filepath.Join(s.repo, "x"), "x", 0o644)
+	s.git(t, "add", "x")
+	s.git(t, "commit", "-q", "-m", "x")
 }
 
 // oldRelease puts the signed release files of version on the fake
@@ -265,7 +287,7 @@ func TestReleaseNoTerminal(t *testing.T) {
 	s.untouched(t)
 	out, err = s.run(t, nil, "--dry-run", "9.9.9")
 	if err != nil || strings.Contains(out, "--yes") || !strings.Contains(out, "key        repository key "+testFpr) ||
-		!strings.Contains(out, "notes      CHANGELOG.md ## 9.9.9") || !strings.Contains(out, "checks     gofmt, go vet") {
+		!strings.Contains(out, `notes      CHANGELOG.md ## Unreleased (2 entries), becomes "## 9.9.9 - `) || !strings.Contains(out, "checks     gofmt, go vet") {
 		t.Errorf("--dry-run: %v\n%s", err, out)
 	}
 	s.untouched(t)
@@ -284,14 +306,14 @@ func TestReleaseNoTerminal(t *testing.T) {
 func TestReleasePreflightAll(t *testing.T) {
 	s := newSandbox(t)
 	copyFile(t, "deploy/apt/zfs-tierd.asc", filepath.Join(s.repo, "deploy/apt/zfs-tierd.asc"), 0o644)
-	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- next\n", 0o644)
+	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.8\n\n- old\n", 0o644)
 	df := filepath.Join(s.repo, "tools/release/Dockerfile")
 	write(t, df, strings.Replace(string(read(t, df)), "\nARG GO_VERSION=", "\nARG GO_VERSION=1.0.", 1), 0o644)
 	s.git(t, "commit", "-q", "-am", "broken")
 	write(t, filepath.Join(s.repo, "untracked"), "x", 0o644)
 	out, err := s.run(t, []string{"FAKE_CHECK=fail"}, "--yes", "9.9.9")
 	mustFail(t, out, err,
-		"error: CHANGELOG.md has no section \"## 9.9.9\" with entries",
+		"error: CHANGELOG.md's \"## Unreleased\" has no entries", "write what changed there (\"- \" lines), commit",
 		"error: the tree has 1 changed or untracked files",
 		"tools/release/Dockerfile has GO_VERSION=1.0.",
 		"error: the checks in the build container failed", "gofmt -l: cmd/zfs-tierd/x.go",
@@ -311,8 +333,8 @@ func TestReleaseVersion(t *testing.T) {
 		mustFail(t, out, err, "error: "+v+" is no release version", "a release is X.Y.Z, a pre-release X.Y.Z-rcN")
 	}
 	s.tagOld(t, "9.9.9")
-	write(t, filepath.Join(s.repo, "x"), "x", 0o644)
-	s.git(t, "add", "x")
+	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\n- x\n", 0o644)
+	s.git(t, "add", "CHANGELOG.md")
 	s.git(t, "commit", "-q", "-m", "x")
 	out, err := s.run(t, nil, "--dry-run", "9.9.9")
 	mustFail(t, out, err, "error: tag v9.9.9 exists, at ")
@@ -345,11 +367,12 @@ func TestReleaseHostCommandValues(t *testing.T) {
 	s.untouched(t)
 }
 
-// A final release, the whole run: the build, the older releases (one
-// on GitHub, one tag never released), the repository, the block for
-// the maintainer's machine, a signature by another key moved aside, the
-// good ones taken, the repository packed and checked, the commands to
-// publish. Nothing tagged or pushed.
+// A final release, the whole run: CHANGELOG.md's Unreleased dated and
+// committed, the tag, the build, the older releases (one on GitHub, one
+// tag never released), the repository, the block for the maintainer's
+// machine, a signature by another key moved aside, the good ones taken,
+// the repository packed and checked, the commands to publish. Nothing
+// pushed.
 func TestReleaseFinal(t *testing.T) {
 	s := newSandbox(t)
 	s.oldRelease(t, "9.9.7", testFpr)
@@ -386,12 +409,12 @@ func TestReleaseFinal(t *testing.T) {
 	}
 	out = r.out.String()
 	t.Log(out)
-	head := strings.TrimSpace(s.git(t, "rev-parse", "HEAD"))
+	head := strings.TrimSpace(s.git(t, "rev-parse", "--short", "HEAD"))
 	for _, w := range []string{
 		"SHA256SUMS.asc: signed by the repository key " + testFpr,
 		"the site checked into", "versions 9.9.9 9.9.7",
 		"release v9.9.9 in dist/v9.9.9",
-		"    git tag -a v9.9.9 -m 'zfs-tierd 9.9.9' " + head + "\n    git push 'github' 'main' v9.9.9\n",
+		"1. the branch and the tag v9.9.9 (HEAD " + head + "), where you push from (here: " + s.repo + "):\n\n    git push 'github' 'main' v9.9.9\n",
 		"      scp -r 'devvm.test:" + s.repo + "/dist/v9.9.9' \"$d/\"\n      cd \"$d/v9.9.9\"\n",
 		"      gh release create v9.9.9 --repo wubbl0rz/zfs-tierd --verify-tag \\\n        --title 'zfs-tierd 9.9.9' --notes-file NOTES.md \\\n" +
 			"        zfs-tierd_9.9.9_amd64.deb \\\n        zfs-tierd_9.9.9_arm64.deb \\\n        zfs-tierd_9.9.9_linux_amd64.tar.gz \\\n" +
@@ -404,7 +427,7 @@ func TestReleaseFinal(t *testing.T) {
 	}
 	rel := filepath.Join(s.repo, "dist/v9.9.9")
 	if got, want := string(read(t, filepath.Join(rel, "NOTES.md"))),
-		"- the notes of 9.9.9\n- more\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/zfs-tierd/blob/v9.9.9/CHANGELOG.md)\n"; got != want {
+		"- next\n- more\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/zfs-tierd/blob/v9.9.9/CHANGELOG.md)\n"; got != want {
 		t.Errorf("NOTES.md:\n%s\nwant:\n%s", got, want)
 	}
 	if got := string(read(t, filepath.Join(rel, "SHA256SUMS.asc"))); got != fakeSig(testFpr, "10", read(t, filepath.Join(rel, "SHA256SUMS"))) {
@@ -418,8 +441,26 @@ func TestReleaseFinal(t *testing.T) {
 	for _, p := range []string{"dist/.sign-v9.9.9", "dist/.repo-v9.9.9", "dist/.good-v9.9.9"} {
 		gone(t, filepath.Join(s.repo, p))
 	}
-	if tags := s.git(t, "tag", "-l"); tags != "v9.9.7\nv9.9.8\n" {
+	if tags := s.git(t, "tag", "-l"); tags != "v9.9.7\nv9.9.8\nv9.9.9\n" {
 		t.Errorf("tags: %q", tags)
+	}
+	// Unreleased dated, committed, tagged; nothing else in the commit.
+	today := time.Now().Format("2006-01-02")
+	if got, want := s.git(t, "show", "HEAD:CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.9 - "+today+
+		"\n\n- next\n- more\n\n## 9.9.8 - 2026-12-01\n\n- old\n"; got != want {
+		t.Errorf("CHANGELOG.md:\n%s\nwant:\n%s", got, want)
+	}
+	if got := s.git(t, "log", "-1", "--format=%s|%an", "--name-only"); got != "CHANGELOG: 9.9.9|t\n\nCHANGELOG.md\n" {
+		t.Errorf("the commit: %q", got)
+	}
+	if got := s.git(t, "rev-parse", "v9.9.9^{commit}"); got != s.git(t, "rev-parse", "HEAD") {
+		t.Errorf("v9.9.9 is not at HEAD")
+	}
+	if got := s.git(t, "tag", "-l", "--format=%(objecttype) %(contents:subject)", "v9.9.9"); got != "tag zfs-tierd 9.9.9\n" {
+		t.Errorf("the tag: %q", got)
+	}
+	if s.git(t, "status", "--porcelain") != "" {
+		t.Error("the tree is not clean")
 	}
 	log := s.dockerLog(t)
 	for _, w := range []string{
@@ -472,6 +513,13 @@ func TestReleasePrerelease(t *testing.T) {
 	}
 	if string(read(t, filepath.Join(s.repo, "dist/v10.0.0-rc1/NOTES.md")))[:7] != "- next\n" {
 		t.Error("NOTES.md is not Unreleased")
+	}
+	// Tagged at HEAD; Unreleased stays for the final: no commit.
+	if n := strings.TrimSpace(s.git(t, "rev-list", "--count", "HEAD")); n != "1" {
+		t.Errorf("%s commits, want 1", n)
+	}
+	if s.git(t, "rev-parse", "v10.0.0-rc1^{commit}") != s.git(t, "rev-parse", "HEAD") {
+		t.Error("v10.0.0-rc1 is not at HEAD")
 	}
 }
 
@@ -564,6 +612,161 @@ func TestReleaseTestTarget(t *testing.T) {
 		t.Fatalf("--test: %v\n%s\n%s", err, out, s.dockerLog(t))
 	}
 	s.untouched(t)
+}
+
+// Without VERSION: HEAD's tag, else the next versions after the newest
+// release are suggested; without a terminal that is an error naming the
+// command.
+func TestReleaseSuggest(t *testing.T) {
+	for _, c := range []struct{ name, tag, want string }{
+		{"none", "", "none at HEAD (%s); newest none; would suggest v0.1.0 v1.0.0"},
+		{"final", "1.2.3", "none at HEAD (%s); newest v1.2.3; would suggest v1.2.4 v1.3.0 v2.0.0"},
+		{"rc", "1.3.0-rc9", "none at HEAD (%s); newest v1.3.0-rc9; would suggest v1.3.0-rc10 v1.3.0"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSandbox(t)
+			if c.tag != "" {
+				s.tagOld(t, "1.2.2")
+				s.tagOld(t, c.tag)
+				s.commit(t)
+			}
+			head := strings.TrimSpace(s.git(t, "rev-parse", "--short", "HEAD"))
+			out, err := s.run(t, nil, "--dry-run")
+			if want := "  tag        " + strings.Replace(c.want, "%s", head, 1) + "\n"; err != nil || !strings.Contains(out, want) ||
+				!strings.Contains(out, "release (no version yet)\n") {
+				t.Errorf("--dry-run: %v, want %q:\n%s", err, want, out)
+			}
+			first := strings.Fields(c.want[strings.Index(c.want, "suggest ")+8:])[0][1:]
+			out, err = s.run(t, nil, "--yes")
+			mustFail(t, out, err, "error: HEAD has no tag and there is no terminal to pick one\n  name it: tools/release.sh "+first+"\n")
+		})
+	}
+	s := newSandbox(t)
+	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 1.2.3 - 2026-12-16\n\n- x\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "1.2.3")
+	s.git(t, "tag", "-a", "v1.2.3", "-m", "x")
+	if out, err := s.run(t, nil, "--dry-run"); err != nil || !strings.Contains(out, "release v1.2.3\n  tag        v1.2.3 exists at HEAD") ||
+		!strings.Contains(out, "notes      CHANGELOG.md ## 1.2.3\n") {
+		t.Errorf("HEAD's tag: %v\n%s", err, out)
+	}
+}
+
+// On a terminal the suggestions are a numbered pick.
+func TestReleasePick(t *testing.T) {
+	s := newSandbox(t)
+	linkTools(t, s.bin, "script")
+	s.tagOld(t, "1.2.3")
+	s.commit(t)
+	cmd := exec.Command("script", "-qec", filepath.Join(s.repo, "tools/release.sh"), "/dev/null")
+	cmd.Dir = s.repo
+	cmd.Env = s.env(nil)
+	cmd.Stdin = strings.NewReader("2\nn\n")
+	b, err := cmd.CombinedOutput()
+	out := string(b)
+	mustFail(t, out, err, "HEAD (", ") has no tag; the newest release is v1.2.3. Release as:\r\n  1) v1.2.4\r\n  2) v1.3.0\r\n  3) v2.0.0\r\n",
+		"number or version [1]: ", "release v1.3.0\r\n  tag        v1.3.0: new, made at HEAD after \"go on\"", "go on? [y/N] ", "stopped: nothing done")
+	if tags := s.git(t, "tag", "-l"); tags != "v1.2.3\n" {
+		t.Errorf("tags: %q", tags)
+	}
+	cmd = exec.Command("script", "-qec", filepath.Join(s.repo, "tools/release.sh"), "/dev/null")
+	cmd.Dir = s.repo
+	cmd.Env = s.env(nil)
+	cmd.Stdin = strings.NewReader("0\n")
+	b, err = cmd.CombinedOutput()
+	mustFail(t, string(b), err, "error: no such choice: 0\r\n  a number from 1 to 3, or a version")
+}
+
+// GitHub's latest release counts for the suggestions and "newer than";
+// a final release needs its tag here (the apt repository takes the
+// older releases by their tags).
+func TestReleaseGitHubLatest(t *testing.T) {
+	s := newSandbox(t)
+	s.tagOld(t, "9.9.8")
+	s.commit(t)
+	write(t, filepath.Join(s.gh, "latest"), "v10.0.0", 0o644)
+	note := "note: GitHub's latest release v10.0.0 has no tag here (git fetch --tags github); counted for the suggestions\n"
+	out, err := s.run(t, nil, "--dry-run")
+	if err != nil || !strings.Contains(out, note) || !strings.Contains(out, "newest v10.0.0; would suggest v10.0.1 v10.1.0 v11.0.0") {
+		t.Errorf("--dry-run: %v\n%s", err, out)
+	}
+	if !strings.Contains(s.dockerLog(t), "curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null -w %{redirect_url} https://github.com/wubbl0rz/zfs-tierd/releases/latest\n") {
+		t.Errorf("curl not asked:\n%s", s.dockerLog(t))
+	}
+	out, err = s.run(t, nil, "--dry-run", "9.9.9")
+	mustFail(t, out, err, note, "error: v9.9.9 is not newer than v10.0.0\n  pick a version after v10.0.0 (e.g. 10.0.1)")
+	out, err = s.run(t, nil, "--dry-run", "10.0.1")
+	mustFail(t, out, err, "error: GitHub's latest release v10.0.0 has no tag here: the apt repository would lack it\n  git fetch --tags github\n")
+	if out, err := s.run(t, nil, "--dry-run", "10.0.1-rc1"); err != nil || !strings.Contains(out, note) {
+		t.Errorf("a pre-release: %v\n%s", err, out)
+	}
+	s.tagOld(t, "10.0.0")
+	if out, err := s.run(t, nil, "--dry-run", "10.0.1"); err != nil || strings.Contains(out, "note:") {
+		t.Errorf("the tag here: %v\n%s", err, out)
+	}
+}
+
+// A new final release needs entries under Unreleased and a branch; a
+// section made by hand is taken as it is, without a commit.
+func TestReleaseChangelog(t *testing.T) {
+	s := newSandbox(t)
+	s.git(t, "checkout", "-q", "--detach")
+	out, err := s.run(t, nil, "--dry-run", "9.9.9")
+	mustFail(t, out, err, "error: HEAD is detached: the commit \"CHANGELOG: 9.9.9\" would be on no branch\n  git switch BRANCH, then run it again")
+	if out, err := s.run(t, nil, "--dry-run", "9.9.9-rc1"); err != nil {
+		t.Errorf("a pre-release on a detached HEAD: %v\n%s", err, out)
+	}
+	s.git(t, "checkout", "-q", "main")
+	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\n- by hand\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "by hand")
+	r := s.start(t, nil, "--yes", "--sig-wait", "60", "9.9.9")
+	r.waitFor(t, "waiting for SHA256SUMS.asc")
+	out = r.out.String()
+	if !strings.Contains(out, "notes      CHANGELOG.md ## 9.9.9\n") || strings.Contains(out, "is \"## 9.9.9") {
+		t.Errorf("the section by hand:\n%s", out)
+	}
+	if n := strings.TrimSpace(s.git(t, "rev-list", "--count", "HEAD")); n != "2" {
+		t.Errorf("%s commits, want 2", n)
+	}
+	there(t, filepath.Join(s.repo, "dist/v9.9.9/NOTES.md"))
+}
+
+// A failure after the commit and the tag says how to undo them; the
+// commands given do.
+func TestReleaseUndo(t *testing.T) {
+	s := newSandbox(t)
+	before := s.git(t, "rev-parse", "HEAD")
+	out, err := s.run(t, []string{"FAKE_BUILD=fail"}, "--yes", "9.9.9")
+	mustFail(t, out, err, "tagged v9.9.9 at HEAD", "error: the build failed (above)",
+		"undo what release.sh did here: git tag -d v9.9.9; git reset --keep HEAD^\n",
+		"or go on with v9.9.9: run tools/release.sh again\n")
+	// Run again: HEAD's tag, its section.
+	if out, err := s.run(t, nil, "--dry-run"); err != nil || !strings.Contains(out, "release v9.9.9\n  tag        v9.9.9 exists at HEAD") ||
+		!strings.Contains(out, "notes      CHANGELOG.md ## 9.9.9\n") {
+		t.Errorf("again: %v\n%s", err, out)
+	}
+	s.git(t, "tag", "-d", "v9.9.9")
+	s.git(t, "reset", "--keep", "HEAD^")
+	if s.git(t, "rev-parse", "HEAD") != before || s.git(t, "status", "--porcelain") != "" || s.git(t, "tag", "-l") != "" {
+		t.Error("the undo did not undo")
+	}
+	if got := string(read(t, filepath.Join(s.repo, "CHANGELOG.md"))); got != sandboxChangelog {
+		t.Errorf("CHANGELOG.md:\n%s", got)
+	}
+	// A pre-release only tags.
+	out, err = s.run(t, []string{"FAKE_BUILD=fail"}, "--yes", "9.9.9-rc1")
+	mustFail(t, out, err, "undo what release.sh did here: git tag -d v9.9.9-rc1\n")
+}
+
+// The ssh name in the commands for the maintainer's machine is
+// <host name>.vmchamp unless ZFS_TIERD_RELEASE_VIA says otherwise.
+func TestReleaseViaDefault(t *testing.T) {
+	s := newSandbox(t)
+	r := s.start(t, []string{"ZFS_TIERD_RELEASE_VIA="}, "--yes", "--sig-wait", "60", "10.0.0-rc1")
+	r.waitFor(t, "waiting for SHA256SUMS.asc")
+	if out := r.out.String(); !strings.Contains(out, "(gpg asks its password; scp from and to devvm.vmchamp, ZFS_TIERD_RELEASE_VIA)") ||
+		!strings.Contains(out, "      scp -- 'devvm.vmchamp:"+s.repo+"/dist/.sign-v10.0.0-rc1/SHA256SUMS' .\n") {
+		t.Errorf("the ssh name:\n%s", out)
+	}
 }
 
 func sha256hex(b []byte) string {

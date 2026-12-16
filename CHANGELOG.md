@@ -282,9 +282,12 @@
   (`tools/release.sh`), and signed on the maintainer's machine; the Pages
   workflow holds no secrets, checks every signature of the apt repository
   (`zfs-tierd-repo-vX.Y.Z.tar.gz` on the release) and publishes it. Every
-  release carries `SHA256SUMS.asc`. Unit: `TimeoutStartSec=4min`,
-  `KillMode=mixed`. Package: `apt remove` runs `zfs-tierd recover`; a
-  dangling config symlink is kept.
+  release carries `SHA256SUMS.asc`. `tools/release.sh` without a
+  version releases HEAD's tag or suggests the next versions (counting
+  GitHub's latest release); after "go on?" it dates `## Unreleased`,
+  commits `CHANGELOG: X.Y.Z` and tags, here only. Unit:
+  `TimeoutStartSec=4min`, `KillMode=mixed`. Package: `apt remove` runs
+  `zfs-tierd recover`; a dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.
 
 First release, not yet tagged. zfs-tierd uses the special vdev as an SSD

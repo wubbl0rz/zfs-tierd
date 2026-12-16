@@ -2,9 +2,14 @@
 # Makes a zfs-tierd release of HEAD into OUT/vX.Y.Z/ (OUT: --out, default
 # dist):
 #
-#   tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--out DIR] VERSION
+#   tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--out DIR] [VERSION]
 #   tools/release.sh --build-only [--out DIR] VERSION
 #   tools/release.sh --test
+#
+# Without VERSION it releases HEAD's tag; HEAD without one gets the next
+# versions suggested (the newest of the tags here and of GitHub's latest
+# release), picked on a terminal; without one it is an error naming the
+# command.
 #
 # Here (the dev VM) it needs git, docker with buildx, and curl. Every
 # file is built by a stage of tools/release/Dockerfile, one docker buildx
@@ -12,10 +17,17 @@
 # binaries (amd64, arm64), the standalone tarballs, the .debs (nfpm,
 # tools/nfpm.yaml), SHA256SUMS. The same commit gives the same bytes.
 #
-# A preflight checks everything first (version, tag, CHANGELOG.md
-# section, clean tree, the repository key, Go of go.mod, gofmt and go
-# vet at HEAD), prints all problems at once, then asks "go on?". A
-# question without a terminal is an error naming --yes.
+# A preflight checks everything first (version, tag, CHANGELOG.md,
+# clean tree, the repository key, Go of go.mod, gofmt and go vet at
+# HEAD), prints all problems at once, then asks "go on?". A question
+# without a terminal is an error naming --yes.
+#
+# After "go on?", for a new final release, CHANGELOG.md's "## Unreleased"
+# (it needs entries) becomes "## X.Y.Z - YYYY-MM-DD" under a new empty
+# "## Unreleased", committed as "CHANGELOG: X.Y.Z"; a section "## X.Y.Z"
+# made by hand is taken as it is. A pre-release takes its own section or
+# a non-empty "## Unreleased", which stays. Then HEAD is tagged vX.Y.Z,
+# here only, and built. If it fails later, the error says how to undo.
 #
 # No secret key is ever here. One gpg key, the repository key (public
 # half in deploy/apt/zfs-tierd.asc), signs SHA256SUMS (SHA256SUMS.asc)
@@ -28,15 +40,15 @@
 #
 # For a final release (X.Y.Z) the apt repository is built in a container
 # without network from the new .debs and those of up to four older
-# releases (fetched here: from OUT/vY/ when signed there, else from
-# GitHub), signed in the same round, packed as the release file
+# releases (their tags here; the files from OUT/vY/ when signed there,
+# else from GitHub), signed in the same round, packed as the release file
 # zfs-tierd-repo-vX.Y.Z.tar.gz and checked with tools/pages-check.sh.
 # The Pages workflow (.github/workflows/pages.yml) checks it again and
 # publishes it when the release is published. A pre-release (X.Y.Z-rcN)
 # has no repository.
 #
-# Nothing is tagged or pushed: the end prints the commands to publish
-# (git tag, git push, gh release create).
+# Nothing is pushed: the end prints the commands to publish (git push of
+# the branch and the tag, gh release create).
 #
 # Once, on your machine (keep a backup of the key and the revocation
 # certificate gpg writes):
@@ -49,7 +61,7 @@
 #
 #   ZFS_TIERD_RELEASE_VIA          the ssh name of this machine, for the
 #                                  commands printed for yours (default
-#                                  its host name)
+#                                  <host name>.vmchamp)
 #   ZFS_TIERD_RELEASE_BUILD_FLAGS  more flags for docker buildx build
 #                                  (--no-cache: build everything again)
 set -eu
@@ -64,12 +76,14 @@ die() {
 	exit 1
 }
 
-usage="usage: tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--out DIR] VERSION
+usage="usage: tools/release.sh [--dry-run] [--yes] [--sig-wait S] [--out DIR] [VERSION]
        tools/release.sh --build-only [--out DIR] VERSION
        tools/release.sh --test
 
 Release HEAD as VERSION (1.2.0, or 1.2.0-rc1 for a pre-release) into
-DIR/vVERSION. Signing happens on your machine: follow the printed steps.
+DIR/vVERSION. No VERSION: HEAD's tag, else pick one of the suggestions.
+After \"go on?\" it dates CHANGELOG.md's Unreleased, commits and tags;
+nothing is pushed. Sign on your machine: follow the printed steps.
 
   --dry-run, -n    check only; build nothing
   --yes, -y        do not ask
@@ -117,12 +131,12 @@ for a; do
 	esac
 done
 [ -z "$next" ] || die "--$next needs a value" "$(echo "$usage" | head -1)"
-[ -n "$want" ] || [ -n "$test_only" ] || die "which version?" "$(echo "$usage" | head -1) (--help)"
+[ -n "$want" ] || [ -z "$build_only" ] || die "--build-only needs a VERSION" "tools/release.sh --build-only 0.0.0-test"
 [ -n "$outbase" ] || die "--out needs a folder"
 
 dockerfile=tools/release/Dockerfile
 image=zfs-tierd-release-tools
-via=${ZFS_TIERD_RELEASE_VIA:-$(hostname 2>/dev/null || uname -n)}
+via=${ZFS_TIERD_RELEASE_VIA:-$(hostname 2>/dev/null || uname -n).vmchamp}
 # Extra buildx flags (word-split on purpose).
 bflags=${ZFS_TIERD_RELEASE_BUILD_FLAGS:-}
 
@@ -163,21 +177,69 @@ err() {
 "
 }
 
-version=$want
-tag=v$version
+# The GitHub remote and the branch, for the commands printed at the end.
+remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/zfs-tierd(\.git)?$/ && $3 == "(push)" { print $1; exit }')
+branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)
 head_short=$(git rev-parse --short HEAD)
+
+# relvers: the release versions on stdin (vX.Y.Z or X.Y.Z, -rcN), no v.
+relvers() { sed 's/^v//' | grep -E "$relversion" || :; }
+
+# suggest NEWEST: the next versions after NEWEST ("" for none), most
+# likely first: after a final the patch, minor and major release, after
+# a release candidate the next one and its final.
+suggest() {
+	case $1 in
+	"") echo "0.1.0 1.0.0" ;;
+	*-rc*) echo "${1%-rc*}-rc$((${1##*-rc} + 1)) ${1%-rc*}" ;;
+	*)
+		s_ma=${1%%.*}
+		s_r=${1#*.}
+		s_mi=${s_r%%.*}
+		s_pa=${s_r#*.}
+		echo "$s_ma.$s_mi.$((s_pa + 1)) $s_ma.$((s_mi + 1)).0 $((s_ma + 1)).0.0"
+		;;
+	esac
+}
+
+# --- the version and its tag ---
+# GitHub's latest release (its /releases/latest redirect) counts too:
+# its tag may not be here. Failure is no error.
+latest=
+if [ -z "$build_only" ]; then
+	latest=$(curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{redirect_url}' "$homepage/releases/latest" 2>/dev/null) || latest=
+	case $latest in */releases/tag/v*) latest=${latest##*/releases/tag/v} ;; *) latest= ;; esac
+	latest=$(echo "$latest" | relvers)
+fi
+latest_missing=
+known=$(git tag -l 'v*' | relvers)
+if [ -n "$latest" ] && ! git rev-parse -q --verify "refs/tags/v$latest" >/dev/null; then
+	latest_missing=1
+	echo "note: GitHub's latest release v$latest has no tag here (git fetch --tags ${remote:-<github remote>}); counted for the suggestions"
+	known=$(printf '%s\n%s\n' "$known" "$latest")
+fi
+newest=$(echo "$known" | grep . | vsort | head -1) || newest=
+head_tag=$(git tag --points-at HEAD -l 'v*' | relvers | vsort | head -1) || head_tag=
+
+version=
+tag=
+tag_new=
 pre=
 final=
 if [ -n "$build_only" ]; then
+	version=$want
+	tag=v$version
 	echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ||
 		die "$version is no version" "a version is X.Y.Z or X.Y.Z-PRE (PRE: letters, digits, dots)"
-elif ! echo "$version" | grep -Eq "$relversion"; then
-	err "$version is no release version" "a release is X.Y.Z, a pre-release X.Y.Z-rcN"
-	tagline="$tag: no version"
-else
-	if echo "$version" | grep -Eq "$finalversion"; then final=1; else pre=1; fi
-	if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+elif [ -n "$want" ]; then
+	version=$want
+	tag=v$version
+	if ! echo "$version" | grep -Eq "$relversion"; then
+		err "$version is no release version" "a release is X.Y.Z, a pre-release X.Y.Z-rcN"
+		tagline="$tag: no version"
+		version=
+	elif git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 		if [ "$(git rev-parse "$tag^{commit}")" = "$head" ]; then
 			tagline="$tag exists at HEAD ($head_short)"
 		else
@@ -186,12 +248,58 @@ else
 			tagline="$tag: elsewhere"
 		fi
 	else
-		tagline="$tag: new, at HEAD ($head_short); you tag it (printed at the end)"
-		newest=$(git tag -l 'v*' | sed 's/^v//' | grep -E "$relversion" | vsort | head -1) || newest=
-		if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$version" | vsort | head -1)" != "$version" ]; then
-			err "$tag is not newer than v$newest" "pick a version after v$newest"
-		fi
+		tag_new=1
 	fi
+elif [ -n "$head_tag" ]; then
+	version=$head_tag
+	tag=v$version
+	tagline="$tag exists at HEAD ($head_short)"
+else
+	sugg=$(suggest "$newest")
+	newest_s=none
+	[ -z "$newest" ] || newest_s=v$newest
+	if [ -n "$dry" ]; then
+		tagline="none at HEAD ($head_short); newest $newest_s; would suggest$(for s in $sugg; do printf ' v%s' "$s"; done)"
+	elif [ -t 0 ]; then
+		echo "HEAD ($head_short) has no tag; the newest release is $newest_s. Release as:"
+		i=0
+		for s in $sugg; do
+			i=$((i + 1))
+			echo "  $i) v$s"
+		done
+		printf 'number or version [1]: '
+		read -r pick || pick=
+		pick=${pick:-1}
+		case $pick in
+		*[!0-9]*) version=${pick#v} ;;
+		*) version=$(echo "$sugg" | tr ' ' '\n' | sed -n "${pick}p" 2>/dev/null) || version= ;;
+		esac
+		[ -n "$version" ] || die "no such choice: $pick" "a number from 1 to $i, or a version"
+		echo "$version" | grep -Eq "$relversion" || die "$version is no release version" "a release is X.Y.Z, a pre-release X.Y.Z-rcN"
+		tag=v$version
+		if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+			die "tag $tag exists, at $(git rev-parse --short "$tag^{commit}")" "pick another version"
+		fi
+		tag_new=1
+	else
+		err "HEAD has no tag and there is no terminal to pick one" \
+			"name it: tools/release.sh $(echo "$sugg" | cut -d' ' -f1)"
+		tagline="none at HEAD ($head_short)"
+	fi
+fi
+if [ -n "$version" ] && [ -z "$build_only" ]; then
+	if echo "$version" | grep -Eq "$finalversion"; then final=1; else pre=1; fi
+fi
+if [ -n "$tag_new" ]; then
+	tagline="$tag: new, made at HEAD after \"go on\" (here only)"
+	if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$version" | vsort | head -1)" != "$version" ]; then
+		err "$tag is not newer than v$newest" "pick a version after v$newest (e.g. $(suggest "$newest" | cut -d' ' -f1))"
+	fi
+fi
+# The apt repository takes the older releases by their tags here.
+if [ -n "$final" ] && [ -n "$latest_missing" ]; then
+	err "GitHub's latest release v$latest has no tag here: the apt repository would lack it" \
+		"git fetch --tags ${remote:-<github remote>}"
 fi
 
 # --- the changelog: the release's notes ---
@@ -203,16 +311,39 @@ section() {
 		on && /./ { for (; blank > 0; blank--) if (n) print ""; print; n++; next }
 		on { blank++ }'
 }
+# entries: the entries ("- " lines) under "## Unreleased".
+entries() { section Unreleased | grep -c '^- ' || :; }
+# A new final release dates "## Unreleased" (changelog_new); everything
+# else needs its section, a pre-release may use "## Unreleased".
 notes_from=
-if [ -z "$build_only" ] && [ -n "$final$pre" ]; then
-	if section "$version" | grep -q .; then
+notes_sec=
+changelog_new=
+date=$(date +%Y-%m-%d)
+if [ -z "$build_only" ]; then
+	n=$(entries)
+	if [ -n "$version" ] && section "$version" | grep -q .; then
 		notes_from="## $version"
-	elif [ -n "$pre" ] && section Unreleased | grep -q .; then
-		notes_from="## Unreleased"
+		notes_sec=$version
+	elif [ -n "$version" ] && [ -z "$tag_new" ]; then
+		if [ -n "$pre" ] && [ "$n" -gt 0 ]; then
+			notes_from="## Unreleased ($n entries)"
+			notes_sec=Unreleased
+		else
+			err "CHANGELOG.md has no section \"## $version\" with entries" \
+				"add \"## $version - YYYY-MM-DD\" with its changes, commit; or release a new version"
+		fi
+	elif [ "$n" -eq 0 ]; then
+		err "CHANGELOG.md's \"## Unreleased\" has no entries" \
+			"write what changed${newest:+ since v$newest} there (\"- \" lines), commit"
+	elif [ -n "$pre" ] || [ -z "$version" ]; then
+		notes_from="## Unreleased ($n entries)"
+		notes_sec=Unreleased
 	else
-		fix="rename \"## Unreleased\" to \"## $version - $(date +%Y-%m-%d)\" (a new \"## Unreleased\" above it), commit"
-		[ -z "$pre" ] || fix="$fix; a pre-release may use a non-empty \"## Unreleased\""
-		err "CHANGELOG.md has no section \"## $version\" with entries" "$fix"
+		changelog_new=1
+		notes_from="## Unreleased ($n entries), becomes \"## $version - $date\" (a commit before the tag)"
+		notes_sec=$version
+		[ -n "$branch" ] || err "HEAD is detached: the commit \"CHANGELOG: $version\" would be on no branch" \
+			"git switch BRANCH, then run it again"
 	fi
 fi
 
@@ -245,8 +376,6 @@ fi
 # and single-quoted in the commands.
 safe() { case $1 in '' | -* | *[!A-Za-z0-9._/:@+=-]*) return 1 ;; esac; }
 q() { printf "'%s'" "$1"; }
-remote=$(git remote -v | awk '$2 ~ /github\.com[:\/]wubbl0rz\/zfs-tierd(\.git)?$/ && $3 == "(push)" { print $1; exit }')
-branch=$(git branch --show-current)
 mkdir_probe=.
 [ ! -d "$outbase" ] || mkdir_probe=$outbase
 case $outbase in /*) outabs=$outbase ;; *) outabs=$(pwd)/$outbase ;; esac
@@ -267,11 +396,19 @@ if [ "${free:-0}" -lt 1048576 ]; then
 	err "only $space in $mkdir_probe: a release needs about 0.5 GB" "free some space"
 fi
 outline=$out
-[ ! -e "$out" ] || outline="$out (replaced)"
+[ -n "$tag" ] || outline="$outbase/<version>"
+[ -z "$tag" ] || [ ! -e "$out" ] || outline="$out (replaced)"
 
 # --- the checks in the build container, at HEAD; the repository key ---
 # One image for the repository steps, removed on every exit.
+# undo: the commands that take back the commit and the tag made here.
+undo=
 cleanup() {
+	c_st=$?
+	if [ "$c_st" -ne 0 ] && [ -n "$undo" ]; then
+		echo "undo what release.sh did here: $undo" >&2
+		[ -z "${tag_made:-}" ] || echo "or go on with $tag: run tools/release.sh again" >&2
+	fi
 	[ -z "${log:-}" ] || rm -f "$log"
 	[ -z "${work:-}" ] || rm -rf "$work"
 	[ -z "${signdir:-}" ] || rm -rf "$signdir"
@@ -316,11 +453,13 @@ if [ -n "$final" ]; then
 	repoline="apt: the new .debs and those of ${o:-no older release} (older tags here; one not released on GitHub is skipped), built in a container without network, signed on your machine with SHA256SUMS"
 elif [ -n "$pre" ]; then
 	repoline="none: a pre-release is not in the apt repository"
-else
+elif [ -n "$build_only" ]; then
 	repoline="none (--build-only)"
+else
+	repoline="apt for a final release, none for a pre-release"
 fi
 
-echo "release $tag${build_only:+ (--build-only, not signed)}"
+echo "release ${tag:-(no version yet)}${build_only:+ (--build-only, not signed)}"
 [ -n "$build_only" ] || echo "  tag        ${tagline:-$tag}"
 echo "  tree       $tree"
 [ -n "$build_only" ] || echo "  notes      CHANGELOG.md ${notes_from:-?}"
@@ -334,16 +473,40 @@ if [ -n "$errs" ]; then
 	exit 1
 fi
 [ -z "$dry" ] || exit 0
-if [ -n "$yes" ] || [ -n "$build_only" ]; then
+[ -n "$tag" ] || die "no version"
+if [ -n "$build_only" ]; then
 	:
+elif [ -n "$yes" ]; then
+	echo "go on: yes (--yes)"
 elif [ -t 0 ]; then
 	printf 'go on? [y/N] '
 	read -r a || a=
 	case $a in y | Y | yes) ;; *) die "stopped: nothing done" ;; esac
 else
 	die "go on? · no terminal to answer: pass --yes (nothing done)" \
-		"tools/release.sh --yes $version builds, then waits for the signatures"
+		"tools/release.sh --yes $version goes on to the tag, the build and the signatures"
 fi
+
+# --- the changelog commit and the tag, here only ---
+tag_made=
+if [ -n "$changelog_new" ]; then
+	awk -v head="## $version - $date" '
+		!done && $0 == "## Unreleased" { print; print ""; print head; done = 1; next }
+		{ print }' CHANGELOG.md >CHANGELOG.md.new
+	mv CHANGELOG.md.new CHANGELOG.md
+	undo="git checkout -- CHANGELOG.md"
+	git commit -q -m "CHANGELOG: $version" -- CHANGELOG.md || die "git commit failed (above)"
+	undo="git reset --keep HEAD^"
+	echo "CHANGELOG.md: \"## Unreleased\" is \"## $version - $date\" now (commit $(git rev-parse --short HEAD), here only)"
+fi
+if [ -n "$tag_new" ]; then
+	git tag -a "$tag" -m "zfs-tierd $version" || die "git tag failed (above)"
+	tag_made=1
+	undo="git tag -d $tag${undo:+; $undo}"
+	echo "tagged $tag at HEAD ($(git rev-parse --short HEAD)), here only"
+fi
+head=$(git rev-parse HEAD)
+head_short=$(git rev-parse --short HEAD)
 
 # --- the build ---
 epoch=$(git log -1 --format=%ct HEAD)
@@ -368,7 +531,7 @@ if [ -n "$build_only" ]; then
 	exit 0
 fi
 {
-	section "${notes_from#\#\# }"
+	section "$notes_sec"
 	printf '\n---\n\nAll changes: [CHANGELOG.md](%s/blob/%s/CHANGELOG.md)\n' "$homepage" "$tag"
 } >"$out/NOTES.md"
 
@@ -557,16 +720,11 @@ flag=
 [ -z "$pre" ] || flag=" --prerelease"
 r=$(q "${remote:-origin}")
 echo
-echo "nothing is tagged or pushed. To publish:"
+echo "nothing is pushed. To publish:"
 echo
-echo "1. the tag and the branch, where you push from (here: $(pwd)):"
+echo "1. the branch and the tag $tag (HEAD $head_short), where you push from (here: $(pwd)):"
 echo
-if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-	echo "    git push $r${branch:+ $(q "$branch")} $tag"
-else
-	echo "    git tag -a $tag -m 'zfs-tierd $version' $head"
-	echo "    git push $r${branch:+ $(q "$branch")} $tag"
-fi
+echo "    git push $r${branch:+ $(q "$branch")} $tag"
 echo
 echo "2. the release on GitHub, on the machine with your gh login (scp from $via):"
 echo
