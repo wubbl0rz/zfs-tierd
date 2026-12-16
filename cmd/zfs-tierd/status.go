@@ -130,7 +130,12 @@ func parseShow(b []byte) map[string]string {
 // the daemon and the schedule; with days > 0 also the runs of the last
 // days days. Exit 1 if a state file cannot be read.
 func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, lockPath string, days int, verbose bool) int {
-	src := statusSources{
+	return statusWith(ctx, log, out, cfg, statusSourcesFor(log, c, lockPath), days, verbose, time.Now())
+}
+
+// statusSourcesFor are the readers of status on the system.
+func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSources {
+	return statusSources{
 		special:  func(ctx context.Context, pool string) (mover.Special, error) { return readSpecial(ctx, c, pool) },
 		windows:  c.OpenWindows,
 		markers:  c.Markers,
@@ -138,7 +143,6 @@ func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 		holder:   func(p string) (int, bool) { return runActive(log, p) },
 		lockPath: lockPath,
 	}
-	return statusWith(ctx, log, out, cfg, src, days, verbose, time.Now())
 }
 
 // statusWith is status with the readers src at now.
@@ -150,6 +154,11 @@ func statusWith(ctx context.Context, log *slog.Logger, out *ui.Out, cfg *config.
 	} else {
 		logStatus(log, si)
 	}
+	return statusExit(log, si)
+}
+
+// statusExit logs the state files that could not be read: exit 1.
+func statusExit(log *slog.Logger, si *statusInfo) int {
 	for _, err := range si.errs {
 		log.Error("cannot read the state", "err", err)
 	}

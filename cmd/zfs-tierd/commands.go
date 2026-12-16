@@ -58,6 +58,7 @@ var (
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
 	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands or of COMMAND"}
 	flagDays      = flagSpec{name: "days", arg: "N", desc: "list the runs and count the emergency runs of the last N days", values: "1 7 30"}
+	flagShort     = flagSpec{name: "short", desc: "one line per pool"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
 	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
 		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}
@@ -259,9 +260,9 @@ emergency runs, the daemon and the next window. Change nothing.`,
 		examples: []string{
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",
-			"zfs-tierd status -v         # also list the paths moved to the SSD",
+			"zfs-tierd status --short    # for MOTD, tmux or a status bar",
 		},
-		flags: []flagSpec{flagDays, flagVerbose},
+		flags: []flagSpec{flagDays, flagVerbose, flagShort},
 	},
 	{
 		name:  "daemon",

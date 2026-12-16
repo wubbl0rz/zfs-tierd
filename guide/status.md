@@ -29,6 +29,7 @@ directory; it runs no `zdb` and reads no files of the datasets.
 
 - `--days N`: list the runs and count the emergency runs of the last N days
 - `-v, --verbose`: list every file
+- `--short`: one line per pool
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -79,6 +80,29 @@ path with its window. No size: status does not look at the paths.
 A keep list that cannot be read is one warning; the nightly runs ignore
 it too.
 
+## Short
+
+```
+$ zfs-tierd status --short
+tank: SSD 62%, last run ok 41G, next Thu 17 Dec 02:00
+fast: SSD 97%, full, last run failed, daemon failed
+```
+
+One line per pool for MOTD, tmux or a status bar: the SSD fill in
+percent of the data limit, the last run's result and moved size, and
+the next window. The same data and exit status as `status`, the same
+lines in a pipe and on a terminal, in every `--log-format`.
+
+Trouble shows as words on the line:
+
+- `full`: no room left on the SSD (`SSD FULL` is `full`).
+- `last run partial`, `last run failed`.
+- `daemon failed`, `daemon not running` instead of the next window.
+- `open window`, `correction marker`, `unfinished night`.
+- `state unreadable`: a state file cannot be read (exit status 1).
+
+`--short` excludes `--days` and `-v`: neither changes the line.
+
 ## Results
 
 The history (`runs.jsonl` in the state directory) keeps the last 200
@@ -102,6 +126,7 @@ one run; its after hook gets the same result and counts (see
 zfs-tierd status
 zfs-tierd status --days 7   # also list the runs of a week
 zfs-tierd status -v         # also list the paths moved to the SSD
+zfs-tierd status --short    # for MOTD, tmux or a status bar
 zfs-tierd status --log-format json
 ```
 

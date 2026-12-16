@@ -3,11 +3,16 @@
 ## Unreleased
 
 - Sizes are written as ZFS writes them, everywhere: `1.20G`, `505M`,
-  `512B`, `0B` like `zfs list` (was `1.2 GiB`), `512M` in `config`,
+  `512B`, `0B` like `zfs list` (was `1.2 GiB`), recordsize and
+  special_small_blocks like `zfs get` (`0`, `512`, `4K`), `512M` in `config`,
   `config get` and `config set` (was `512MiB`). The config takes sizes
   only in the form of `zfs set`: `512M`, `1.5G`, `4096`; `512MiB`,
   `512MB` or `512 M` is an error (`line 22: batch.max_bytes: 512MiB,
   write it as 512M`). Change such values with `zfs-tierd config edit`.
+- `status --short`: one line per pool for MOTD, tmux or a status bar
+  (`tank: SSD 62%, last run ok 41G, next Thu 17 Dec 02:00`);
+  trouble shows as words on the line (`full`, `last run failed`,
+  `daemon failed`, `open window`, `state unreadable`).
 - Shorter messages without explaining asides (STYLE rule 8):
   `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
   `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`
