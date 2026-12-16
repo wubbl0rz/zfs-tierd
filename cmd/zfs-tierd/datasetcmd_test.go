@@ -88,6 +88,7 @@ datasets:
 			"tiertest/big/c     yes      16M        24h      any        -             move             part of the tree of tiertest/big\n" +
 			"\n" +
 			"tiertest/big/c: part of the tree of tiertest/big\n" +
+			"  zfs-tierd dataset remove tiertest/big/c\n" +
 			"  zfs-tierd dataset add tiertest/big\n\n",
 	} {
 		if !strings.Contains(stdout, w) {
@@ -268,6 +269,25 @@ func TestDatasetAddRefuses(t *testing.T) {
 		strings.Contains(stderr, "zfs-tierd dataset add") {
 		t.Errorf("rc %d\n%s", rc, stderr)
 	}
+
+	// A configured member of the tree would overlap with it: removed first.
+	path = writeConfigFile(t, "datasets:\n  - name: tiertest/data/subvol-102-disk-0\n", 0o600)
+	rc, _, stderr = runCmd(t, poolFake(t), path, "dataset add", "tiertest/data/subvol-101-disk-0")
+	if rc != 1 || !strings.Contains(stderr, "error: tiertest/data/subvol-101-disk-0: part of the tree of tiertest/data\n"+
+		"  zfs-tierd dataset remove tiertest/data/subvol-102-disk-0\n  zfs-tierd dataset add tiertest/data\n") {
+		t.Errorf("rc %d\n%s", rc, stderr)
+	}
+
+	// The root itself is refused too: adding it would overlap.
+	cfg := "datasets:\n  - name: tiertest/data/subvol-102-disk-0\n"
+	path = writeConfigFile(t, cfg, 0o600)
+	f = poolFake(t)
+	rc, _, stderr = runCmd(t, f, path, "dataset add", "--yes", "tiertest/data")
+	if b, _ := os.ReadFile(path); rc != 1 || string(b) != cfg || !strings.Contains(stderr, "error: tiertest/data: tiertest/data/subvol-102-disk-0 is in its tree\n"+
+		"  zfs-tierd dataset remove tiertest/data/subvol-102-disk-0\n  zfs-tierd dataset add tiertest/data\n") {
+		t.Errorf("rc %d\n%s\n%s", rc, stderr, b)
+	}
+	noZFSChange(t, f)
 }
 
 // A dataset that only lacks special_small_blocks: without a terminal

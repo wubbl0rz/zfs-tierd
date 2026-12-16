@@ -323,6 +323,19 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		d := sc.find(n)
 		if d != nil && d.state != stateHidden {
+			if inner := configuredIn(d, f.configured); len(inner) > 0 {
+				refused++
+				verb := "is"
+				if len(inner) > 1 {
+					verb = "are"
+				}
+				attrs := []any{"dataset", n}
+				for _, fix := range treeFixes(d, f.configured) {
+					attrs = append(attrs, "fix", fix)
+				}
+				log.Error(joinNames(inner)+" "+verb+" in its tree", attrs...)
+				continue
+			}
 			add = append(add, n)
 			if d.state == stateSettable {
 				toSet = append(toSet, d)

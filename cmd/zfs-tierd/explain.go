@@ -101,11 +101,13 @@ type explainer struct {
 
 // outsideReason says why the mover never looks at a path: key is the
 // stable reason of --json, why its words, ds the dataset that holds it
-// ("" if none) and fix the one command that changes it ("" if none).
+// ("" if none) and fix the one command that changes it ("" if none),
+// then the commands to run after it.
 // notNow: the reason passes (a run in progress, a skipped pool);
 // journal is the window journal of a run in progress.
 type outsideReason struct {
 	key, why, ds, fix string
+	then              []string
 	notNow            bool
 	journal           string
 }
@@ -253,13 +255,14 @@ func (x *explainer) disabledOf(ctx context.Context, arg string) string {
 
 // outside shows a path the mover never looks at and why.
 func (x *explainer) outside(arg string, r outsideReason) {
-	why, ds, fix := r.why, r.ds, r.fix
+	why, ds := r.why, r.ds
+	fixes := slices.DeleteFunc(append([]string{r.fix}, r.then...), func(f string) bool { return f == "" })
 	label, kind := "never moved", "never_moved"
 	if r.notNow {
 		label, kind = "not now", "not_now"
 	}
 	if x.js != nil {
-		x.js.add(explainOutsideDoc{Path: arg, Kind: kind, Reason: r.key, Detail: why, Dataset: optString(ds), Fix: optString(fix)})
+		x.js.add(explainOutsideDoc{Path: arg, Kind: kind, Reason: r.key, Detail: why, Dataset: optString(ds), Fix: optString(strings.Join(fixes, " && "))})
 		return
 	}
 	if x.out == nil {
@@ -270,8 +273,8 @@ func (x *explainer) outside(arg string, r outsideReason) {
 		if r.journal != "" {
 			attrs = append(attrs, "journal", r.journal)
 		}
-		if fix != "" {
-			attrs = append(attrs, "fix", fix)
+		for _, f := range fixes {
+			attrs = append(attrs, "fix", f)
 		}
 		x.log.Info(label, attrs...)
 		return
@@ -284,8 +287,12 @@ func (x *explainer) outside(arg string, r outsideReason) {
 	if r.journal != "" {
 		lines = append(lines, [2]string{"journal", r.journal})
 	}
-	if fix != "" {
-		lines = append(lines, [2]string{"fix", fix})
+	for i, f := range fixes {
+		k := "fix"
+		if i > 0 {
+			k = ""
+		}
+		lines = append(lines, [2]string{k, f})
 	}
 	printPairs(x.out, lines)
 }
@@ -325,7 +332,7 @@ func (x *explainer) whyOutside(ctx context.Context, arg string) outsideReason {
 	var fixes []string
 	r.why, fixes = sc.whyNotAdd(src, x.cfg.Names())
 	if len(fixes) > 0 {
-		r.fix = fixes[0]
+		r.fix, r.then = fixes[0], fixes[1:]
 	}
 	return r
 }
