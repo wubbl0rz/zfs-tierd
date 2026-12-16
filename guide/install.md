@@ -29,19 +29,24 @@ apt install -t trixie-backports zfsutils-linux zfs-dkms
 ### The repository
 
 ```
+apt update && apt install ca-certificates curl
 install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://wubbl0rz.github.io/zfs-tierd/zfs-tierd.gpg -o /etc/apt/keyrings/zfs-tierd.gpg
-echo 'deb [signed-by=/etc/apt/keyrings/zfs-tierd.gpg] https://wubbl0rz.github.io/zfs-tierd/ ./' > /etc/apt/sources.list.d/zfs-tierd.list
-apt update
-apt install zfs-tierd
+curl -fsSLo /etc/apt/keyrings/zfs-tierd.asc https://wubbl0rz.github.io/zfs-tierd/zfs-tierd.asc
+tee /etc/apt/sources.list.d/zfs-tierd.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://wubbl0rz.github.io/zfs-tierd/
+Suites: ./
+Signed-By: /etc/apt/keyrings/zfs-tierd.asc
+EOF
+apt update && apt install zfs-tierd
 ```
 
-The key's fingerprint is `FINGERPRINT-TO-BE-FILLED-IN`; compare it with
-`gpg --show-keys /etc/apt/keyrings/zfs-tierd.gpg`. The key is also in
-the source tree (`deploy/apt/zfs-tierd.asc`). It never leaves the
-maintainer's machine. Each release is built from its tag in a
-container, reproducibly: the same tag gives the same files, bit for
-bit. GitHub only checks the signatures before it publishes the
+The key's fingerprint is `B735D2CC447D7990B194DF6DD57995D272BD46AC`;
+compare it with `gpg --show-keys /etc/apt/keyrings/zfs-tierd.asc`.
+The key is also in the source tree (`deploy/apt/zfs-tierd.asc`). It
+never leaves the maintainer's machine. Each release is built from its
+tag in a container, reproducibly: the same tag gives the same files,
+bit for bit. GitHub only checks the signatures before it publishes the
 repository. The repository holds the last five releases; release
 candidates are only on the release page.
 
@@ -83,7 +88,8 @@ standalone tarballs and `SHA256SUMS`, signed with the repository key
 (`SHA256SUMS.asc`):
 
 ```
-gpgv --keyring /etc/apt/keyrings/zfs-tierd.gpg SHA256SUMS.asc SHA256SUMS
+curl -fsSLO https://wubbl0rz.github.io/zfs-tierd/zfs-tierd.gpg
+gpgv --keyring ./zfs-tierd.gpg SHA256SUMS.asc SHA256SUMS
 ```
 
 ### A .deb by hand

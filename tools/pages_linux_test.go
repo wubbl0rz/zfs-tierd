@@ -357,7 +357,7 @@ func TestRepoKey(t *testing.T) {
 	write(t, filepath.Join(b.tools, "guide/install.md"), "fingerprint FINGERPRINT-TO-BE-FILLED-IN\n", 0o644)
 	out, err := b.run(t, "repo.sh", "--key")
 	mustFail(t, out, err, "guide/install.md does not show the key's fingerprint "+testFpr)
-	copyFile(t, "deploy/apt/zfs-tierd.asc", filepath.Join(b.tools, "deploy/apt/zfs-tierd.asc"), 0o644)
+	write(t, filepath.Join(b.tools, "deploy/apt/zfs-tierd.asc"), "Placeholder: no key yet.\n", 0o644)
 	out, err = b.run(t, "repo.sh", "--key")
 	mustFail(t, out, err, "deploy/apt/zfs-tierd.asc holds no public key, or more than one (the placeholder?)")
 	write(t, filepath.Join(b.tools, "deploy/apt/zfs-tierd.asc"), fakePubKey(testFpr)+fakePubKey(otherFpr), 0o644)
@@ -379,7 +379,7 @@ func TestInstallStepsMatchIndex(t *testing.T) {
 	if i < 0 || j < i {
 		t.Fatalf("no <pre> in index.html:\n%s", page)
 	}
-	steps := strings.ReplaceAll(page[i+len("<pre>\n"):j], "&gt;", ">")
+	steps := strings.NewReplacer("&gt;", ">", "&lt;", "<", "&amp;", "&").Replace(page[i+len("<pre>\n") : j])
 	guide := string(read(t, "../guide/install.md"))
 	if !strings.Contains(guide, "```\n"+steps+"```\n") {
 		t.Errorf("guide/install.md does not have the steps of index.html:\n%s", steps)

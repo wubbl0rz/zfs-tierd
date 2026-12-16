@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -120,6 +121,9 @@ type sandbox struct {
 	dir, repo, bin, log, gh string
 }
 
+// installFpr: the fingerprint in guide/install.md, real or the placeholder.
+var installFpr = regexp.MustCompile("(fingerprint is `)([0-9A-F]{40}|FINGERPRINT-TO-BE-FILLED-IN)")
+
 // newSandbox: a repo with the release tools, a key whose fingerprint
 // guide/install.md shows, a CHANGELOG.md with two entries under
 // Unreleased and a section 9.9.8, and a bin folder of real tools and
@@ -143,9 +147,10 @@ func newSandbox(t *testing.T) *sandbox {
 		copyFile(t, f, filepath.Join(r, f), 0o644)
 	}
 	write(t, filepath.Join(r, "deploy/apt/zfs-tierd.asc"), fakePubKey(testFpr), 0o644)
-	install := strings.Replace(string(read(t, "../guide/install.md")), "FINGERPRINT-TO-BE-FILLED-IN", testFpr, 1)
+	// The real key's fingerprint (or the placeholder) becomes the fake key's.
+	install := installFpr.ReplaceAllString(string(read(t, "../guide/install.md")), "${1}"+testFpr)
 	if !strings.Contains(install, testFpr) {
-		t.Fatal("guide/install.md has no FINGERPRINT-TO-BE-FILLED-IN")
+		t.Fatal("guide/install.md shows no fingerprint")
 	}
 	write(t, filepath.Join(r, "guide/install.md"), install, 0o644)
 	write(t, filepath.Join(r, "CHANGELOG.md"), sandboxChangelog, 0o644)

@@ -285,7 +285,9 @@
   release carries `SHA256SUMS.asc`. `tools/release.sh` without a
   version releases HEAD's tag or suggests the next versions (counting
   GitHub's latest release); after "go on?" it dates `## Unreleased`,
-  commits `CHANGELOG: X.Y.Z` and tags, here only. Unit:
+  commits `CHANGELOG: X.Y.Z` and tags, here only. The repository key is
+  `B735D2CC447D7990B194DF6DD57995D272BD46AC`; the install steps write a
+  deb822 `zfs-tierd.sources` with the key as `zfs-tierd.asc`. Unit:
   `TimeoutStartSec=4min`, `KillMode=mixed`. Package: `apt remove` runs
   `zfs-tierd recover`; a dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.

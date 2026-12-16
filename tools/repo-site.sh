@@ -38,7 +38,7 @@ minzfs() {
 
 # index FINGERPRINT DIR: the start page of the repository in DIR.
 index() {
-	cat <<EOF
+	cat <<HTML
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -52,17 +52,22 @@ index() {
 (Debian 13 with trixie-backports, Ubuntu 26.04 LTS, Proxmox VE 9). They need
 zfsutils-linux $(minzfs) or newer. Details: <a href="$homepage/blob/HEAD/guide/install.md">guide/install.md</a>.</p>
 <pre>
+apt update &amp;&amp; apt install ca-certificates curl
 install -d -m 0755 /etc/apt/keyrings
-curl -fsSL ${repo_url}zfs-tierd.gpg -o /etc/apt/keyrings/zfs-tierd.gpg
-echo 'deb [signed-by=/etc/apt/keyrings/zfs-tierd.gpg] $repo_url ./' &gt; /etc/apt/sources.list.d/zfs-tierd.list
-apt update
-apt install zfs-tierd
+curl -fsSLo /etc/apt/keyrings/zfs-tierd.asc ${repo_url}zfs-tierd.asc
+tee /etc/apt/sources.list.d/zfs-tierd.sources &gt;/dev/null &lt;&lt;'EOF'
+Types: deb
+URIs: $repo_url
+Suites: ./
+Signed-By: /etc/apt/keyrings/zfs-tierd.asc
+EOF
+apt update &amp;&amp; apt install zfs-tierd
 </pre>
 <p>Signing key fingerprint: <code>$1</code>
 (<a href="zfs-tierd.asc">zfs-tierd.asc</a>, <a href="zfs-tierd.gpg">zfs-tierd.gpg</a>).</p>
 <p>Versions here:</p>
 <ul>
-EOF
+HTML
 	for f in "$2"/*.deb; do
 		[ -f "$f" ] && echo "<li><a href=\"${f##*/}\">${f##*/}</a></li>"
 	done
