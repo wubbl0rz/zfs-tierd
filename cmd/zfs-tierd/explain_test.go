@@ -66,7 +66,7 @@ func TestExplainWords(t *testing.T) {
 
 	young := mover.Explained{Member: m, File: file(now.Add(-time.Hour)), SSD: 4 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung}
 	v := x.verdict(d, young)
-	if got, want := nextText(v), "stays on the SSD: younger than min_age (2d)"; got != want {
+	if got, want := nextText(v), "stays: young, changed Tue 15 Dec 18:00"; got != want {
 		t.Errorf("young: %q, want %q", got, want)
 	}
 	if want := time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local); !v.at.Equal(want) || v.next {
@@ -87,7 +87,7 @@ func TestExplainWords(t *testing.T) {
 		t.Errorf("pinned on the HDDs: %q, want %q", got, want)
 	}
 	pinned = mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"}
-	if got, want := nextText(x.verdict(d, pinned)), `stays on the SSD: pinned by "*.db"`; got != want {
+	if got, want := nextText(x.verdict(d, pinned)), "stays: pinned"; got != want {
 		t.Errorf("pinned: %q, want %q", got, want)
 	}
 
@@ -95,7 +95,7 @@ func TestExplainWords(t *testing.T) {
 	kept := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipKept,
 		Kept: &mover.KeepEntry{Path: "/tank/data/proj", Until: until}}
 	v = x.verdict(d, kept)
-	if got, want := v.stay, "kept by move --to ssd /tank/data/proj"; got != want {
+	if got, want := v.stay, "held on SSD"; got != want {
 		t.Errorf("kept: %q, want %q", got, want)
 	}
 	if want := time.Date(2026, 12, 21, 2, 0, 0, 0, time.Local); !v.at.Equal(want) {
@@ -109,7 +109,7 @@ func TestExplainWords(t *testing.T) {
 	}
 
 	snap := mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipSharedSnapshot, SharedWith: "tank/data@daily"}
-	if got, want := x.verdict(d, snap).stay, "shared with snapshot tank/data@daily"; got != want {
+	if got, want := x.verdict(d, snap).stay, "shared_with_snapshot"; got != want {
 		t.Errorf("snapshot: %q, want %q", got, want)
 	}
 
@@ -146,7 +146,7 @@ func TestDirSum(t *testing.T) {
 		t.Errorf("sum: %+v", sum)
 	}
 	order := sum.stayOrder()
-	if len(order) != 2 || order[0] != "younger than min_age (24h)" || order[1] != `pinned by "*.db"` {
+	if len(order) != 2 || order[0] != "young" || order[1] != "pinned" {
 		t.Fatalf("stays: %q", order)
 	}
 	// The file changed 20 h ago is old enough at the window start
@@ -156,6 +156,105 @@ func TestDirSum(t *testing.T) {
 	}
 	if len(sum.list) != 0 {
 		t.Error("files listed without --verbose")
+	}
+}
+
+// One line per reason in the summary of a directory, the run-once word
+// as its label: when young files first move, that pinned files and data
+// in metadata never move, until when held files stay.
+func TestExplainDirLines(t *testing.T) {
+	now := time.Date(2026, 12, 15, 19, 0, 0, 0, time.Local)
+	s, _ := config.ParseSchedule("02:00-06:00")
+	var o bytes.Buffer
+	x := &explainer{out: ui.New(&o, &o, false, false, false), cfg: &config.Config{Schedule: s}, now: now}
+	d := config.Dataset{Name: "tank/data", Rules: config.Rules{MinAge: config.Duration(24 * time.Hour)}}
+	m := &mover.Member{Name: "tank/data", Mountpoint: "/tank/data"}
+	f := func(ctime time.Time) *scan.File { return &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: ctime} }
+	old := now.Add(-72 * time.Hour)
+	sum := &dirSum{}
+	for _, e := range []mover.Explained{
+		{Member: m, File: f(now.Add(-time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung},
+		{Member: m, File: f(now.Add(-20 * time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung},
+		{Member: m, File: f(now.Add(-time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung},
+		{Member: m, File: f(old), SSD: 3 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"},
+		{Member: m, File: f(old), Action: mover.ActSkip, Reason: mover.SkipInMetadata},
+		{Member: m, File: f(old), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipKept,
+			Kept: &mover.KeepEntry{Path: "/tank/data/a", Until: now.Add(48 * time.Hour)}},
+		{Member: m, File: f(old), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipKept,
+			Kept: &mover.KeepEntry{Path: "/tank/data/b", Until: now.Add(24 * time.Hour)}},
+	} {
+		sum.add(x.verdict(d, e))
+	}
+	x.showDir("/tank/data/x", mover.TargetItem{IsDir: true, Member: "tank/data"}, d, sum, newWrites{})
+	want := `/tank/data/x/
+  files        7, 7.0 MiB
+  where        8.0 MiB on the SSD, 0 B on the HDDs
+  next run     nothing to move
+  young        3 files, 3.0 MiB, first move Wed 16 Dec 02:00
+  held on SSD  2 files, 2.0 MiB, until Thu 17 Dec 02:00 (first)
+  in metadata  1 file, never move
+  pinned       1 file, 3.0 MiB, never move
+  dataset      tank/data
+`
+	if got := o.String(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// The verdict of one file: the run-once word, the ctime only for a young
+// file, and when it moves.
+func TestExplainFileLines(t *testing.T) {
+	now := time.Date(2026, 12, 15, 19, 0, 0, 0, time.Local)
+	s, _ := config.ParseSchedule("02:00-06:00")
+	d := config.Dataset{Name: "tank/data", Rules: config.Rules{MinAge: config.Duration(24 * time.Hour)}}
+	m := &mover.Member{Name: "tank/data", Mountpoint: "/tank/data"}
+	nw := newWrites{ssb: 1 << 20, recordsize: 128 << 10, known: true}
+	for _, tc := range []struct {
+		e    mover.Explained
+		want string
+	}{
+		{mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: time.Date(2026, 12, 15, 17, 20, 0, 0, time.Local), Blksize: 128 << 10},
+			SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung}, `/tank/data/a
+  where       SSD, 1.0 MiB
+  next run    stays: young, changed Tue 15 Dec 17:20
+  moves       Thu 17 Dec 02:00
+  dataset     tank/data
+  new writes  SSD
+`},
+		{mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: now.Add(-72 * time.Hour), Blksize: 4 << 20},
+			SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"}, `/tank/data/a
+  where       SSD, 1.0 MiB
+  next run    stays: pinned
+  dataset     tank/data
+  new writes  HDDs: block size 4M > special_small_blocks 1M
+`},
+	} {
+		var o bytes.Buffer
+		x := &explainer{out: ui.New(&o, &o, false, false, false), cfg: &config.Config{Schedule: s}, now: now}
+		x.showFile("/tank/data/a", d, tc.e, nw)
+		if got := o.String(); got != tc.want {
+			t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+		}
+	}
+}
+
+// Where new writes go: the SSD, the HDDs when blocks are larger than
+// special_small_blocks (ZFS short sizes), the HDDs when the SSD is full.
+func TestNewWritesText(t *testing.T) {
+	for _, tc := range []struct {
+		n     newWrites
+		block uint64
+		want  string
+	}{
+		{newWrites{ssb: 1 << 20, recordsize: 128 << 10, known: true}, 0, "SSD"},
+		{newWrites{ssb: 1 << 20, recordsize: 4 << 20, known: true}, 0, "HDDs: recordsize 4M > special_small_blocks 1M"},
+		{newWrites{ssb: 512 << 10, recordsize: 128 << 10, known: true}, 16 << 20, "HDDs: block size 16M > special_small_blocks 512K"},
+		{newWrites{ssb: 1 << 20, recordsize: 128 << 10, full: true, known: true}, 0, "HDDs: SSD full"},
+		{newWrites{}, 0, ""},
+	} {
+		if got := tc.n.text(tc.block); got != tc.want {
+			t.Errorf("%+v %d: %q, want %q", tc.n, tc.block, got, tc.want)
+		}
 	}
 }
 

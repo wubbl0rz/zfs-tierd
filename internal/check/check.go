@@ -933,10 +933,10 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 }
 
 // scanFindings reports what check --full finds in the scanned members
-// with the messages of the plan log: files matched per pinned pattern and
-// patterns that match nothing, pinned files that do not fit the special
-// class (by their size; the plan counts the inventory's bytes) and files
-// with a ctime in the future.
+// with the messages of the plan log: pinned patterns that match nothing,
+// pinned files that do not fit the special class (by their size; the
+// plan counts the inventory's bytes) and files with a ctime in the
+// future.
 func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.Special, r *Report) {
 	add := func(m mover.PatternMsg) {
 		f := r.add(m.Level, d.Name, m.Text, m.Attrs...)
@@ -1111,7 +1111,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	if props["keystatus"].Value == "unavailable" {
 		f := r.add(slog.LevelWarn, name, "locked (key not loaded), skipped")
 		f.Fix = []string{unlockFix(name, props)}
-		f.Short = "locked, load the key first"
+		f.Short = "locked"
 		usable = false
 	} else if props["mounted"].Value != "yes" {
 		f := r.add(slog.LevelWarn, name, "not mounted, skipped")

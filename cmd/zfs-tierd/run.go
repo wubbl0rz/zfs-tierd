@@ -893,6 +893,10 @@ func logPlanError(log *slog.Logger, msg, dataset string, err error) {
 		log.Error(kmsg, append([]any{"dataset", dataset}, attrs...)...)
 		return
 	}
+	if w := (*mover.WindowOpenError)(nil); errors.As(err, &w) {
+		log.Error(mover.WindowOpenMsg, "dataset", dataset, "fix", mover.WindowOpenFix)
+		return
+	}
 	log.Error(msg, "dataset", dataset, "err", err)
 }
 

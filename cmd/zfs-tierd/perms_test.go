@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"zfs-tierd/internal/logx"
 )
 
 // TestMain lets the user running the unit tests own their scratch
@@ -89,5 +91,21 @@ func TestAllowUnsafePaths(t *testing.T) {
 	allowUnsafePaths = false
 	if _, err := readConfig(p, state); err == nil {
 		t.Error("unsafe config accepted without the flag")
+	}
+}
+
+// A config that cannot be parsed: the parser's message with the path,
+// config edit as the fix, with or without a terminal.
+func TestInvalidConfigFix(t *testing.T) {
+	path := writeConfigFile(t, "datasets:\n  - name: tank/a\n  x: y: z\n", 0o600)
+	cfg, ok := loadConfig(slog.New(slog.DiscardHandler), path, t.TempDir())
+	if ok || cfg != nil {
+		t.Fatal("invalid config loaded")
+	}
+	var b bytes.Buffer
+	loadConfig(slog.New(logx.NewPretty(&b, slog.LevelWarn, false)), path, t.TempDir())
+	if got := b.String(); !strings.HasPrefix(got, "error: "+path+": yaml: line ") ||
+		!strings.HasSuffix(got, "\n  zfs-tierd config edit\n") || strings.Count(got, "\n") != 2 {
+		t.Errorf("got\n%s", got)
 	}
 }

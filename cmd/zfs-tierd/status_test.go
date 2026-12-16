@@ -74,7 +74,7 @@ func TestStatusFresh(t *testing.T) {
 tank  30% of 100.0 GiB  after 2 nights  after 2 nights  after 3 nights  none
 
 last run:  no run recorded yet
-daemon:    not running (no zfs-tierd.service; see the install guide)
+daemon:    not running, no zfs-tierd.service
 schedule:  02:00-06:00, next window Wed 16 Dec 02:00
 datasets:  2 (1 disabled)
 `
@@ -264,9 +264,9 @@ func TestStatusDaemonLine(t *testing.T) {
 			attrs: `daemon=failed fix="journalctl -u zfs-tierd -n 50" schedule=`},
 		{show: "LoadState=loaded\nActiveState=active\nStatusText=idle, next run 02:00\n", line: "active: idle, next run 02:00",
 			attrs: `daemon="active: idle, next run 02:00" schedule=`},
-		{show: "LoadState=not-found\nActiveState=inactive\n", line: "not running (no zfs-tierd.service; see the install guide)",
+		{show: "LoadState=not-found\nActiveState=inactive\n", line: "not running, no zfs-tierd.service",
 			attrs: `daemon="not running" unit=none schedule=`},
-		{err: exec.ErrNotFound, line: "not running (no zfs-tierd.service; see the install guide)",
+		{err: exec.ErrNotFound, line: "not running, no zfs-tierd.service",
 			attrs: `daemon="not running" unit=none schedule=`},
 		{err: exec.ErrNotFound, running: true, line: "running (pid 7)", attrs: `daemon="running (pid 7)" schedule=`},
 		{err: errors.New("timeout"), line: "not running", attrs: `daemon="not running" schedule=`},
@@ -299,7 +299,7 @@ func writeKeep(t *testing.T, cfg *config.Config, now time.Time, es ...mover.Keep
 	}
 }
 
-// The paths moved to the SSD by hand: one line with the first window
+// The paths held on the SSD: one line with the first window
 // after an entry expires, every path with -v, the same facts in the log;
 // expired entries are not counted.
 func TestStatusKept(t *testing.T) {
@@ -310,14 +310,14 @@ func TestStatusKept(t *testing.T) {
 		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/iso", Inode: 3, Until: now.Add(time.Hour)},
 		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/old", Inode: 4, Until: now.Add(-time.Minute)})
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
-	want := "\nmoved to the SSD by hand:  2 paths; first back to the HDDs on Wed 16 Dec 02:00\n"
+	want := "\nheld on SSD:  2 paths, until Wed 16 Dec 02:00 (first)\n"
 	if code != 0 || !strings.Contains(got, want) || !strings.HasSuffix(got, want[1:]) {
 		t.Errorf("code %d, want %q at the end:\n%s", code, want, got)
 	}
 	got, _ = runStatusV(t, cfg, fakeSources(), 0, true, now)
-	want = `moved to the SSD by hand:  2 paths; first back to the HDDs on Wed 16 Dec 02:00
-                           Wed 16 Dec 02:00  /tank/data/iso
-                           Sat 19 Dec 02:00  /tank/data/vm
+	want = `held on SSD:  2 paths, until Wed 16 Dec 02:00 (first)
+              Wed 16 Dec 02:00  /tank/data/iso
+              Sat 19 Dec 02:00  /tank/data/vm
 `
 	if !strings.HasSuffix(got, want) {
 		t.Errorf("-v: want at the end:\n%s\ngot:\n%s", want, got)
@@ -325,9 +325,9 @@ func TestStatusKept(t *testing.T) {
 	var buf bytes.Buffer
 	statusWith(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)), nil, cfg, fakeSources(), 0, true, now)
 	for _, w := range []string{
-		`msg="moved to the SSD by hand" paths=2 first_back_to_hdds="2026-12-16 02:00+00:00"`,
-		`msg="moved to the SSD by hand" path=/tank/data/iso back_to_hdds="2026-12-16 02:00+00:00"`,
-		`msg="moved to the SSD by hand" path=/tank/data/vm back_to_hdds="2026-12-19 02:00+00:00"`,
+		`msg="held on SSD" paths=2 first_until="2026-12-16 02:00+00:00"`,
+		`msg="held on SSD" path=/tank/data/iso until="2026-12-16 02:00+00:00"`,
+		`msg="held on SSD" path=/tank/data/vm until="2026-12-19 02:00+00:00"`,
 	} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("log lacks %q:\n%s", w, &buf)
@@ -335,14 +335,14 @@ func TestStatusKept(t *testing.T) {
 	}
 }
 
-// One date for all entries: "moved back"; one path: "1 path".
+// One date for all entries: no "(first)"; one path: "1 path".
 func TestStatusKeptOneDate(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	cfg := statusCfg(t)
 	writeKeep(t, cfg, now, mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/vm", Inode: 2,
 		Until: now.Add(2 * 24 * time.Hour)})
 	got, _ := runStatus(t, cfg, fakeSources(), 0, now)
-	if want := "moved to the SSD by hand:  1 path; moved back to the HDDs on Fri 18 Dec 02:00\n"; !strings.HasSuffix(got, want) {
+	if want := "held on SSD:  1 path, until Fri 18 Dec 02:00\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("want %q at the end:\n%s", want, got)
 	}
 }
@@ -356,7 +356,7 @@ func TestStatusKeptUnreadable(t *testing.T) {
 	}
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
 	if code != 0 || strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, `level=WARN msg="`+mover.KeepUnreadableMsg+`"`) ||
-		strings.Contains(got, "by hand") {
+		strings.Contains(got, "held on SSD") {
 		t.Errorf("code %d:\n%s", code, got)
 	}
 }

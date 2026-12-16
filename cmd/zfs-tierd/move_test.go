@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +126,8 @@ func TestMoveEstimate(t *testing.T) {
 // keeps nothing.
 func TestMoveOverview(t *testing.T) {
 	ratio := 0.5
-	cfg := &config.Config{Batch: config.Batch{MaxBytes: 32 << 20, MaxSeconds: 5, MaxOpenRatio: &ratio}}
+	sched, _ := config.ParseSchedule("02:00-06:00")
+	cfg := &config.Config{Schedule: sched, Batch: config.Batch{MaxBytes: 32 << 20, MaxSeconds: 5, MaxOpenRatio: &ratio}}
 	tg := &mover.Target{To: mover.ToHDD, Items: []mover.TargetItem{
 		{Arg: "/tank/d/dir", Dataset: "tank/d", IsDir: true}, {Arg: "tank/d", Dataset: "tank/d", Whole: true}}}
 	p := &mover.Plan{Pool: "tank"}
@@ -165,15 +167,27 @@ func TestMoveOverview(t *testing.T) {
 	if strings.Contains(s, "new writes") {
 		t.Errorf("SSD overview mentions windows:\n%s", s)
 	}
-	// min_age as written in the config, the date as everywhere else.
+	// Held until the first window after the keep entry expires, as
+	// status shows it; one line per dataset when the dates differ.
+	held := func(age time.Duration) string {
+		now := time.Now()
+		return ui.WhenAt(movesAt(cfg.Schedule, now.Add(age), now), now)
+	}
 	plans[0].d.Rules.MinAge = config.Duration(24 * time.Hour)
 	buf.Reset()
-	before := ui.When(time.Now().Add(24 * time.Hour))
+	before := held(24 * time.Hour)
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
-	after := ui.When(time.Now().Add(24 * time.Hour))
-	if s := buf.String(); !strings.Contains(s, "stays on the SSD until "+before+" (min_age 24h of tank/d)") &&
-		!strings.Contains(s, "stays on the SSD until "+after+" (min_age 24h of tank/d)") {
+	after := held(24 * time.Hour)
+	if s := buf.String(); !strings.HasSuffix(s, "\nheld on SSD until "+before+"\n") &&
+		!strings.HasSuffix(s, "\nheld on SSD until "+after+"\n") {
 		t.Errorf("SSD overview with min_age:\n%s", s)
+	}
+	two := append(plans, &planned{d: config.Dataset{Name: "tank/e", Rules: config.Rules{MinAge: config.Duration(72 * time.Hour)}}, p: &mover.Plan{Pool: "tank"}})
+	buf.Reset()
+	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, two)
+	if s := buf.String(); !strings.Contains(s, "\nheld on SSD until "+held(24*time.Hour)+": tank/d\n") ||
+		!strings.Contains(s, "\nheld on SSD until "+held(72*time.Hour)+": tank/e\n") {
+		t.Errorf("SSD overview with two min_ages:\n%s", s)
 	}
 	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2.0 MiB) to the SSD?" {
 		t.Errorf("question: %q", q)
@@ -184,12 +198,31 @@ func TestMoveOverview(t *testing.T) {
 	}
 }
 
+// The SSD fill before and after a move, in percent of the data limit,
+// once per pool, in both directions.
+func TestMoveFillLines(t *testing.T) {
+	sp := mover.Special{Size: 4 << 30, Alloc: 1 << 30, ReservePct: 25} // limit 3 GiB
+	p := &mover.Plan{Pool: "tank", SpecialSpace: sp}
+	p.Selection.Correct = []mover.Candidate{{Bytes: 512 << 20}}
+	p.Selection.Move = []mover.Candidate{{OnSSD: 768 << 20}}
+	q := &mover.Plan{Pool: "tank", SpecialSpace: sp}
+	q.Selection.Correct = []mover.Candidate{{Bytes: 256 << 20}}
+	none := &mover.Plan{Pool: "plain"}
+	plans := []*planned{{p: p}, {p: q}, {p: none}}
+	if got, want := fillLines(plans, true), []string{"SSD of tank: 33% → 58% of 3.0 GiB"}; !slices.Equal(got, want) {
+		t.Errorf("to the SSD: %q, want %q", got, want)
+	}
+	if got, want := fillLines(plans, false), []string{"SSD of tank: 33% → 8% of 3.0 GiB"}; !slices.Equal(got, want) {
+		t.Errorf("to the HDDs: %q, want %q", got, want)
+	}
+}
+
 // A target that cannot be used: the path first, the fix on its own line.
 func TestTargetErrorLine(t *testing.T) {
 	var b bytes.Buffer
 	logTargetError(slog.New(logx.NewPretty(&b, slog.LevelWarn, false)), &mover.TargetError{Arg: "/tank/projects",
-		Msg: "mountpoint of tank/projects, move it with --dataset", Fix: "zfs-tierd move --to hdd --dataset tank/projects"})
-	want := "error: /tank/projects: mountpoint of tank/projects, move it with --dataset\n" +
+		Msg: "mountpoint of tank/projects", Fix: "zfs-tierd move --to hdd --dataset tank/projects"})
+	want := "error: /tank/projects: mountpoint of tank/projects\n" +
 		"  zfs-tierd move --to hdd --dataset tank/projects\n"
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)

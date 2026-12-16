@@ -45,8 +45,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 - the pool findings of `check`, if any;
 - CAN BE ADDED: datasets in pools with a special vdev that are not
   configured. Ready ones first, then those that only lack
-  `special_small_blocks` ("dataset add asks to set it"), then the others
-  with reason and fix.
+  `special_small_blocks` (`ready, sets special_small_blocks`), then the
+  others with reason and fix.
 
 Tree roots can be added: filesystems with their own
 `special_small_blocks` above 0, and children of a pool root that set

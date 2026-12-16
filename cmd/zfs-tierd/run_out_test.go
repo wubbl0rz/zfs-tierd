@@ -13,6 +13,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/emergency"
+	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/ui"
@@ -52,7 +53,7 @@ func TestReportSkips(t *testing.T) {
 		r.add(dsRow{Name: "tiertest/enc", Status: "ok", Numbers: true, Skipped: 2, Filesystems: 1,
 			Skips: map[string]int{"young": 1, "pinned": 1}})
 		r.finish(0)
-		if want := "\nskipped: 101 young, 2 in metadata (too small to move), 1 open, 1 pinned\n"; !strings.HasSuffix(buf.String(), want) {
+		if want := "\nskipped: 101 young, 2 in metadata, 1 open, 1 pinned\n"; !strings.HasSuffix(buf.String(), want) {
 			t.Errorf("run %v: got\n%s\nwant suffix\n%s", run, buf.String(), want)
 		}
 	}
@@ -307,6 +308,16 @@ func TestLogPlanErrorKilled(t *testing.T) {
 	logPlanError(log, "dataset skipped", "tank/data", errors.New("zdb: exit 1"))
 	if !strings.Contains(logs.String(), `level=ERROR msg="dataset skipped" dataset=tank/data err="zdb: exit 1"`) {
 		t.Errorf("plain error:\n%s", logs.String())
+	}
+}
+
+// An open window: the dataset, the fact, recover as the fix.
+func TestLogPlanErrorWindowOpen(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(logx.NewPretty(&logs, slog.LevelInfo, false))
+	logPlanError(log, "dataset skipped", "tank/data", fmt.Errorf("plan: %w", &mover.WindowOpenError{Journal: "/var/lib/x.json"}))
+	if want := "error: tank/data: tiering window still open\n  zfs-tierd recover\n"; logs.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
 }
 

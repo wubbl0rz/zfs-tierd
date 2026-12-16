@@ -67,7 +67,7 @@ func cmdConfigGet(log *slog.Logger, w io.Writer, path string, args []string) int
 	}
 	cfg, err := config.Parse(f.old)
 	if err != nil {
-		log.Error("invalid config", "path", f.path, "err", err, "fix", "zfs-tierd config edit")
+		log.Error("invalid config", "path", f.path, "err", err, "fix", InvalidConfigFix)
 		return 1
 	}
 	values, ok := cfg.Values(dataset, k)

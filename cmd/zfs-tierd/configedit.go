@@ -89,7 +89,7 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 		return 1
 	}
 	if !editTerminal() {
-		log.Error("config edit needs a terminal; edit " + p + " directly, then run zfs-tierd check")
+		log.Error("config edit needs a terminal", "fix", "zfs-tierd config set KEY VALUE")
 		return 2
 	}
 	warnBinary(log)
@@ -99,7 +99,7 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 	}
 	editor, ok := editorCommand(editGetenv, editLookPath)
 	if !ok {
-		log.Error("no editor found; set EDITOR")
+		log.Error("no editor found", "fix", "EDITOR=vim zfs-tierd config edit")
 		return 1
 	}
 	say := func(msg string, attrs ...any) {

@@ -293,9 +293,11 @@ func (x *explainer) unmountedAt(ctx context.Context, abs, point string) (name st
 }
 
 // newWrites says where new writes to the files of member go: blocks up
-// to special_small_blocks land on the SSD.
+// to special_small_blocks land on the SSD, unless it reached its data
+// limit.
 type newWrites struct {
 	ssb, recordsize uint64
+	full            bool // the pool's SSD reached its data limit
 	known           bool
 }
 
@@ -310,11 +312,17 @@ func (x *explainer) newWrites(ctx context.Context, member string) newWrites {
 	if err1 != nil || err2 != nil {
 		return newWrites{}
 	}
-	return newWrites{ssb: ssb, recordsize: rs, known: true}
+	pool, _, _ := strings.Cut(member, "/")
+	sp, err := readSpecial(ctx, x.c, pool)
+	if err != nil {
+		x.log.Debug("cannot read the special class", "pool", pool, "err", err)
+	}
+	return newWrites{ssb: ssb, recordsize: rs, full: err == nil && sp.Full(), known: true}
 }
 
 // text says where writes of blocks of size block go (0: the
-// recordsize).
+// recordsize): "SSD", "HDDs: SSD full" or
+// "HDDs: recordsize 4M > special_small_blocks 1M".
 func (n newWrites) text(block uint64) string {
 	if !n.known {
 		return ""
@@ -323,17 +331,20 @@ func (n newWrites) text(block uint64) string {
 	if block == 0 {
 		block, what = n.recordsize, "recordsize"
 	}
-	if n.ssb > 0 && block <= n.ssb {
-		return fmt.Sprintf("SSD (%s %s <= special_small_blocks %s)", what, mover.HumanBytes(block), mover.HumanBytes(n.ssb))
+	switch {
+	case n.ssb == 0 || block > n.ssb:
+		return fmt.Sprintf("HDDs: %s %s > special_small_blocks %s", what, config.Size(block).ZFS(), config.Size(n.ssb).ZFS())
+	case n.full:
+		return "HDDs: SSD full"
 	}
-	return fmt.Sprintf("HDDs (%s %s > special_small_blocks %s)", what, mover.HumanBytes(block), mover.HumanBytes(n.ssb))
+	return "SSD"
 }
 
 // verdictOf is the verdict of one file in words.
 type verdictOf struct {
 	e mover.Explained
-	// stay is why it stays on the SSD ("" if it moves or has nothing
-	// there); group the same text for all files kept for that reason.
+	// stay is why it stays on the SSD, the skip word of run-once ("" if
+	// it moves or has nothing there).
 	stay string
 	// at is when it moves (zero: not by itself, or the next run).
 	at time.Time
@@ -358,7 +369,7 @@ func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
 	case "":
 		return v
 	}
-	v.stay = reasonText(e, d.Rules)
+	v.stay = e.Reason.Word()
 	switch e.Reason {
 	case mover.SkipYoung:
 		v.at = movesAt(sched, e.File.Ctime.Add(minAge), x.now)
@@ -370,11 +381,16 @@ func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
 			}
 			v.at = movesAt(sched, due, x.now)
 		}
-	case mover.SkipChanged, mover.SkipOpen, mover.SkipSpace:
-		// Tried again at the next run.
+	}
+	if retried(e.Reason) {
 		v.at = sched.NextStart(x.now)
 	}
 	return v
+}
+
+// retried reports whether the next run tries a file skipped for r again.
+func retried(r mover.Reason) bool {
+	return r == mover.SkipChanged || r == mover.SkipOpen || r == mover.SkipSpace
 }
 
 // movesAt returns the start of the first run at which a file old enough
@@ -386,52 +402,6 @@ func movesAt(s config.Schedule, due, now time.Time) time.Time {
 		return s.NextStart(now)
 	}
 	return s.NextStart(due.Add(-time.Nanosecond))
-}
-
-// reasonText says why the mover leaves the SSD data of e where it is.
-func reasonText(e mover.Explained, r config.Rules) string {
-	switch e.Reason {
-	case mover.SkipPinned:
-		return fmt.Sprintf("pinned by %q", e.Pinned)
-	case mover.SkipYoung:
-		return "younger than min_age (" + r.MinAge.String() + ")"
-	case mover.SkipSmall:
-		return "smaller than min_size (" + r.MinSize.String() + ")"
-	case mover.SkipLarge:
-		return "larger than max_size (" + r.MaxSize.String() + ")"
-	case mover.SkipOpen:
-		return "open for writing"
-	case mover.SkipChanged:
-		return "changed during the scan"
-	case mover.SkipImmutable:
-		return "immutable (chattr +i)"
-	case mover.SkipAppendOnly:
-		return "append-only (chattr +a)"
-	case mover.SkipQuota:
-		return "owner or group at its quota"
-	case mover.SkipInMetadata:
-		return "data stored in metadata (no data block)"
-	case mover.SkipSharedSnapshot:
-		return "shared with snapshot " + e.SharedWith
-	case mover.SkipSharedClone:
-		return "shared with clone origin " + e.SharedWith
-	case mover.SkipBlockCloned:
-		return "block-cloned (zfs rewrite -C keeps it)"
-	case mover.SkipKept:
-		if e.Kept != nil {
-			return fmt.Sprintf("kept by move --to ssd %s", e.Kept.Path)
-		}
-		return "kept by move --to ssd"
-	case mover.SkipSpace:
-		return "no space on the HDDs or under the quota"
-	case mover.SkipIndirect:
-		return "blocks on a removed vdev"
-	case mover.SkipLinkUnread:
-		return "a hard link lies below an unreadable directory"
-	case mover.SkipUnparseable:
-		return "zdb output not understood"
-	}
-	return string(e.Reason)
 }
 
 // where says where the bytes of e are now.
@@ -469,8 +439,10 @@ func nextText(v verdictOf) string {
 		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", mover.HumanBytes(e.Move), v.when(v.at))
 	case e.Action == mover.ActMove:
 		return fmt.Sprintf("moves %s to the HDDs, %s", mover.HumanBytes(e.Move), v.when(v.at))
+	case v.stay != "" && e.Reason == mover.SkipYoung:
+		return "stays: " + v.stay + ", changed " + v.when(e.File.Ctime.Local())
 	case v.stay != "":
-		return "stays on the SSD: " + v.stay
+		return "stays: " + v.stay
 	case e.Back > 0:
 		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", mover.HumanBytes(e.Back), e.Pinned)
 	case e.SSD == 0 && e.HDD > 0:
@@ -508,11 +480,12 @@ func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw
 		return
 	}
 	lines := [][2]string{{"where", where(e)}, {"next run", nextText(v)}}
-	if !v.at.IsZero() && !v.next {
-		lines = append(lines, [2]string{"moves", fmt.Sprintf("night of %s (changed %s)",
-			v.when(v.at), v.when(e.File.Ctime.Local()))})
-	} else if !v.at.IsZero() && e.Action != mover.ActMove {
+	switch {
+	case v.at.IsZero() || v.next:
+	case retried(e.Reason):
 		lines = append(lines, [2]string{"moves", "tried again " + v.when(v.at)})
+	default:
+		lines = append(lines, [2]string{"moves", v.when(v.at)})
 	}
 	lines = append(lines, extraLines(e, x.now)...)
 	lines = append(lines, [2]string{"dataset", dsText(d, e)})
@@ -602,6 +575,29 @@ type stayGroup struct {
 	files  int
 	bytes  uint64
 	at     time.Time // the earliest move of its files (zero: none)
+	last   time.Time // the latest move of its files
+}
+
+// text is the line of g in the summary of a directory:
+// "101 files, 505 MiB, first move Thu 17 Dec 02:00", "2 files, never move".
+func (g *stayGroup) text(now time.Time) string {
+	t := ui.Plural(g.files, "file")
+	if g.bytes > 0 {
+		t += ", " + mover.HumanBytes(g.bytes)
+	}
+	switch {
+	case g.at.IsZero():
+		return t + ", never move"
+	case g.reason == mover.SkipKept:
+		t += ", until " + ui.WhenAt(g.at, now)
+		if !g.last.Equal(g.at) {
+			t += " (first)"
+		}
+		return t
+	case retried(g.reason):
+		return t + ", tried again " + ui.WhenAt(g.at, now)
+	}
+	return t + ", first move " + ui.WhenAt(g.at, now)
 }
 
 func (s *dirSum) add(v verdictOf) {
@@ -636,6 +632,9 @@ func (s *dirSum) add(v verdictOf) {
 		g.bytes += e.SSD
 		if !v.at.IsZero() && (g.at.IsZero() || v.at.Before(g.at)) {
 			g.at = v.at
+		}
+		if v.at.After(g.last) {
+			g.last = v.at
 		}
 	}
 	if s.verbose {
@@ -674,7 +673,10 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		for _, k := range s.stayOrder() {
 			g := s.stays[k]
 			attrs := []any{"path", arg, "reason", string(g.reason), "stays", k, "files", g.files, "on_ssd", mover.HumanBytes(g.bytes)}
-			if !g.at.IsZero() {
+			switch {
+			case g.reason == mover.SkipKept && !g.at.IsZero():
+				attrs = append(attrs, "until", g.at.Format(logx.Minute))
+			case !g.at.IsZero():
 				attrs = append(attrs, "first_moves_at", g.at.Format(logx.Minute))
 			}
 			x.log.Info("explain stays", attrs...)
@@ -706,17 +708,8 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		lines = append(lines, [2]string{"correction", fmt.Sprintf("brings %s of %s back to the SSD (pinned)",
 			mover.HumanBytes(s.back.Bytes), ui.Plural(s.back.Files, "file"))})
 	}
-	for i, k := range s.stayOrder() {
-		g := s.stays[k]
-		t := fmt.Sprintf("%s, %s: %s", ui.Plural(g.files, "file"), mover.HumanBytes(g.bytes), k)
-		if !g.at.IsZero() {
-			t += "; first moves " + ui.WhenAt(g.at, x.now)
-		}
-		label := ""
-		if i == 0 {
-			label = "stays"
-		}
-		lines = append(lines, [2]string{label, t})
+	for _, k := range s.stayOrder() {
+		lines = append(lines, [2]string{k, s.stays[k].text(x.now)})
 	}
 	ds := d.Name
 	if it.Member != d.Name {
@@ -751,8 +744,12 @@ func shortVerdict(v verdictOf) string {
 	switch {
 	case e.Action == mover.ActMove:
 		return "moves next run"
+	case v.stay != "" && !v.at.IsZero() && e.Reason == mover.SkipKept:
+		return "stays: " + v.stay + ", until " + v.when(v.at)
+	case v.stay != "" && !v.at.IsZero() && retried(e.Reason):
+		return "stays: " + v.stay + ", tried again " + v.when(v.at)
 	case v.stay != "" && !v.at.IsZero():
-		return "stays: " + v.stay + "; moves " + v.when(v.at)
+		return "stays: " + v.stay + ", moves " + v.when(v.at)
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.Back > 0:

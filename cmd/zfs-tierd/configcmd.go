@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
@@ -89,7 +90,7 @@ func cmdConfig(log *slog.Logger, out *ui.Out, path string) int {
 	}
 	cfg, err := config.Parse(f.old)
 	if err != nil {
-		log.Error("invalid config", "path", f.path, "err", err)
+		log.Error("invalid config", "path", f.path, "err", err, "fix", InvalidConfigFix)
 		return 1
 	}
 	if out == nil {
@@ -154,11 +155,31 @@ func printConfig(out *ui.Out, path string, cfg *config.Config) {
 	for _, h := range hookList(cfg) {
 		out.Printf("  %-13s  %s, timeout %s\n", "hooks."+h[0], h[1], *cfg.Hooks.Timeout)
 	}
-	ds := ui.Plural(len(cfg.Datasets), "dataset") + ", list them: zfs-tierd dataset"
+	ds := datasetNames(cfg.Names(), 80-len("  datasets       "))
 	if cfg.Off() {
 		ds = "none, tiering is off: " + config.OffFix
 	}
 	out.Printf("  %-13s  %s\n", "datasets", ds)
+}
+
+// datasetNames is "2: tank/a, tank/b", cut to width columns with ", …".
+func datasetNames(names []string, width int) string {
+	t := strconv.Itoa(len(names)) + ":"
+	for i, n := range names {
+		sep := " "
+		if i > 0 {
+			sep = ", "
+		}
+		if i < len(names)-1 && utf8.RuneCountInString(t+sep+n+", …") > width ||
+			i == len(names)-1 && utf8.RuneCountInString(t+sep+n) > width {
+			if i == 0 {
+				return t + " …"
+			}
+			return t + ", …"
+		}
+		t += sep + n
+	}
+	return t
 }
 
 // logConfig is printConfig as log records.

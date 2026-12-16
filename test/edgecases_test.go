@@ -97,8 +97,8 @@ func TestInMetadata(t *testing.T) {
 }
 
 // Directory patterns (trailing "/", a directory named
-// without wildcards), case folding on casesensitivity=mixed, counts per
-// pattern and a warning for a path pattern matching nothing – in
+// without wildcards), case folding on casesensitivity=mixed, a note for
+// a name pattern and a warning for a path pattern matching nothing – in
 // check --full, dry run and run-once alike; "./" is a config error.
 func TestPinnedPatterns(t *testing.T) {
 	t.Parallel()
@@ -108,19 +108,18 @@ func TestPinnedPatterns(t *testing.T) {
 	writeRandom(t, mp+"/BIG.TMP", MiB)
 	writeRandom(t, mp+"/other.bin", MiB)
 	poolSync(t)
-	cfg := config(t, ds, "    rules:\n      pinned: [\"cache/\", \"projects/current\", \"*.tmp\", \"missing/dir/\"]\n")
-	const counts = `"cache/": 1, "projects/current": 1, "*.tmp": 1, "missing/dir/": 0`
+	cfg := config(t, ds, "    rules:\n      pinned: [\"cache/\", \"projects/current\", \"*.tmp\", \"missing/dir/\", \"*.part\"]\n")
 
 	expect := func(name string, r result) {
 		t.Helper()
 		var c record
 		for _, l := range r.logs {
-			if l.str("matches") != "" && strings.HasPrefix(l.msg(), mover.PinnedCountsMsg) {
+			if strings.HasPrefix(l.msg(), mover.PinnedUnmatchedMsg) || strings.Contains(l.msg(), `pinned "*.part" matches no file`) {
 				c = l
 			}
 		}
-		if c == nil || c.str("matches") != counts || c.str("level") != "INFO" {
-			t.Errorf("%s: counts %v\n%s", name, c, r.raw)
+		if c == nil || c.str("level") != "INFO" {
+			t.Errorf("%s: no note for *.part: %v\n%s", name, c, r.raw)
 		}
 		found := false
 		for _, l := range r.logs {

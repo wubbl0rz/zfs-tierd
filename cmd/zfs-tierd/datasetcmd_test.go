@@ -34,9 +34,9 @@ tiertest: ashift 9 on /var/tmp/tiertest/hdd1.img, mirror-1: slow on 4K disks
 	}
 	tail := `CAN BE ADDED
   tiertest/data   ready, 3 filesystems
-  tiertest/big    recordsize 4M of tiertest/big/c is above special_small_blocks 1M (dataset add asks to set it)
-  tiertest/nossb  special_small_blocks not set (dataset add asks to set it)
-  tiertest/enc    locked, load the key first
+  tiertest/big    ready, sets special_small_blocks
+  tiertest/nossb  ready, sets special_small_blocks
+  tiertest/enc    locked
                   zfs mount -l tiertest/enc
 
 change: zfs-tierd dataset add|remove DATASET
@@ -143,7 +143,7 @@ func TestDatasetOverviewLog(t *testing.T) {
 		`"level":"WARN","msg":"ashift 9 on `,
 		`"msg":"dataset can be added","dataset":"tiertest/data","filesystems":3}`,
 		`"msg":"dataset not ready for tiering","dataset":"tiertest/nossb","reason":"special_small_blocks not set","fix":"zfs-tierd dataset add tiertest/nossb"}`,
-		`"msg":"dataset not ready for tiering","dataset":"tiertest/enc","reason":"locked, load the key first","fix":"zfs mount -l tiertest/enc"}`,
+		`"msg":"dataset not ready for tiering","dataset":"tiertest/enc","reason":"locked","fix":"zfs mount -l tiertest/enc"}`,
 	} {
 		if !strings.Contains(e.String(), w) {
 			t.Errorf("missing %s in\n%s", w, e.String())
@@ -241,7 +241,7 @@ func TestDatasetAddRefuses(t *testing.T) {
 	}
 	for _, w := range []string{
 		"error: tiertest/data/subvol-101-disk-0: part of the tree of tiertest/data\n  zfs-tierd dataset add tiertest/data\n",
-		"error: tiertest/enc: locked, load the key first\n  zfs mount -l tiertest/enc\n",
+		"error: tiertest/enc: locked\n  zfs mount -l tiertest/enc\n",
 		"error: plain/x: pool has no special vdev\n",
 		"error: tiertest: pool root without special_small_blocks: add a dataset below it\n",
 		"error: tiertest/nope: no such dataset\n",
@@ -279,7 +279,8 @@ func TestDatasetAddSSBNoTerminal(t *testing.T) {
 	if b, _ := os.ReadFile(path); rc != 2 || string(b) != existing {
 		t.Errorf("rc %d\n%s", rc, b)
 	}
-	if w := "tiertest/nossb, tiertest/big need special_small_blocks=16M; confirm with --yes"; !strings.Contains(stderr, w) {
+	if w := "error: tiertest/nossb, tiertest/big need special_small_blocks=16M, no terminal to ask\n" +
+		"  zfs-tierd dataset add --yes tiertest/data tiertest/nossb tiertest/big\n"; !strings.Contains(stderr, w) {
 		t.Errorf("missing %q in\n%s\n%s", w, stderr, stdout)
 	}
 	noZFSChange(t, f)

@@ -657,8 +657,8 @@ func TestConfigCommands(t *testing.T) {
 	wantAddable := []string{
 		ready[0] + " | ready, 2 filesystems",
 		ready[1] + " | ready",
-		big + " | recordsize 4M of " + big + "/c is above special_small_blocks 1M (dataset add asks to set it)",
-		nossb + " | special_small_blocks not set (dataset add asks to set it)",
+		big + " | ready, sets special_small_blocks",
+		nossb + " | ready, sets special_small_blocks",
 	}
 	if got := norm(addable(h.stdout, pool)); !slices.Equal(got, wantAddable) {
 		t.Errorf("CAN BE ADDED:\n%s\nwant:\n%s\n%s", strings.Join(got, "\n"), strings.Join(wantAddable, "\n"), h.stdout)
@@ -681,7 +681,7 @@ func TestConfigCommands(t *testing.T) {
 	// A dataset that needs special_small_blocks: without a terminal and
 	// without --yes nothing is written and ZFS stays.
 	h = human(t, "--config", cfg, "dataset", "add", nossb, ready[1])
-	if h.code != 2 || !strings.Contains(h.stderr, nossb+" needs special_small_blocks=16M; confirm with --yes") {
+	if h.code != 2 || !strings.Contains(h.stderr, nossb+" needs special_small_blocks=16M, no terminal to ask\n  zfs-tierd dataset add --yes "+nossb+" "+ready[1]+"\n") {
 		t.Errorf("dataset add without --yes: %s", h)
 	}
 	if after, _ := os.ReadFile(cfg); !bytes.Equal(after, text) {
@@ -721,7 +721,7 @@ func TestConfigCommands(t *testing.T) {
 	h = human(t, "--config", cfg, "config")
 	if h.code != 0 || !strings.HasPrefix(h.stdout, "config: "+cfg+"\n  schedule       02:00-06:00\n"+
 		"  batch          512 MiB / 5s, open 50%\n  emergency      yes, 90% → 75%, min_age 1h, cooldown 2h\n") ||
-		!strings.HasSuffix(h.stdout, "\n  datasets       2 datasets, list them: zfs-tierd dataset\n") ||
+		!strings.HasSuffix(h.stdout, "\n  datasets       2: "+ready[0]+", "+ready[1]+"\n") ||
 		strings.Contains(h.stdout, "DATASET") {
 		t.Fatalf("config: %s", h)
 	}

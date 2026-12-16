@@ -178,6 +178,16 @@ func (e *NotFoundError) Error() string { return "no config yet: " + e.Path }
 
 func (e *NotFoundError) Unwrap() error { return os.ErrNotExist }
 
+// InvalidError says that the file at Path is no valid config.
+type InvalidError struct {
+	Path string
+	Err  error
+}
+
+func (e *InvalidError) Error() string { return e.Path + ": " + e.Err.Error() }
+
+func (e *InvalidError) Unwrap() error { return e.Err }
+
 // Load reads and validates the file at path.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
@@ -189,7 +199,7 @@ func Load(path string) (*Config, error) {
 	}
 	c, err := Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, &InvalidError{Path: path, Err: err}
 	}
 	c.Path = path
 	return c, nil

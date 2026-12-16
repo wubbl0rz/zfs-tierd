@@ -183,8 +183,8 @@ func TestZdbLeafMissing(t *testing.T) {
 	if err != nil || string(out) != "conf" || !slices.Equal(r.calls[1:], []string{"zdb " + narrow, "zdb " + moved}) {
 		t.Fatalf("out %q, err %v, calls %q", out, err, r.calls)
 	}
-	if s := logs.String(); !strings.Contains(s, "level=WARN") || !strings.Contains(s, LeafMissingMsg) ||
-		!strings.Contains(s, "/d/gone:/dev/sdb1") || !strings.Contains(s, "zpool import -d /dev/disk/by-id") {
+	if s := logs.String(); strings.Count(s, "level=WARN") != 1 ||
+		!strings.Contains(s, `msg="vdev path changed: /d/gone → /dev/sdb1" scope=p fix="zpool export p && zpool import -d /dev/disk/by-id p"`) {
 		t.Errorf("log:\n%s", s)
 	}
 

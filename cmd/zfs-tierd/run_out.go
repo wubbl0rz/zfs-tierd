@@ -176,7 +176,7 @@ func (r *report) finish(elapsed time.Duration) {
 }
 
 // skipsNote groups the skipped files by reason, most first, e.g.
-// "skipped: 101 young, 2 in metadata (too small to move)": without it a
+// "skipped: 101 young, 2 in metadata": without it a
 // dataset of tiny files looks like one the mover overlooked. "" if none.
 func skipsNote(skips map[string]int) string {
 	whys := make([]string, 0, len(skips))
@@ -197,9 +197,6 @@ func skipsNote(skips map[string]int) string {
 	parts := make([]string, len(whys))
 	for i, why := range whys {
 		parts[i] = fmt.Sprintf("%d %s", skips[why], why)
-		if why == mover.SkipInMetadata.Word() {
-			parts[i] += " (too small to move)"
-		}
 	}
 	return "skipped: " + strings.Join(parts, ", ")
 }

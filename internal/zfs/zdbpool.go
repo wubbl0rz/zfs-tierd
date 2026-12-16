@@ -207,9 +207,10 @@ func LeafFix(pool string) string {
 	return "zpool export " + p + " && zpool import -d " + ByIDDir + " " + p
 }
 
-// LeafMissingMsg is the warning when zdb opened the pool only with the
-// devices udev recorded for the missing leaves.
-const LeafMissingMsg = "vdev paths changed since the import: zdb used the udev paths"
+// LeafMissingMsg starts the warning, one per leaf, when zdb opened the
+// pool only with the devices udev recorded for the missing leaves:
+// "vdev path changed: /dev/sdb → /dev/sdc".
+const LeafMissingMsg = "vdev path changed"
 
 // ErrLayoutChanged: the pool got new leaf vdevs while zdb read it twice.
 var ErrLayoutChanged = errors.New("pool layout changed while zdb read it: the next run reads it again")
@@ -255,7 +256,9 @@ func (c *Client) zdbOpen(ctx context.Context, pool string, run func(z zdbPool, s
 			k := pool + "\x00" + strings.Join(gone, "\x00")
 			if last, ok := leafWarned.Load(k); !ok || time.Since(last.(time.Time)) > time.Hour {
 				leafWarned.Store(k, time.Now())
-				c.logger().Warn(LeafMissingMsg, "pool", pool, "missing", gone, "found", found, "fix", LeafFix(pool))
+				for _, l := range gone {
+					c.logger().Warn(LeafMissingMsg+": "+l+" → "+found[l], "scope", pool, "fix", LeafFix(pool))
+				}
 			}
 			return nil
 		}

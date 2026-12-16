@@ -219,7 +219,7 @@ func TestZdbLeafRenamed(t *testing.T) {
 	for _, args := range [][]string{{"check"}, {"--now", "run-once"}} {
 		h := human(t, append([]string{"--config", cfg}, args...)...)
 		all := h.stdout + h.stderr
-		if h.code != 0 || !strings.Contains(all, zfs.LeafMissingMsg) || !strings.Contains(all, dir+"/links/h1:"+h1) ||
+		if h.code != 0 || !strings.Contains(all, zfs.LeafMissingMsg) || !strings.Contains(all, p+": "+zfs.LeafMissingMsg+": "+dir+"/links/h1 → "+h1+"\n") ||
 			!strings.Contains(all, "zpool import -d /dev/disk/by-id") {
 			t.Errorf("%s: %s", args[len(args)-1], h)
 		}

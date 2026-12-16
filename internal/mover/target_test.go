@@ -349,7 +349,7 @@ func TestResolveTargets(t *testing.T) {
 		filepath.Join(root, "link/sub/f"): {Msg: "leads through the symlink " + filepath.Join(root, "link") + " -> " + filepath.Join(root, "dir") + ", give the real path"},
 		filepath.Join(root, "flink"):      {Msg: "symlink to " + filepath.Join(root, "file") + ", give the real path"},
 		filepath.Join(outside, "x"):       {Msg: "not inside a configured, enabled dataset tree", Fix: "zfs-tierd dataset", Note: "configured: tank/d", Outside: true},
-		root:                              {Msg: "mountpoint of tank/d, move it with --dataset", Fix: "zfs-tierd move --to ssd|hdd --dataset tank/d"},
+		root:                              {Msg: "mountpoint of tank/d", Fix: "zfs-tierd move --to ssd|hdd --dataset tank/d"},
 		filepath.Join(root, "nope"):       {Msg: "no such file or directory"},
 	} {
 		_, err := res.Path(ctx, arg)

@@ -378,7 +378,7 @@ const startFix = "systemctl enable --now zfs-tierd"
 const logFix = "journalctl -u zfs-tierd -n 50"
 
 // noUnitText is the daemon of a binary installed without its unit.
-const noUnitText = "not running (no zfs-tierd.service; see the install guide)"
+const noUnitText = "not running, no zfs-tierd.service"
 
 // daemonState describes the daemon: "active: idle, next run 02:00",
 // "not running"; fix is the command that starts it, if it applies.
@@ -416,18 +416,19 @@ func (si *statusInfo) daemonText() string {
 	return state
 }
 
-// keptText is "3 paths; moved back to the HDDs on Fri 18 Dec 02:00".
+// keptText is "3 paths, until Fri 18 Dec 02:00", with " (first)"
+// when the entries expire on different dates.
 func (si *statusInfo) keptText() string {
 	first := si.kept[0].back
-	when := "moved back"
+	t := fmt.Sprintf("%s, until %s", ui.Plural(len(si.kept), "path"), ui.WhenAt(first, si.now))
 	if !si.kept[len(si.kept)-1].back.Equal(first) {
-		when = "first back"
+		t += " (first)"
 	}
-	return fmt.Sprintf("%s; %s to the HDDs on %s", ui.Plural(len(si.kept), "path"), when, ui.WhenAt(first, si.now))
+	return t
 }
 
 // keptMsg names the keep list on the status screen and in the log.
-const keptMsg = "moved to the SSD by hand"
+const keptMsg = "held on SSD"
 
 // scheduleText is "02:00-06:00, next window Wed 16 Dec 02:00" or
 // "02:00-06:00, in the window until 06:00".
@@ -590,14 +591,14 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		log.Warn("unfinished night: corrected at the next run", "pool", p)
 	}
 	if n := len(si.kept); n > 0 {
-		key := "back_to_hdds"
+		key := "until"
 		if !si.kept[n-1].back.Equal(si.kept[0].back) {
-			key = "first_back_to_hdds"
+			key = "first_until"
 		}
 		log.Info(keptMsg, "paths", n, key, si.kept[0].back.Format(logx.Minute))
 		if si.verbose {
 			for _, k := range si.kept {
-				log.Info(keptMsg, "path", k.path, "back_to_hdds", k.back.Format(logx.Minute))
+				log.Info(keptMsg, "path", k.path, "until", k.back.Format(logx.Minute))
 			}
 		}
 	}

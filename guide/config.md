@@ -69,8 +69,9 @@ A second `config edit` at the same time is refused. If the config
 changed on disk while the editor was open (say by `dataset add`), it is
 not overwritten: the message names the kept copy; merge it by hand.
 
-It needs a terminal. Without one, edit the file directly, then run
-`zfs-tierd check` (exit 2).
+It needs a terminal (exit 2 without one): use `config set` instead, or
+edit the file directly and run `zfs-tierd check`. Without any of these
+editors it fails (exit 1): set `EDITOR`.
 
 ## Getting an option
 
@@ -181,8 +182,8 @@ Patterns as in `.gitignore`, relative to the dataset's mountpoint:
 
 Child filesystems match by their path below the dataset. Matching is
 case-insensitive on datasets with `casesensitivity` `insensitive` or
-`mixed`. Every run logs the matches per pattern and warns if a pattern
-with a `/` matches none.
+`mixed`. Every run (and `check --full`) warns if a pattern with a `/`
+matches no file, and notes the other patterns that match none.
 
 ## Hooks
 

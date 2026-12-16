@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -216,7 +217,21 @@ func TestConfigEditNoTerminal(t *testing.T) {
 	editTerminal = func() bool { return false }
 	rc, _, stderr := runEdit(t, path)
 	if b, _ := os.ReadFile(path); rc != 2 || string(b) != existing || editorCalls(t, count) != 0 ||
-		!strings.Contains(stderr, "config edit needs a terminal; edit "+path+" directly, then run zfs-tierd check") {
+		stderr != "error: config edit needs a terminal\n  zfs-tierd config set KEY VALUE\n" {
+		t.Errorf("rc %d\n%s", rc, stderr)
+	}
+}
+
+// Without an editor the fix names EDITOR (exit 1).
+func TestConfigEditNoEditor(t *testing.T) {
+	path := writeConfigFile(t, existing, 0o600)
+	fakeEditor(t, validEdit, "")
+	editGetenv = func(string) string { return "" }
+	editLookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	t.Cleanup(func() { editLookPath = exec.LookPath })
+	rc, _, stderr := runEdit(t, path)
+	if b, _ := os.ReadFile(path); rc != 1 || string(b) != existing ||
+		stderr != "error: no editor found\n  EDITOR=vim zfs-tierd config edit\n" {
 		t.Errorf("rc %d\n%s", rc, stderr)
 	}
 }

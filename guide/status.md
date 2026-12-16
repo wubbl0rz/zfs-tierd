@@ -22,7 +22,7 @@ directory; it runs no `zdb` and reads no files of the datasets.
   without systemd), a run in progress, the schedule and the next window;
 - the number of configured datasets;
 - open windows, correction markers and unfinished nights, if any;
-- the paths moved to the SSD by hand, if any (see below).
+- the paths held on the SSD by `move --to ssd`, if any (see below).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -60,21 +60,21 @@ log report the same trend.
   is installed but stopped.
 - `failed; see why: journalctl -u zfs-tierd -n 50`: the daemon failed;
   read the log before starting it again.
-- `not running (no zfs-tierd.service; see the install guide)`: the
-  binary runs without its unit.
+- `not running, no zfs-tierd.service`: the binary runs without its
+  unit.
 - `running (pid N)`: a daemon runs outside systemd.
 
 The unit comes with the package; see [install](install.md).
 
-## Moved to the SSD by hand
+## Held on the SSD
 
 ```
-moved to the SSD by hand:  3 paths; first back to the HDDs on Fri 18 Dec 02:00
+held on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
 ```
 
 The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
-window after the earliest of them expires (`moved back` when they all
-expire together). Expired entries are not counted. `-v` lists every
+window after the earliest of them expires (`(first)` when they do not
+all expire together). Expired entries are not counted. `-v` lists every
 path with its window. No size: status does not look at the paths.
 A keep list that cannot be read is one warning; the nightly runs ignore
 it too.

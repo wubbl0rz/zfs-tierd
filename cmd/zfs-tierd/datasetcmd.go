@@ -35,7 +35,7 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	if f.old != nil {
 		var err error
 		if cfg, err = config.Parse(f.old); err != nil {
-			log.Error("invalid config", "path", f.path, "err", err)
+			log.Error("invalid config", "path", f.path, "err", err, "fix", InvalidConfigFix)
 			return 1
 		}
 	}
@@ -220,7 +220,7 @@ func treeText(sc *poolScan, name string, configured []string) (string, []string)
 func addNote(d *candidate) string {
 	switch {
 	case d.state == stateSettable:
-		return d.reason() + " (dataset add asks to set it)"
+		return "ready, sets special_small_blocks"
 	case !strings.Contains(d.name, "/"):
 		return "ready, the whole pool"
 	case len(d.members) > 1:
@@ -353,8 +353,12 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	}
 	if len(toSet) > 0 && !yes && !stdinTerminal() {
 		// The question needs a terminal; --yes answers it.
-		log.Error(fmt.Sprintf("%s %s %s=%s; confirm with --yes", joinNames(candNames(toSet)), needVerb(len(toSet)),
-			zfs.PropSpecialSmallBlocks, addSSB.ZFS()))
+		quoted := make([]string, len(args))
+		for i, a := range args {
+			quoted[i] = shell.Quote(a)
+		}
+		log.Error(fmt.Sprintf("%s %s %s=%s, no terminal to ask", joinNames(candNames(toSet)), needVerb(len(toSet)),
+			zfs.PropSpecialSmallBlocks, addSSB.ZFS()), "fix", "zfs-tierd dataset add --yes "+strings.Join(quoted, " "))
 		return 2
 	}
 

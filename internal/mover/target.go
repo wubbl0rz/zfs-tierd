@@ -269,7 +269,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 		return it, err
 	}
 	if abs == best.mountpoint {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: "mountpoint of " + best.name + ", move it with --dataset",
+		return TargetItem{}, &TargetError{Arg: arg, Msg: "mountpoint of " + best.name,
 			Fix: r.moveDataset(best.name)}
 	}
 	rel := strings.TrimPrefix(abs, strings.TrimSuffix(best.mountpoint, "/")+"/")

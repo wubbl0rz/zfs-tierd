@@ -62,8 +62,10 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 `run-once --dry-run` plans every enabled dataset and shows what a run
 would do now: per dataset the files and bytes to move to the HDDs, to
 correct back to the SSD, and skipped. A line below the table groups the
-skipped files by reason, e.g. `skipped: 101 young, 2 in metadata (too
-small to move)`; `-v` lists every file with its reason. It takes as long
+skipped files by reason, e.g. `skipped: 101 young, 2 in metadata`
+(`in metadata`: too small to have a data block, never moved; `held on
+SSD`: kept there by `move --to ssd`); `-v` lists every file with its
+reason. It takes as long
 as a night's planning (`zdb` inventory).
 
 - It changes nothing and takes no lock: it may run while the daemon

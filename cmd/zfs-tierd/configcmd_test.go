@@ -259,6 +259,27 @@ func TestScanCandidates(t *testing.T) {
 	}
 }
 
+// The datasets line names the datasets, cut to 80 columns.
+func TestDatasetNames(t *testing.T) {
+	var many []string
+	for i := range 12 {
+		many = append(many, fmt.Sprintf("tank/d%02d", i))
+	}
+	for _, tc := range []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"handtest/projects", "handtest/archive"}, "2: handtest/projects, handtest/archive"},
+		{many, "12: tank/d00, tank/d01, tank/d02, tank/d03, tank/d04, …"},
+		{[]string{strings.Repeat("x", 70)}, "1: …"},
+	} {
+		got := datasetNames(tc.names, 63)
+		if got != tc.want || len([]rune(got)) > 63 {
+			t.Errorf("%q, want %q", got, tc.want)
+		}
+	}
+}
+
 // config: the path, the global options with their defaults, the hooks
 // and a pointer to the datasets; it never looks at ZFS.
 func TestConfigOverview(t *testing.T) {
@@ -270,7 +291,7 @@ func TestConfigOverview(t *testing.T) {
   batch          512 MiB / 3s, open 50%
   emergency      yes, 90% → 75%, min_age 1h, cooldown 2h
   rewrite_flags  physical auto, skip_cloned auto
-  datasets       2 datasets, list them: zfs-tierd dataset
+  datasets       2: tiertest/media, tiertest/gone
 `
 	if rc != 0 || stdout != want || len(f.Calls) != 0 {
 		t.Errorf("rc %d calls %v stderr %s\ngot\n%s\nwant\n%s", rc, f.Calls, stderr, stdout, want)

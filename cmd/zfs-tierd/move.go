@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/emergency"
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
@@ -491,30 +492,32 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		note("%s, takes %s", mover.HumanBytes(o.bytes), roughly(took))
 		note("meanwhile new writes to %s also land on the HDDs (moved back afterwards)", strings.Join(datasets, ", "))
 	}
-	if toSSD {
-		for _, pd := range plans {
-			sp := pd.p.SpecialSpace
-			if sp.Size == 0 {
-				continue
-			}
-			var add uint64
-			for _, c := range pd.p.Selection.Correct {
-				add += c.Bytes
-			}
-			note("SSD of %s: %s used, about %s after the move (limit %s)",
-				pd.p.Pool, mover.HumanBytes(sp.Alloc), mover.HumanBytes(sp.Alloc+add), mover.HumanBytes(sp.DataLimit()))
-		}
+	for _, l := range fillLines(plans, toSSD) {
+		note("%s", l)
 	}
 	var warns []string
 	if toSSD {
+		now := time.Now()
+		var held [][2]string // date, dataset
+		dates := map[string]bool{}
 		for _, pd := range plans {
 			age := time.Duration(pd.d.Rules.MinAge)
 			if age == 0 {
 				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
 				continue
 			}
-			note("stays on the SSD until %s (min_age %s of %s)",
-				ui.When(time.Now().Add(age)), pd.d.Rules.MinAge, pd.d.Name)
+			// The first window after the keep entry expires, as status shows it.
+			w := ui.WhenAt(movesAt(cfg.Schedule, now.Add(age), now), now)
+			dates[w] = true
+			held = append(held, [2]string{w, pd.d.Name})
+		}
+		switch {
+		case len(dates) == 1:
+			note("held on SSD until %s", held[0][0])
+		default:
+			for _, h := range held {
+				note("held on SSD until %s: %s", h[0], h[1])
+			}
 		}
 	}
 
@@ -599,6 +602,42 @@ func roughly(d time.Duration) string {
 		return fmt.Sprintf("about %d minutes", int(d.Round(time.Minute).Minutes()))
 	}
 	return fmt.Sprintf("about %.1f hours", d.Hours())
+}
+
+// fillLines are the SSD fill of each pool before and after the move, in
+// percent of its data limit: "SSD of tank: 33% → 41% of 2.9 GiB".
+func fillLines(plans []*planned, toSSD bool) []string {
+	var pools []string
+	sps := map[string]mover.Special{}
+	delta := map[string]int64{}
+	for _, pd := range plans {
+		sp := pd.p.SpecialSpace
+		if sp.DataLimit() == 0 {
+			continue
+		}
+		if _, ok := sps[pd.p.Pool]; !ok {
+			pools = append(pools, pd.p.Pool)
+			sps[pd.p.Pool] = sp
+		}
+		if toSSD {
+			for _, c := range pd.p.Selection.Correct {
+				delta[pd.p.Pool] += int64(c.Bytes)
+			}
+		} else {
+			for _, c := range pd.p.Selection.Move {
+				delta[pd.p.Pool] -= int64(c.OnSSD)
+			}
+		}
+	}
+	var ls []string
+	for _, pool := range pools {
+		sp := sps[pool]
+		after := sp
+		after.Alloc = uint64(max(int64(sp.Alloc)+delta[pool], 0))
+		ls = append(ls, fmt.Sprintf("SSD of %s: %.0f%% → %.0f%% of %s", pool,
+			emergency.FillPct(sp), emergency.FillPct(after), mover.HumanBytes(sp.DataLimit())))
+	}
+	return ls
 }
 
 // updateKeep writes the keep list after the move of dataset d: to

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Shorter messages without explaining asides (STYLE rule 8):
+  `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
+  `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`
+  and `locked` in `dataset`, `datasets  2: tank/a, tank/b` in `config`,
+  `skipped: 107 young, 2 in metadata` in `run-once`, emergency runs as
+  `SSD 92% → 75%`. Fixes stand on a line of their own: `dataset add`
+  without a terminal names `zfs-tierd dataset add --yes DATASET ...`,
+  `config edit` names `config set` and `EDITOR=vim`, an open window
+  names `zfs-tierd recover`, an invalid config `zfs-tierd config edit`.
+- `explain`: a directory has one line per reason, labeled with the word
+  of `run-once` (`young  101 files, 505.0 MiB, first move Thu 17 Dec
+  02:00`, `pinned  12 files, 3.1 GiB, never move`, `held on SSD  …,
+  until …`); a file says `stays: young, changed DATE` and `moves DATE`.
+  `new writes` says `SSD`, `HDDs: recordsize 4M > special_small_blocks
+  1M`, or (new) `HDDs: SSD full` when the SSD reached its data limit.
+- `move --to ssd` shows how long the files stay: the first schedule
+  window after the keep entry expires (was now + min_age). Both
+  directions show the SSD fill before and after in percent of the data
+  limit: `SSD of tank: 33% → 41% of 2.9 GiB`.
+- `check --full` and the runs no longer list the files matched per
+  pinned pattern; name patterns that match nothing are one note
+  (`pinned "*.tmp", "*.part" match no file`).
+- A changed vdev path is one warning per leaf,
+  `POOL: vdev path changed: /dev/sdb → /dev/sdc`, with the fix below.
 - `zfs-tierd help COMMAND` prints what `zfs-tierd COMMAND --help`
   prints (also `help dataset add`); `help --guide COMMAND` shows only
   that command's guide page.
@@ -20,7 +44,7 @@
 - Errors say the fact first and put the fix on a line of its own:
   `no config yet: PATH` with `zfs-tierd dataset`, `explain needs root`
   with the command line under `sudo`, a wrong `move` target as
-  `PATH: mountpoint of DATASET, move it with --dataset` with the
+  `PATH: mountpoint of DATASET` with the
   command. Config errors read the same in every command; prose hints
   (memory sizing) moved to the guide, an error no longer repeats itself
   in `err=`.

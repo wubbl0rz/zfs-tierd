@@ -808,7 +808,7 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 		return nil, fmt.Errorf("%s is a %s, not a filesystem", d.Name, t)
 	}
 	if props[zfs.PropWindow].Source == "local" {
-		return nil, fmt.Errorf("tiering window still open (journal %q); run recover", props[zfs.PropWindow].Value)
+		return nil, &WindowOpenError{Journal: props[zfs.PropWindow].Value}
 	}
 	tree, err := e.ZFS.DatasetTree(ctx, d.Name)
 	if err != nil {
@@ -1466,6 +1466,18 @@ func clonedOf(cs []Candidate) uint64 {
 	}
 	return n
 }
+
+// WindowOpenError: the dataset still has a tiering window open (left by
+// a crash); recover closes it.
+type WindowOpenError struct{ Journal string }
+
+func (e *WindowOpenError) Error() string { return WindowOpenMsg }
+
+// WindowOpenMsg and WindowOpenFix report a WindowOpenError.
+const (
+	WindowOpenMsg = "tiering window still open"
+	WindowOpenFix = "zfs-tierd recover"
+)
 
 // HumanBytes formats a byte count with binary units.
 func HumanBytes(n uint64) string {

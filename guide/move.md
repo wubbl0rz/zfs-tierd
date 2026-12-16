@@ -36,8 +36,10 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 `move` first shows an overview per target: files and bytes on the SSD
 and the HDDs, what moves, what is already there, open, pinned, young
-and other skipped files, and an estimated time (at 100 MiB/s with the
-pauses of `batch.max_open_ratio`). Then it asks, for example,
+and other skipped files, an estimated time (at 100 MiB/s with the
+pauses of `batch.max_open_ratio`), and the SSD fill before and after,
+in percent of its data limit (`SSD of tank: 33% → 41% of 2.9 GiB`).
+Then it asks, for example,
 `Move 3 files (1.2 GiB) to the HDDs? [y/N]`.
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
@@ -59,8 +61,10 @@ from the keep list.
 
 `--to ssd` rewrites the files without a window. They then stay on
 the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
-state directory) has one entry per target, and nightly runs skip it. A
-directory covers files moved into it later. With `min_age: 0` there is
+state directory) has one entry per target, and nightly runs skip it
+until the first schedule window after it expires
+(`held on SSD until Fri 18 Dec 02:00`). A directory covers files moved
+into it later. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
 An unreadable keep list is ignored: the nights may move the files back.
 

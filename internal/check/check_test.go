@@ -492,7 +492,7 @@ func TestEvalDataset(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	want = []string{
-		"locked, load the key first | zfs mount -l tank/media",
+		"locked | zfs mount -l tank/media",
 		"recordsize 16M is above special_small_blocks 1M | zfs set special_small_blocks=16M tank/media   # and ssd_value in the config",
 	}
 	if got := short(EvalDataset(d, m("16777216", "1048576", "unavailable"))); !slices.Equal(got, want) {

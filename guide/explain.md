@@ -18,14 +18,17 @@ For a file it shows:
 
 - `where`: its bytes on the SSD and the HDDs.
 - `next run`: what the next run does with it: moves it, or why it stays
-  on the SSD (the pinned pattern, `min_age`, the size rules, the keep
-  list of `move --to ssd`, open for writing, immutable, data in
-  metadata, shared with a snapshot or a clone origin, ...).
-- `moves`: when a young or kept file will move: the first schedule
+  on the SSD, with the word of the `skipped:` line of
+  [run-once](run-once.md): `young` (with its ctime), `pinned`,
+  `held on SSD` (the keep list of `move --to ssd`), `open`,
+  `in metadata`, `small`, `large`, ...
+- `moves`: when a young or held file will move: the first schedule
   window after its `min_age` (counted from its ctime) or its keep entry.
 - `dataset`: the configured dataset and the tree member that holds it.
-- `new writes`: where writes to it go: blocks up to
-  `special_small_blocks` land on the SSD.
+- `new writes`: where writes to it go: `SSD`; the HDDs when its blocks
+  are larger than `special_small_blocks`
+  (`HDDs: block size 4M > special_small_blocks 1M`) or when the SSD
+  reached its data limit (`HDDs: SSD full`).
 
 A path the mover never looks at says why, with its dataset and the one
 fix where there is one:
@@ -41,8 +44,16 @@ fix where there is one:
 
 For a directory (or a mountpoint: its dataset tree from there) it sums
 up the files: bytes on the SSD and the HDDs, what the next run moves,
-and the files that stay, by reason. `-v` lists every file with its
-verdict.
+and one line per reason files stay:
+
+```
+  young        101 files, 505.0 MiB, first move Thu 17 Dec 02:00
+  held on SSD  3 files, 1.2 GiB, until Fri 18 Dec 02:00
+  pinned       12 files, 3.1 GiB, never move
+  in metadata  2 files, never move
+```
+
+`-v` lists every file with its verdict.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags

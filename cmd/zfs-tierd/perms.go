@@ -59,6 +59,10 @@ const UnsafeFlagHint = "for tests: --allow-unsafe-paths"
 // that can be added.
 const NoConfigFix = "zfs-tierd dataset"
 
+// InvalidConfigFix is the fix of a config that cannot be parsed or
+// validated.
+const InvalidConfigFix = "zfs-tierd config edit"
+
 // configFix returns the fix of an error loading the config or the state
 // directory, "" if there is no single one.
 func configFix(err error) string {
@@ -67,6 +71,9 @@ func configFix(err error) string {
 	}
 	if _, ok := errors.AsType[*config.NotFoundError](err); ok {
 		return NoConfigFix
+	}
+	if _, ok := errors.AsType[*config.InvalidError](err); ok {
+		return InvalidConfigFix
 	}
 	return ""
 }

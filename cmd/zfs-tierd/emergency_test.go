@@ -42,3 +42,18 @@ func TestEmergencyDeadline(t *testing.T) {
 		t.Errorf("inside: %v", d)
 	}
 }
+
+// The terminal lines of an emergency run: the fill from → to, in
+// percent of the data limit.
+func TestEmergencyLines(t *testing.T) {
+	for _, tc := range []struct{ got, want string }{
+		{emergencyStartLine("tank", 92.4, 75), "emergency run on tank: SSD 92% → 75%"},
+		{emergencyEndLine("tank", "done", 12<<30, 92.4, 74.2), "emergency run on tank: done, moved 12.0 GiB, SSD 92% → 74%"},
+		{emergencyDryLine("tank", 92.4, 75, config.Duration(time.Hour), 12<<30),
+			"emergency run on tank: SSD 92% → 75%, files older than 1h, up to 12.0 GiB"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%q, want %q", tc.got, tc.want)
+		}
+	}
+}

@@ -172,8 +172,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	log.Warn("emergency run started: the SSD is filling up", append(fillAttrs(e, pool, sp),
 		"min_age", age.String(), "budget", mover.HumanBytes(budget), "until", deadline.Format(logx.Minute))...)
 	if out != nil {
-		out.Println(fmt.Sprintf("emergency run on %s: SSD %.0f%% of its data limit, moving the oldest files until below %s",
-			pool, emergency.FillPct(sp), e.StopAt))
+		out.Println(emergencyStartLine(pool, emergency.FillPct(sp), e.StopAt))
 	}
 	path := emergency.Path(cfg.StateDir)
 	rec := emergency.Run{Pool: pool, Started: start, FillBefore: emergency.FillPct(sp), Outcome: emergency.OutcomeStopped}
@@ -250,11 +249,27 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 		summaryOf(ctx).markCut()
 	}
 	if out != nil {
-		out.Println(fmt.Sprintf("emergency run on %s: %s, moved %s, SSD now %.0f%% of its data limit",
-			pool, outcome, mover.HumanBytes(tr.Moved), emergency.FillPct(after)))
+		out.Println(emergencyEndLine(pool, outcome, tr.Moved, rec.FillBefore, emergency.FillPct(after)))
 	}
 	logFrequent(log, cfg, pool)
 	return code
+}
+
+// The terminal lines of an emergency run, fills in percent of the data
+// limit: "emergency run on tank: SSD 92% → 75%" at the start,
+// "emergency run on tank: done, moved 12.0 GiB, SSD 92% → 74%" at the
+// end, "emergency run on tank: SSD 92% → 75%, files older than 1h, up to
+// 12.0 GiB" for a dry run.
+func emergencyStartLine(pool string, fill float64, stopAt config.Percent) string {
+	return fmt.Sprintf("emergency run on %s: SSD %.0f%% → %s", pool, fill, stopAt)
+}
+
+func emergencyEndLine(pool, outcome string, moved uint64, before, after float64) string {
+	return fmt.Sprintf("emergency run on %s: %s, moved %s, SSD %.0f%% → %.0f%%", pool, outcome, mover.HumanBytes(moved), before, after)
+}
+
+func emergencyDryLine(pool string, fill float64, stopAt config.Percent, age config.Duration, budget uint64) string {
+	return fmt.Sprintf("%s, files older than %s, up to %s", emergencyStartLine(pool, fill, stopAt), age, mover.HumanBytes(budget))
 }
 
 // finishEmergency logs the end of an emergency run and stores it.
@@ -465,8 +480,7 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 		}
 		budget := emergency.Budget(cfg.Emergency, sp)
 		if out != nil {
-			out.Println(fmt.Sprintf("emergency run on %s: SSD %.0f%% of its data limit, stop_at %s; files older than %s, up to %s",
-				pool, emergency.FillPct(sp), cfg.Emergency.StopAt, age, mover.HumanBytes(budget)))
+			out.Println(emergencyDryLine(pool, emergency.FillPct(sp), cfg.Emergency.StopAt, age, budget))
 		} else {
 			log.Info("emergency run preview", append(fillAttrs(cfg.Emergency, pool, sp), "min_age", age.String(),
 				"budget", mover.HumanBytes(budget))...)

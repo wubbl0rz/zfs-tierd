@@ -68,20 +68,25 @@ func TestPinnedCountsAndReport(t *testing.T) {
 		t.Errorf("pinned %+v correct %d move %d", s.SkippedTally(SkipPinned), len(s.Correct), len(s.Move))
 	}
 	msgs := PinnedReport("tank/data", "/tank/data", rules.Pinned, s.PinnedCounts)
-	if len(msgs) != 3 || msgs[0].Level != slog.LevelInfo || msgs[1].Level != slog.LevelWarn || msgs[2].Level != slog.LevelWarn {
+	if len(msgs) != 2 || msgs[0].Level != slog.LevelWarn || msgs[1].Level != slog.LevelWarn {
 		t.Fatalf("%+v", msgs)
 	}
-	if got := msgs[0].Attrs[3]; got != `"*.tmp": 2, "cache/": 1, "projects/current": 2, "typo/**": 0, "nothing/here/": 0` {
-		t.Errorf("matches %q", got)
+	if msgs[0].Attrs[3] != "typo/**" || msgs[1].Attrs[3] != "nothing/here/" ||
+		msgs[1].Fix != "ls -d /tank/data/nothing/here   # does it exist?" {
+		t.Errorf("warnings %+v", msgs)
 	}
-	if msgs[1].Attrs[3] != "typo/**" || msgs[2].Attrs[3] != "nothing/here/" ||
-		msgs[2].Fix != "ls -d /tank/data/nothing/here   # does it exist?" {
-		t.Errorf("warnings %+v", msgs[1:])
+	// Name patterns matching nothing are one note, no warning (temporary
+	// files come and go); nothing when every pattern matches.
+	msgs = PinnedReport("tank/data", "/tank/data", []string{"*.tmp", "*.part", "*.db"}, []int{0, 0, 3})
+	if len(msgs) != 1 || msgs[0].Level != slog.LevelInfo || msgs[0].Msg != PinnedUnmatchedMsg ||
+		msgs[0].Text != `pinned "*.tmp", "*.part" match no file` || msgs[0].Attrs[3] != `"*.tmp", "*.part"` {
+		t.Errorf("name patterns: %+v", msgs)
 	}
-	// A name pattern matching nothing is no warning (temporary files
-	// come and go).
-	if msgs := PinnedReport("tank/data", "/tank/data", []string{"*.part"}, []int{0}); len(msgs) != 1 {
-		t.Errorf("name pattern: %+v", msgs)
+	if msgs := PinnedReport("tank/data", "/tank/data", []string{"*.part"}, []int{0}); len(msgs) != 1 || msgs[0].Text != `pinned "*.part" matches no file` {
+		t.Errorf("one name pattern: %+v", msgs)
+	}
+	if msgs := PinnedReport("tank/data", "/tank/data", []string{"*.db"}, []int{1}); len(msgs) != 0 {
+		t.Errorf("all match: %+v", msgs)
 	}
 	// Case folding comes from the member's filesystem.
 	in = input(config.Rules{Pinned: []string{"*.tmp"}}, nil, map[uint64]fileSpec{1: {paths: []string{"B.TMP"}, size: M, ext: []zfs.Extent{ssd(0, M)}}})

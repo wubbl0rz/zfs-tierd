@@ -91,7 +91,7 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 	newCfg, err := config.Parse(text)
 	if err != nil {
 		if _, oldErr := config.Parse(f.old); oldErr != nil {
-			log.Error("invalid config: nothing written", "path", f.path, "err", oldErr)
+			log.Error("invalid config: nothing written", "path", f.path, "err", oldErr, "fix", InvalidConfigFix)
 			return 1
 		}
 		log.Error(fmt.Sprintf("%s: invalid value %s, expected %s: nothing written", k.Name, value, k.Form))

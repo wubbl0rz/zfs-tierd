@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,28 +165,34 @@ type PatternMsg struct {
 
 // Messages of PinnedReport.
 const (
-	PinnedCountsMsg = "pinned patterns: files matched per pattern"
-	PinnedNoneMsg   = "pinned pattern matches no file"
+	PinnedUnmatchedMsg = "pinned name patterns match no file"
+	PinnedNoneMsg      = "pinned pattern matches no file"
 )
 
 // PinnedReport is what check --full and every plan (run-once with or without --dry-run,
 // daemon) report about the pinned patterns of dataset:
-// an INFO with the files each pattern matched, and a WARN for every
-// pattern that names a path (it contains a "/") and matched nothing – a
-// typo or a wrong base keeps data off the SSD silently otherwise. A name
-// pattern without "/" ("*.tmp") matching nothing is normal (temporary
-// files come and go) and only shows in the counts.
+// a WARN for every pattern that names a path (it contains a "/") and
+// matched nothing – a typo or a wrong base keeps data off the SSD
+// silently otherwise – and one INFO naming the name patterns without
+// "/" ("*.tmp") that matched nothing, which is normal (temporary files
+// come and go).
 func PinnedReport(dataset, mountpoint string, patterns []string, counts []int) []PatternMsg {
-	if len(patterns) == 0 {
-		return nil
-	}
-	parts := make([]string, len(patterns))
+	var out []PatternMsg
+	var names []string
 	for i, p := range patterns {
-		parts[i] = fmt.Sprintf("%q: %d", p, counts[i])
+		if counts[i] == 0 && !strings.Contains(p, "/") {
+			names = append(names, strconv.Quote(p))
+		}
 	}
-	out := []PatternMsg{{Level: slog.LevelInfo, Msg: PinnedCountsMsg,
-		Attrs: []any{"dataset", dataset, "matches", strings.Join(parts, ", ")},
-		Text:  PinnedCountsMsg + ": " + strings.Join(parts, ", ")}}
+	if len(names) > 0 {
+		verb := "match"
+		if len(names) == 1 {
+			verb = "matches"
+		}
+		out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: PinnedUnmatchedMsg,
+			Attrs: []any{"dataset", dataset, "patterns", strings.Join(names, ", ")},
+			Text:  fmt.Sprintf("pinned %s %s no file", strings.Join(names, ", "), verb)})
+	}
 	for i, p := range patterns {
 		if counts[i] > 0 || !strings.Contains(p, "/") {
 			continue
