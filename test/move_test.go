@@ -200,7 +200,7 @@ func TestMoveDataset(t *testing.T) {
 	cfg := config(t, ds, "")
 
 	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/child")
-	if r.code != 2 || !strings.Contains(r.raw, "mountpoint of "+ds+"/child\n") || !strings.Contains(r.raw, "--dataset "+ds+"/child") {
+	if r.code != 2 || !strings.Contains(r.raw, "mountpoint of "+ds+"/child\"") || !strings.Contains(r.raw, "--dataset "+ds+"/child") {
 		t.Errorf("mountpoint as a directory: %d\n%s", r.code, r.raw)
 	}
 	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "--dataset", ds+"/child")
