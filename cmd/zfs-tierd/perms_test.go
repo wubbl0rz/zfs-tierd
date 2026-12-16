@@ -120,3 +120,37 @@ func TestSizeConfigError(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// Every way the daemon can fail to load the config has a fix: the
+// file's own (config edit, dataset, --allow-unsafe-paths), else a reload.
+func TestDaemonLoadFix(t *testing.T) {
+	state := t.TempDir()
+	dir := t.TempDir()
+	write := func(name, text string, perm os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), perm); err != nil {
+			t.Fatal(err)
+		}
+		os.Chmod(p, perm)
+		return p
+	}
+	base := "schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n"
+	for _, tc := range []struct{ name, path, fix string }{
+		{"invalid YAML", write("yaml.yaml", "datasets:\n  - name: tank/a\n  x: y: z\n", 0o600), InvalidConfigFix},
+		{"invalid value", write("value.yaml", "schedule: \"25:00-06:00\"\n", 0o600), InvalidConfigFix},
+		{"unknown key", write("key.yaml", base+"bogus: 1\n", 0o600), InvalidConfigFix},
+		{"size form", write("size.yaml", base+"batch:\n  max_bytes: 512MiB\n", 0o600), InvalidConfigFix},
+		{"unsafe", write("unsafe.yaml", base, 0o666), UnsafeFlagHint},
+		{"missing", filepath.Join(dir, "missing.yaml"), NoConfigFix},
+		{"directory", t.TempDir(), "systemctl reload zfs-tierd"},
+	} {
+		_, err := readConfig(tc.path, state)
+		if err == nil {
+			t.Errorf("%s: loaded", tc.name)
+			continue
+		}
+		if f := daemonLoadFix(err); f != tc.fix {
+			t.Errorf("%s: fix %q, want %q (%v)", tc.name, f, tc.fix, err)
+		}
+	}
+}

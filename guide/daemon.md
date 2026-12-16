@@ -43,7 +43,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 ## Signals
 
 - SIGHUP (`systemctl reload zfs-tierd`): read the config again, for the
-  next run. A broken config is logged and the old one kept.
+  next run. A broken config is logged with its fix and the old one
+  kept.
 - SIGTERM, SIGINT (`systemctl stop zfs-tierd`): stop the mover, close
   its window, exit 0.
 

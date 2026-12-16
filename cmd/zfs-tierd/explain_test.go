@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -264,7 +265,7 @@ func outsideFake(t *testing.T) *zfstest.Fake {
 	f := poolFake(t)
 	var b strings.Builder
 	for _, n := range []string{"tiertest", "tiertest/data", "tiertest/data/own", "tiertest/media", "tiertest/big", "tiertest/big/c",
-		"tiertest/enc", "tiertest/nossb"} {
+		"tiertest/enc", "tiertest/nossb", "tiertest/data/subvol-101-disk-0", "tiertest/data/subvol-102-disk-0"} {
 		mounted, key := "yes", "-"
 		if n == "tiertest/enc" {
 			mounted, key = "no", "unavailable"
@@ -307,6 +308,49 @@ func TestExplainOutside(t *testing.T) {
 		if why != tc.why || ds != tc.ds || fix != tc.fix {
 			t.Errorf("%s: %q, %q, %q; want %q, %q, %q", tc.path, why, ds, fix, tc.why, tc.ds, tc.fix)
 		}
+	}
+}
+
+// A path in an unconfigured tree that holds a configured dataset: the
+// fix removes that one first, adding the tree alone would overlap.
+func TestExplainOutsideOverlap(t *testing.T) {
+	mi := filepath.Join(t.TempDir(), "mountinfo")
+	text := "1 0 0:1 / / rw - ext4 /dev/root rw\n"
+	for i, n := range []string{"tiertest", "tiertest/data", "tiertest/data/subvol-101-disk-0", "tiertest/data/subvol-102-disk-0"} {
+		text += fmt.Sprintf("%d 1 0:%d / /%s rw - zfs %s rw\n", i+2, i+2, n, n)
+	}
+	if err := os.WriteFile(mi, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e, logs bytes.Buffer
+	x := &explainer{log: slog.New(slog.NewTextHandler(&logs, nil)), c: &zfs.Client{R: outsideFake(t)}, mountinfo: mi,
+		cfg: &config.Config{Datasets: []config.Dataset{{Name: "tiertest/data/subvol-102-disk-0"}}}}
+	const path = "/tiertest/data/subvol-101-disk-0/a"
+	r := x.whyOutside(context.Background(), path)
+	if r.why != "part of the tree of tiertest/data" || r.fix != "zfs-tierd dataset remove tiertest/data/subvol-102-disk-0" ||
+		!slices.Equal(r.then, []string{"zfs-tierd dataset add tiertest/data"}) {
+		t.Fatalf("%+v", r)
+	}
+
+	x.outside(path, r)
+	if want := `fix="zfs-tierd dataset remove tiertest/data/subvol-102-disk-0" fix="zfs-tierd dataset add tiertest/data"`; !strings.Contains(logs.String(), want) {
+		t.Errorf("log: want %s in\n%s", want, &logs)
+	}
+	x.out = ui.New(&o, &e, false, false, false)
+	x.outside(path, r)
+	want := path + "\n" +
+		"  never moved  part of the tree of tiertest/data\n" +
+		"  dataset      tiertest/data/subvol-101-disk-0\n" +
+		"  fix          zfs-tierd dataset remove tiertest/data/subvol-102-disk-0\n" +
+		"               zfs-tierd dataset add tiertest/data\n"
+	if o.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", &o, want)
+	}
+	x.js = newExplainDoc(time.Now())
+	x.outside(path, r)
+	if d := x.js.Paths[0].(explainOutsideDoc); d.Fix == nil ||
+		*d.Fix != "zfs-tierd dataset remove tiertest/data/subvol-102-disk-0 && zfs-tierd dataset add tiertest/data" {
+		t.Errorf("json: %+v", d)
 	}
 }
 

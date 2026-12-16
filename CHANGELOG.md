@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `dataset`, `dataset add` and `explain`: `part of the tree of X` names
+  `zfs-tierd dataset remove Y` before `zfs-tierd dataset add X` when a
+  dataset Y in X's tree is configured on its own; adding X alone made
+  the trees overlap and the mover refused both.
+- The daemon's `config reload failed: keeping the previous config` always
+  has a `fix`; one without its own (the config path is a directory)
+  says `systemctl reload zfs-tierd`, as at the start.
 - Messages, help and guides follow STYLE.md more closely:
   - One word per thing: the paths of `move --to ssd` are `kept on SSD`
     in `status`, `explain`, the `skipped:` line and the log; the

@@ -279,11 +279,7 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 	cfg, err := d.load()
 	if err != nil {
 		// Crash safety must not depend on a valid config.
-		fix := configFix(err)
-		if fix == "" {
-			fix = "systemctl reload zfs-tierd"
-		}
-		d.log.Error(err.Error()+": recover-only until it is fixed", "fix", fix)
+		d.log.Error(err.Error()+": recover-only until it is fixed", "fix", daemonLoadFix(err))
 		d.log.Warn("config unreadable: recovering windows on all pools")
 		cfg = nil
 	}
@@ -532,7 +528,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		case s := <-sigs:
 			if s == syscall.SIGHUP {
 				if c, err := d.load(); err != nil {
-					d.log.Error("config reload failed: keeping the previous config", fixAttrs(err, "err", err)...)
+					d.log.Error("config reload failed: keeping the previous config", "err", err, "fix", daemonLoadFix(err))
 				} else {
 					// Broken at the start, fixed now: the unfinished night
 					// is corrected right away, as at a start with a good

@@ -107,7 +107,19 @@ func (sc *poolScan) whyNotAdd(name string, configured []string) (reason string, 
 		if slices.Contains(configured, root) {
 			return "part of the tree of " + root + ": already tiered", nil
 		}
-		return "part of the tree of " + root, []string{"zfs-tierd dataset add " + shell.Quote(root)}
+		add := "zfs-tierd dataset add " + shell.Quote(root)
+		// A configured member would overlap with the new tree: the mover
+		// refuses both.
+		var inner []string
+		for _, m := range sc.find(root).members[1:] {
+			if slices.Contains(configured, m) {
+				inner = append(inner, shell.Quote(m))
+			}
+		}
+		if len(inner) > 0 {
+			return "part of the tree of " + root, []string{"zfs-tierd dataset remove " + strings.Join(inner, " "), add}
+		}
+		return "part of the tree of " + root, []string{add}
 	}
 	if pool == name {
 		return "pool root without special_small_blocks: add a dataset below it", nil

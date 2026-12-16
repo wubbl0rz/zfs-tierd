@@ -38,7 +38,7 @@ fix where there is one:
 | `not configured` | `zfs-tierd dataset add DATASET` |
 | `disabled in the config` | `zfs-tierd config set DATASET enabled yes` |
 | `locked`, `not mounted` | `zfs mount -l DATASET`, `zfs mount DATASET` |
-| what `dataset add` says, e.g. `part of the tree of X` | its fix |
+| what `dataset add` says, e.g. `part of the tree of X` | its fix, one command per line |
 | `not on ZFS` | - |
 | a skipped tree member | as the skip says |
 
@@ -143,7 +143,7 @@ follow:
 - `never_moved`: `reason` is `not_configured`, `disabled`, `locked`,
   `not_mounted`, `not_addable` (what `dataset add` says), `not_on_zfs`,
   `not_in_tree`, `member_skipped` or `dataset_skipped`; `detail` the
-  words above, `dataset`, `fix`.
+  words above, `dataset`, `fix` (several commands joined by ` && `).
 - `not_now`: the same fields; `reason` is `pool_skipped` or
   `run_in_progress`.
 - `error`: the path cannot be explained; the log says why (exit 1).

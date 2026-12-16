@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/sdnotify"
 
@@ -488,6 +490,33 @@ func TestDaemonReload(t *testing.T) {
 	h.release <- 0
 	h.idle()
 	h.expectNoRun()
+	h.signal(syscall.SIGTERM)
+	h.expectExit(0)
+}
+
+// Every failed reload names its fix; one without its own fix says to
+// reload once the cause is fixed.
+func TestDaemonReloadFix(t *testing.T) {
+	h := newHarness(t, at(0, 7, 0), "02:00-06:00")
+	h.start(nil)
+	h.expectNoRun()
+	for _, tc := range []struct {
+		err error
+		fix string
+	}{
+		{&config.InvalidError{Path: "/c.yaml", Err: errors.New("bad yaml")}, InvalidConfigFix},
+		{&config.NotFoundError{Path: "/c.yaml"}, NoConfigFix},
+		{&fsx.UnsafeError{What: "config file", Target: "/c.yaml", Path: "/c.yaml", Problem: "writable by others"}, UnsafeFlagHint},
+		{errors.New("read /c.yaml: is a directory"), "systemctl reload zfs-tierd"},
+	} {
+		h.setConfig("", tc.err)
+		h.signal(syscall.SIGHUP)
+		h.idle()
+		want := fmt.Sprintf("msg=\"config reload failed: keeping the previous config\" err=%q fix=%q\n", tc.err.Error(), tc.fix)
+		if !strings.Contains(h.logs.String(), want) {
+			t.Errorf("want %s in\n%s", want, h.logs)
+		}
+	}
 	h.signal(syscall.SIGTERM)
 	h.expectExit(0)
 }
