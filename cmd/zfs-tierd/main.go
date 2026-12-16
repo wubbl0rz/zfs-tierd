@@ -59,6 +59,7 @@ type opts struct {
 	to, dataset string
 	yes, dryRun bool
 	guide       bool // help --guide
+	json        bool // status, explain, run-once --dry-run
 	days        int  // status --days
 	short       bool // status --short
 }
@@ -85,7 +86,19 @@ func run(args []string) int {
 	}
 	var out *ui.Out // nil: log only
 	var log *slog.Logger
-	if human && o.cmd.name == "daemon" {
+	if o.json {
+		// The document is the output: only warnings and errors are logged.
+		lvl := slog.LevelWarn
+		if o.debug {
+			lvl = slog.LevelDebug
+		}
+		if human {
+			log = slog.New(logx.NewPretty(os.Stderr, lvl, logx.IsTerminal(os.Stderr) && os.Getenv("NO_COLOR") == ""))
+		} else if log, err = logx.New(os.Stderr, o.logFormat, lvl); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	} else if human && o.cmd.name == "daemon" {
 		// The daemon prints events, not tables: readable log lines with
 		// a time, at info level.
 		color := logx.IsTerminal(os.Stderr) && os.Getenv("NO_COLOR") == ""
@@ -233,6 +246,9 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		if o.short {
 			return cmdStatusShort(ctx, log, os.Stdout, newZFS(log), cfg, o.lock)
 		}
+		if o.json {
+			return cmdStatusJSON(ctx, log, os.Stdout, newZFS(log), cfg, o.lock, o.days)
+		}
 		return cmdStatus(ctx, log, out, newZFS(log), cfg, o.lock, o.days, o.verbose)
 	case "run-once":
 		if o.dryRun {
@@ -244,6 +260,9 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			if o.emergency {
 				return cmdDryRunEmergency(ctx, log, out, newZFS(log), cfg, o.minAge, o.lock)
 			}
+			if o.json {
+				return cmdDryRunJSON(ctx, log, os.Stdout, newZFS(log), cfg, o.lock, o.verbose, o.minAge)
+			}
 			overrideMinAge(log, out, cfg, o.minAge)
 			return cmdDryRun(ctx, log, out, newZFS(log), cfg, o.lock)
 		}
@@ -252,7 +271,11 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		}
 		return cmdRunOnce(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.now, o.minAge)
 	case "explain":
-		return cmdExplain(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.verbose, o.args)
+		var jsonOut io.Writer
+		if o.json {
+			jsonOut = os.Stdout
+		}
+		return cmdExplain(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock, o.verbose, o.args, jsonOut)
 	case "move":
 		return cmdMove(ctx, log, out, newZFS(log), o.config, o.stateDir, o.lock,
 			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
@@ -625,6 +648,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.BoolVar(&o.dryRun, flagDryRun.name, false, "")
 	fs.BoolVar(&o.emergency, flagEmergency.name, false, "")
 	fs.BoolVar(&o.guide, flagGuide.name, false, "")
+	fs.BoolVar(&o.json, flagJSON.name, false, "")
 	fs.IntVar(&o.days, flagDays.name, 0, "")
 	fs.BoolVar(&o.short, flagShort.name, false, "")
 	var minAge string
@@ -700,6 +724,8 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, "--short and --days exclude each other: drop one"), true
 	case o.short && o.verbose:
 		return o, usageError(stderr, c, fmt.Sprintf("--short and %s exclude each other: drop one", verboseSpelling(fs))), true
+	case o.short && o.json:
+		return o, usageError(stderr, c, "--short and --json exclude each other: drop one"), true
 	case o.recoverInterval < time.Second:
 		return o, usageError(stderr, c, "--recover-interval must be at least 1s"), true
 	case c.name == "completion" && len(o.args) != 1:
@@ -714,6 +740,10 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		if _, _, msg := getArgs(o.args); msg != "" {
 			return o, usageError(stderr, c, msg), true
 		}
+	case c.name == "run-once" && o.json && !o.dryRun:
+		return o, usageError(stderr, c, "--json needs --dry-run: zfs-tierd run-once --dry-run --json"), true
+	case c.name == "run-once" && o.json && o.emergency:
+		return o, usageError(stderr, c, "--json and --emergency exclude each other: drop one"), true
 	case c.name == "move":
 		if msg := moveUsage(o.to, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
 			return o, usageError(stderr, c, msg), true

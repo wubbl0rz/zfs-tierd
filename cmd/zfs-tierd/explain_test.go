@@ -302,7 +302,8 @@ func TestExplainOutside(t *testing.T) {
 		{"/tiertest/big/c/a", "part of the tree of tiertest/big", "tiertest/big/c", "zfs-tierd dataset add tiertest/big"},
 		{"/plain/a", "pool has no special vdev", "plain", ""},
 	} {
-		why, ds, fix := x.whyOutside(context.Background(), tc.path)
+		r := x.whyOutside(context.Background(), tc.path)
+		why, ds, fix := r.why, r.ds, r.fix
 		if why != tc.why || ds != tc.ds || fix != tc.fix {
 			t.Errorf("%s: %q, %q, %q; want %q, %q, %q", tc.path, why, ds, fix, tc.why, tc.ds, tc.fix)
 		}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"zfs-tierd/internal/config"
@@ -159,19 +160,9 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 	for i := range s.Correct {
 		corrects[s.Correct[i].key()] = &s.Correct[i]
 	}
-	words := map[string]Reason{}
-	for _, r := range SkipReasons {
-		if _, ok := words[r.Word()]; !ok {
-			words[r.Word()] = r
-		}
-	}
 	skips := map[key]Reason{}
 	for _, o := range s.SkippedFiles {
-		r, ok := words[o.Reason]
-		if !ok {
-			r = Reason(o.Reason) // Word is the reason itself
-		}
-		skips[o.key] = r
+		skips[o.key] = ReasonOf(o.Reason)
 	}
 	for mi, m := range p.Members {
 		if m.explain == nil {
@@ -233,6 +224,26 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 		}
 	}
 }
+
+// ReasonOf returns the reason whose word (Reason.Word) is w; reasons
+// that share a word map back to the first in SkipReasons, a word that is
+// no skip word (partial, window, ...) is its own reason.
+func ReasonOf(w string) Reason {
+	if r, ok := reasonWords()[w]; ok {
+		return r
+	}
+	return Reason(w)
+}
+
+var reasonWords = sync.OnceValue(func() map[string]Reason {
+	m := map[string]Reason{}
+	for _, r := range SkipReasons {
+		if _, ok := m[r.Word()]; !ok {
+			m[r.Word()] = r
+		}
+	}
+	return m
+})
 
 // SkipReasons are all reasons a file is skipped. Reasons that share a
 // word ("no access") map back to the first of them.

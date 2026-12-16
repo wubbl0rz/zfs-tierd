@@ -3,6 +3,7 @@
 package test
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -28,6 +29,27 @@ func TestExplain(t *testing.T) {
 	e := r.must(t, "explain")
 	if e.str("action") != "skip" || e.str("reason") != "younger_than_min_age" || e.str("moves_at") == "" || e.str("on_hdd") != "0B" {
 		t.Errorf("young file: %v", e)
+	}
+
+	// --json: the same verdict as one document on stdout, a path outside
+	// the trees as its own entry.
+	out, err := tierd(t, "--config", young, "explain", "--json", mp+"/dir/a.bin", "/etc/hostname").Output()
+	if err != nil {
+		t.Fatalf("explain --json: %v\n%s", err, out)
+	}
+	var doc struct {
+		Version int              `json:"version"`
+		Paths   []map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil || doc.Version != 1 || len(doc.Paths) != 2 {
+		t.Fatalf("explain --json: %v\n%s", err, out)
+	}
+	if f := record(doc.Paths[0]); f.str("kind") != "file" || f.str("action") != "skip" || f.str("reason") != "younger_than_min_age" ||
+		f.str("moves_at") == "" || f.num("ssd_bytes") == 0 || f.num("hdd_bytes") != 0 {
+		t.Errorf("explain --json, young file: %v", f)
+	}
+	if o := record(doc.Paths[1]); o.str("kind") != "never_moved" || o.str("reason") == "" {
+		t.Errorf("explain --json, outside: %v", o)
 	}
 
 	r = cli(t, nil, "--config", young, "explain", "-v", mp+"/dir")

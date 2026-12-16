@@ -156,6 +156,7 @@ func TestStatusShortFlags(t *testing.T) {
 		{[]string{"status", "--short", "--days", "7"}, "zfs-tierd: --short and --days exclude each other: drop one\n"},
 		{[]string{"status", "-v", "--short"}, "zfs-tierd: --short and -v exclude each other: drop one\n"},
 		{[]string{"status", "--short", "--verbose"}, "zfs-tierd: --short and --verbose exclude each other: drop one\n"},
+		{[]string{"status", "--short", "--json"}, "zfs-tierd: --short and --json exclude each other: drop one\n"},
 	} {
 		_, code, done, _, errs := parse(tc.args...)
 		if !done || code != 2 || !strings.HasPrefix(errs, tc.msg) {
