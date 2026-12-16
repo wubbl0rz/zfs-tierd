@@ -411,19 +411,17 @@ func (si *statusInfo) daemonState() (state, fix string) {
 	return "not running", ""
 }
 
-// daemonText is the daemon line: the state and how to start it.
-func (si *statusInfo) daemonText() string {
+// daemonText is the daemon line and its fix ("" if none).
+func (si *statusInfo) daemonText() (text, fix string) {
 	state, fix := si.daemonState()
-	switch {
-	case fix == logFix:
-		return state + "; see why: " + fix
-	case fix != "":
-		return state + "; start it: " + fix
-	case si.daemon.noUnit && !si.daemon.running:
-		return noUnitText
+	if fix == "" && si.daemon.noUnit && !si.daemon.running {
+		return noUnitText, ""
 	}
-	return state
+	return state, fix
 }
+
+// fixKey marks a fix line among the lines of the status screen.
+const fixKey = "\x00fix"
 
 // keptText is "3 paths, until Fri 18 Dec 02:00", with " (first)"
 // when the entries expire on different dates.
@@ -437,15 +435,15 @@ func (si *statusInfo) keptText() string {
 }
 
 // keptMsg names the keep list on the status screen and in the log.
-const keptMsg = "held on SSD"
+const keptMsg = "kept on SSD"
 
-// scheduleText is "02:00-06:00, next window Wed 16 Dec 02:00" or
-// "02:00-06:00, in the window until 06:00".
+// scheduleText is "02:00-06:00, next Wed 16 Dec 02:00" or
+// "02:00-06:00, in the schedule until 06:00".
 func (si *statusInfo) scheduleText() string {
 	if si.inWindow {
-		return fmt.Sprintf("%s, in the window until %s", si.schedule, si.windowEnd.Format("15:04"))
+		return fmt.Sprintf("%s, in the schedule until %s", si.schedule, si.windowEnd.Format("15:04"))
 	}
-	return fmt.Sprintf("%s, next window %s", si.schedule, ui.WhenAt(si.nextWindow, si.now))
+	return fmt.Sprintf("%s, next %s", si.schedule, ui.WhenAt(si.nextWindow, si.now))
 }
 
 // datasetsText is "3" or "3 (1 disabled)".
@@ -475,17 +473,24 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	if si.last != nil {
 		last = runText(*si.last, si.now)
 	}
-	run := si.daemonText()
+	run, fix := si.daemonText()
 	if si.runActive {
-		run += fmt.Sprintf("; run in progress (pid %d)", si.runPID)
+		run += fmt.Sprintf(", run in progress (pid %d)", si.runPID)
 	}
-	kv := [][2]string{{"last run", last}, {"daemon", run}, {"schedule", si.scheduleText()}, {"datasets", si.datasetsText()}}
+	kv := [][2]string{{"last run", last}, {"daemon", run}}
+	if fix != "" {
+		kv = append(kv, [2]string{fixKey, fix})
+	}
+	kv = append(kv, [2]string{"schedule", si.scheduleText()}, [2]string{"datasets", si.datasetsText()})
 	for _, w := range si.windows {
-		v := w + ": zfs-tierd recover"
+		v := w
 		if si.runActive {
-			v = w + " (run in progress)"
+			v += ", run in progress"
 		}
 		kv = append(kv, [2]string{"open window", v})
+	}
+	if len(si.windows) > 0 && !si.runActive {
+		kv = append(kv, [2]string{fixKey, "zfs-tierd recover"})
 	}
 	for _, m := range si.markers {
 		kv = append(kv, [2]string{"correction marker", m})
@@ -507,11 +512,18 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	}
 	w := 0
 	for _, l := range kv {
-		w = max(w, len(l[0])+1)
+		if l[0] != fixKey {
+			w = max(w, len(l[0])+1)
+		}
 	}
 	for _, l := range kv {
 		k := l[0]
-		if k != "" {
+		switch k {
+		case fixKey:
+			out.Printf("  %s\n", ui.Safe(l[1]))
+			continue
+		case "":
+		default:
 			k += ":"
 		}
 		out.Printf("%-*s  %s\n", w, k, ui.Safe(l[1]))

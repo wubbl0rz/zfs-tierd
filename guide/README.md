@@ -14,9 +14,10 @@ zfs-tierd uses the special vdev of a ZFS pool as an SSD write cache: new
 files land on the SSD, and at night zfs-tierd moves the files older than
 `min_age` to the HDDs with `zfs rewrite`.
 
-- **Tiering window:** to move a batch, zfs-tierd sets the dataset's
+- **Window:** to move a batch, zfs-tierd sets the dataset's
   `special_small_blocks` to 0 for a few seconds (the old value is kept
   in `zfs-tierd:window`; after a crash `recover` restores it).
+- **Schedule:** the time of night the mover runs (`schedule`).
 - **Correction run:** other programs' writes during a window land on the
   HDDs too; the correction run brings them back to the SSD.
 - **Dataset tree:** a configured dataset includes every child filesystem
@@ -108,6 +109,13 @@ The config and the state directory must belong to root and not be
 writable by others; otherwise every command refuses them
 (`--allow-unsafe-paths` only warns, for tests).
 
+## Environment
+
+- `NO_COLOR`: no colors on a terminal.
+- `JOURNAL_STREAM`: set by systemd; the output becomes log records.
+- `PATH`: where `zfs`, `zpool` and `zdb` are found (also `/usr/sbin`,
+  `/sbin`).
+
 ## Exit status
 
 - 0: success, also when there was nothing to do.
@@ -117,13 +125,6 @@ writable by others; otherwise every command refuses them
   container.
 - 130 or 143: stopped by SIGINT or SIGTERM (1 if an error was logged
   before).
-
-## Environment
-
-- `NO_COLOR`: no colors on a terminal.
-- `JOURNAL_STREAM`: set by systemd; the output becomes log records.
-- `PATH`: where `zfs`, `zpool` and `zdb` are found (also `/usr/sbin`,
-  `/sbin`).
 
 ## See also
 

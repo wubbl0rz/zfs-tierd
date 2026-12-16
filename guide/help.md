@@ -32,6 +32,10 @@ It runs without root.
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
+## Environment
+
+- `PAGER`: the pager for `--guide` on a terminal.
+
 ## Examples
 
 ```
@@ -42,9 +46,9 @@ zfs-tierd help --guide move > move.txt   # plain text, no pager
 zfs-tierd help --guide > zfs-tierd-guide.txt
 ```
 
-## Environment
+## What it changes
 
-- `PAGER`: the pager for `--guide` on a terminal.
+Nothing.
 
 ## Exit status
 

@@ -239,7 +239,7 @@ func TestDaemonRun(t *testing.T) {
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"a.bin": onHDD, "sub/b.bin": onHDD})
 	expectClosed(t, ds)
-	d.waitFor(t, "waiting for the schedule window", "", 30*time.Second)
+	d.waitFor(t, "waiting for the schedule", "", 30*time.Second)
 	d.signal(t, syscall.SIGTERM)
 	if code := d.wait(t, 30*time.Second); code != 0 {
 		t.Fatalf("exit %d", code)
@@ -292,7 +292,7 @@ func TestDaemonRecoverLoop(t *testing.T) {
 	other := mkds(t, testPool(t, "dloop", 12, "h1")+"/w")
 	t.Setenv(zfs.OtherPoolsEnv, zfs.PoolOf(other)) // TestMain hides other pools
 	d := startDaemon(t, nil, "--config", daemonConfig(t, ds, schedule(false)), "--recover-interval", "2s")
-	d.waitFor(t, "waiting for the schedule window", "", 30*time.Second)
+	d.waitFor(t, "waiting for the schedule", "", 30*time.Second)
 
 	run(t, "zfs", "set", "zfs-tierd:window=1048576,local", "special_small_blocks=0", ds)
 	run(t, "zfs", "set", "zfs-tierd:window=1048576,local", "special_small_blocks=0", other)
@@ -351,7 +351,7 @@ func TestRecoverPoolScope(t *testing.T) {
 	broken := filepath.Join(t.TempDir(), "broken.yaml")
 	os.WriteFile(broken, []byte("schedule: [\n"), 0o644)
 	out := tierd("--config", broken, "recover")
-	if isOpen() || !strings.Contains(out, "config unreadable, recovering windows on all pools") {
+	if isOpen() || !strings.Contains(out, "config unreadable: recovering windows on all pools") {
 		t.Fatalf("recover with a broken config left the window open:\n%s", out)
 	}
 }

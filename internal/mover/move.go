@@ -125,7 +125,7 @@ var (
 	ErrWatchdog = errors.New("watchdog: zfs rewrite took too long, mover paused for this dataset")
 	// ErrCloseWindow: closing a window failed. Dangerous (new writes go to
 	// the HDDs); recover must run.
-	ErrCloseWindow = errors.New("closing the tiering window failed")
+	ErrCloseWindow = errors.New("closing the window failed")
 )
 
 // Window is one open/close interval.
@@ -406,7 +406,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 			break
 		}
 		if !e.Now().Before(opt.Deadline) {
-			res.Stopped = "end of schedule window"
+			res.Stopped = "end of the schedule"
 			break
 		}
 		if opt.Health != nil {
@@ -418,7 +418,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		// (special_small_blocks=0 and the journal) to its copy: wait
 		// for it to finish.
 		if !e.waitSends(ctx, p.Dataset.Name, opt.Deadline) {
-			res.Stopped = "end of schedule window"
+			res.Stopped = "end of the schedule"
 			if ctx.Err() != nil {
 				res.Stopped = "interrupted"
 			}
@@ -932,7 +932,7 @@ func (e *Env) runJobs(ctx context.Context, p *Plan, jobs []job, res *Result) (ou
 	switch {
 	case err == nil:
 	case errors.Is(err, rewrite.ErrHung):
-		e.Log.Error("zfs rewrite does not exit even after SIGKILL (hung in the kernel?)", "dataset", p.Dataset.Name, "files", len(jobs))
+		e.Log.Error("zfs rewrite ignores SIGKILL: run aborted", "dataset", p.Dataset.Name, "files", len(jobs))
 		stop = true
 	case isKilled(err):
 		// Killed from outside, also if the run is stopping now: below.
@@ -1231,7 +1231,7 @@ func (e *Env) recordCorrect(res *Result, c *Candidate, a Action, why string) {
 var sendPoll = 10 * time.Second
 
 // SendWaitMsg is the INFO while the mover waits for a zfs send.
-const SendWaitMsg = "zfs send -p of the dataset running: waiting before the next window"
+const SendWaitMsg = "zfs send -p of the dataset running: waiting before the next batch"
 
 // SendUnverifiedMsg is the WARN when the binary of a process with the
 // command line of a zfs send cannot be read: it is waited for like a send.
@@ -1284,7 +1284,7 @@ func (e *Env) waitSends(ctx context.Context, dataset string, deadline time.Time)
 		}
 		rest := deadline.Sub(e.Now())
 		if rest <= 0 {
-			e.Log.Warn("zfs send still running at the end of the schedule window: nothing more moved tonight", "dataset", dataset, "pid", hit.PID)
+			e.Log.Warn("zfs send still running at the end of the schedule: nothing more moved tonight", "dataset", dataset, "pid", hit.PID)
 			return false
 		}
 		if err := e.Sleep(ctx, min(sendPoll, rest)); err != nil {

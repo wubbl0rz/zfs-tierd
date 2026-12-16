@@ -101,7 +101,7 @@ datasets:
 	// An empty datasets list: tiering is off.
 	path = writeConfigFile(t, config.Template(nil), 0o644)
 	_, stdout, _ = runCmd(t, poolFake(t), path, "dataset")
-	if !strings.HasPrefix(stdout, "no datasets: tiering is off\n\n") || !strings.Contains(stdout, "  tiertest/media  ready\n") {
+	if !strings.HasPrefix(stdout, config.OffMsg+"\n  zfs-tierd dataset add DATASET\n\n") || !strings.Contains(stdout, "  tiertest/media  ready\n") {
 		t.Errorf("off config:\n%s", stdout)
 	}
 }
@@ -110,9 +110,9 @@ datasets:
 func TestDatasetOverviewNoConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	rc, stdout, stderr := runCmd(t, poolFake(t), path, "dataset")
-	if rc != 0 || !strings.HasPrefix(stdout, "no config yet ("+path+")\n\ntiertest: ashift 9") ||
+	if rc != 0 || !strings.HasPrefix(stdout, "no config yet: "+path+"\n  zfs-tierd dataset add DATASET\n\ntiertest: ashift 9") ||
 		!strings.Contains(stdout, "CAN BE ADDED\n  tiertest/data   ready, 3 filesystems\n  tiertest/media  ready\n") ||
-		!strings.HasSuffix(stdout, "\nadd one with: zfs-tierd dataset add DATASET\n") {
+		!strings.HasSuffix(stdout, "  zfs mount -l tiertest/enc\n") {
 		t.Errorf("rc %d stderr %s\n%s", rc, stderr, stdout)
 	}
 	if _, err := os.Stat(path); err == nil {
@@ -122,7 +122,7 @@ func TestDatasetOverviewNoConfig(t *testing.T) {
 	f := poolFake(t)
 	f.On("zpool list -H -o name", "plain\n")
 	_, stdout, _ = runCmd(t, f, path, "dataset")
-	if want := "no config yet (" + path + ")\n\nCAN BE ADDED: none\n\nadd one with: zfs-tierd dataset add DATASET\n"; stdout != want {
+	if want := "no config yet: " + path + "\n  zfs-tierd dataset add DATASET\n\nCAN BE ADDED: none\n"; stdout != want {
 		t.Errorf("got\n%s\nwant\n%s", stdout, want)
 	}
 }
@@ -154,8 +154,9 @@ func TestDatasetOverviewLog(t *testing.T) {
 	}
 	var n bytes.Buffer
 	log = slog.New(slog.NewJSONHandler(&n, nil))
-	cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, filepath.Join(t.TempDir(), "c.yaml"))
-	if !strings.Contains(n.String(), `"msg":"no config yet",`) || !strings.Contains(n.String(), `"fix":"zfs-tierd dataset add DATASET"`) {
+	c := filepath.Join(t.TempDir(), "c.yaml")
+	cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, c)
+	if !strings.Contains(n.String(), `"msg":"no config yet: `+c+`","fix":"zfs-tierd dataset add DATASET"`) {
 		t.Errorf("no config:\n%s", n.String())
 	}
 }
@@ -311,8 +312,7 @@ func TestDatasetAddSSB(t *testing.T) {
 		plan := "dataset add will run:\n  zfs set special_small_blocks=16M tiertest/nossb\n" +
 			"tiertest/nossb: 1 child filesystem joins its tree:\n" +
 			"    tiertest/nossb/child\n" +
-			"warning: 1 zvol below tiertest/nossb would inherit special_small_blocks=16M " +
-			"and stay on the SSD. To exclude them first:\n" +
+			"warning: 1 zvol below tiertest/nossb would stay on the SSD:\n" +
 			"    zfs set special_small_blocks=0 tiertest/nossb/vm-1-disk-0\n"
 		if tc.flag == "" {
 			plan += "Set special_small_blocks and add 1 dataset? [y/N] "
@@ -359,7 +359,7 @@ func TestDatasetRemove(t *testing.T) {
 		t.Errorf("mode %v", fi.Mode())
 	}
 	if want := "removed tiertest/media, tiertest/gone from " + path + " (0 datasets)\n" +
-		"tiertest/media still writes to the SSD; undo: zfs inherit special_small_blocks tiertest/media\n" +
+		"tiertest/media still writes to the SSD\n  zfs inherit special_small_blocks tiertest/media\n" +
 		"next: zfs-tierd check, zfs-tierd run-once --dry-run, then systemctl reload zfs-tierd\n"; stdout != want {
 		t.Errorf("got\n%s\nwant\n%s", stdout, want)
 	}
@@ -386,7 +386,7 @@ func TestDatasetRemoveUnknown(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "config.yaml")
 	rc, _, stderr = runCmd(t, f, missing, "dataset remove", "tiertest/media")
-	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "no config yet, nothing to remove") {
+	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "error: no config yet: "+missing+"\n  zfs-tierd dataset\n") {
 		t.Errorf("rc %d\n%s", rc, stderr)
 	}
 }
@@ -522,7 +522,7 @@ func TestDatasetPathArgs(t *testing.T) {
 	var o, e bytes.Buffer
 	log := slog.New(logx.NewPretty(&e, slog.LevelWarn, false))
 	if rc := cmdConfigSet(log, ui.New(&o, &e, false, false, false), path,
-		[]string{dir + "/media/", "rules.min_age", "7d"}); rc != 0 || !strings.Contains(o.String(), "tiertest/media rules.min_age: 24h → 7d;") {
+		[]string{dir + "/media/", "rules.min_age", "7d"}); rc != 0 || !strings.Contains(o.String(), "tiertest/media rules.min_age: 24h → 7d\n") {
 		t.Errorf("config set: rc %d\n%s%s", rc, o.String(), e.String())
 	}
 	f := zfstest.New(t)

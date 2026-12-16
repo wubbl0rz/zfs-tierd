@@ -9,10 +9,15 @@ config file. Most users read only the nightly log, so every line counts.
   `skipped` is always "skipped" (not "left alone", "the mover skips it").
 - "SSD" and "HDDs" for where data is. "special vdev" only for pool layout
   and redundancy.
-- `window`, `correction marker`, `dataset tree`: no variants.
+- `window`, `schedule`, `correction marker`, `dataset tree`,
+  `kept on SSD`: no variants. A `window` is the few seconds
+  `special_small_blocks` is 0 for one batch (not "tiering window");
+  the `schedule` is the night's time range (not "schedule window"):
+  `in the schedule until 06:00`.
 - Placeholders in UPPERCASE: `DATASET`, `FILE`, `DIR`, `DURATION`.
 - Plain English, no shouting. The log level carries the urgency;
-  the only UPPERCASE phrase is `WHOLE POOL` (and table headers).
+  the only UPPERCASE phrase is `WHOLE POOL` (and table headers and
+  section titles such as `CAN BE ADDED`).
 - Times on a terminal: `Thu 17 Dec 02:00`, with the year only when it
   is not the current one (`ui.When`). Durations: `41s`, `2m04s`,
   `1h12m`, `3d04h` (`ui.Duration`); config values as written (`24h`,
@@ -22,6 +27,9 @@ config file. Most users read only the nightly log, so every line counts.
   `0`, `512`, `4K` (`ui.Prop`). The config takes the form of `zfs set`
   only: `512M`, `1.5G`, `4096`; `512MiB` is an error naming `512M`.
 - A switch shows as `yes`/`no`; only the config file says `true`/`false`.
+  Commands that take a switch accept and show `yes`/`no`
+  (`config set DATASET enabled yes`); `rewrite_flags` keeps
+  `auto`/`on`/`off`.
 - A question says what happens: `Move 3 files (1.20G) to the HDDs? [y/N]`.
 
 ### Table headers
@@ -51,10 +59,13 @@ Log lines, errors, `check` findings, notes, prompts.
 2. No background: no "why" asides, mechanisms, issue numbers or examples.
    They go to the guide page, or into an attribute only `-v`/`--debug` shows.
 3. The consequence in two or three words after a colon, only when it is
-   not obvious: `skipped`, `skipped tonight`, `nothing moved`.
-4. A fix line only for the one obvious next step: one command, a comment
-   of at most five words. An irreversible fix keeps a short warning.
-   No alternatives, no prose ("plan the replacement").
+   not obvious: `skipped`, `skipped tonight`, `nothing moved`
+   (`config unreadable: recovering windows on all pools`). After a
+   scope prefix a comma: `tank/data: not mounted, skipped`.
+4. A fix line only for the one obvious next step: one command, or one
+   per affected item, at most three lines; each comment at most five
+   words. An irreversible fix keeps a short warning. No alternatives,
+   no prose ("plan the replacement").
 5. An error names what fixes it: the command or flag, in one or two lines.
    A question without a terminal is an error naming the flag that
    answers it (`--yes`).
@@ -81,8 +92,10 @@ Log lines, errors, `check` findings, notes, prompts.
 One page per command in `guide/COMMAND.md`; `--help` is its short form.
 
 - Each page stands on its own; link to another page instead of repeating it.
-- Sections: Synopsis, Description, Flags, then the topics the command needs,
-  Examples, What it changes, Exit status, See also.
+- Sections: Synopsis, Description, Flags, then the topics the command needs
+  (Environment too), Examples, What it changes, Exit status, See also.
+- "What it changes" on every command's page; `Nothing.` for a
+  read-only command.
 - Say what happens and what the user does about it. Mechanism only as far
   as the user needs it to decide something.
 - Short paragraphs, lists and tables over prose. If a sentence can go

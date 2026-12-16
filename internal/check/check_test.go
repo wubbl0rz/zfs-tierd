@@ -323,7 +323,7 @@ func TestOpenWindowsOnPool(t *testing.T) {
 }
 
 // While a run holds the mover lock its windows and night state are in
-// use: INFO, no "crash?" warning and no recover fix.
+// use: INFO, no "window open" warning and no recover fix.
 func TestRunInProgress(t *testing.T) {
 	dir := t.TempDir()
 	night := `{"night":{"pool":"tiertest","guid":"7","txg":5,"started":"2026-12-09T02:00:00Z"}}` + "\n" + `{"dataset":"tiertest/data"}` + "\n"
@@ -342,7 +342,7 @@ func TestRunInProgress(t *testing.T) {
 	e := env
 	e.Running = func() (int, bool) { return 4242, true }
 	r := Run(context.Background(), &zfs.Client{R: setup()}, c, e)
-	if r.Warnings() != 0 || r.Errors() != 0 || find(r, "crash?") != nil || find(r, "unfinished night") != nil {
+	if r.Warnings() != 0 || r.Errors() != 0 || find(r, "window open: new writes") != nil || find(r, "unfinished night") != nil {
 		t.Fatalf("run in progress reported as a problem:\n%s", dump(r))
 	}
 	if find(r, RunningMsg) == nil || find(r, RunningWindowMsg) == nil || find(r, RunningNightMsg) == nil {
@@ -351,7 +351,7 @@ func TestRunInProgress(t *testing.T) {
 	// Without a run the same state is a crash.
 	e.Running = func() (int, bool) { return 0, false }
 	r = Run(context.Background(), &zfs.Client{R: setup()}, c, e)
-	if fd := find(r, "window open (crash?)"); fd == nil || fd.Level != slog.LevelWarn || find(r, "unfinished night") == nil {
+	if fd := find(r, "window open: new writes"); fd == nil || fd.Level != slog.LevelWarn || find(r, "unfinished night") == nil {
 		t.Fatalf("crash not reported:\n%s", dump(r))
 	}
 }
@@ -548,7 +548,7 @@ func TestTree(t *testing.T) {
 	if r.Errors() != 0 || r.Warnings() != 2 {
 		t.Fatalf("want 2 warnings:\n%s", dump(r))
 	}
-	lk := find(r, "tiertest/data/locked: locked (key not loaded), skipped")
+	lk := find(r, "tiertest/data/locked: locked, skipped")
 	if lk == nil || len(lk.Fix) != 1 || lk.Fix[0] != "zfs mount -l tiertest/data/locked" {
 		t.Errorf("locked member: %+v\n%s", lk, dump(r))
 	}
@@ -843,7 +843,7 @@ func TestMarkerFindings(t *testing.T) {
 		"INFO tiertest/data/nop correction marker re",
 		"INFO tiertest/data/rg member away during a",
 		"INFO tiertest/data/rg correction marker re",
-		"WARN tiertest/data/rg pool GUID changed (z",
+		"WARN tiertest/data/rg pool GUID changed: m",
 		"INFO tiertest/old correction marker ou zfs inherit zfs-tierd:pending tiertest/old",
 		"INFO tiertest/data/rc correction marker of",
 		"WARN tiertest/data/forged correction marker no zfs inherit zfs-tierd:pending tiertest/data/forged",

@@ -157,7 +157,7 @@ func TestMoveToSSDKept(t *testing.T) {
 	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.kept_on_ssd"), "2 ") {
 		t.Errorf("plan: %v", p)
 	}
-	if k := r.must(t, "kept on the SSD by move --to ssd until the entry expires"); k.num("files") != 2 {
+	if k := r.must(t, "kept on the SSD by move --to ssd"); k.num("files") != 2 {
 		t.Errorf("kept: %v", k)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/new.bin": onSSD, "b-out.bin": onHDD})
@@ -222,7 +222,7 @@ func TestMoveRefusals(t *testing.T) {
 	cfg := config(t, ds, "")
 
 	r := cli(t, nil, "--config", cfg, "move", "--to", "hdd", mp+"/dir")
-	if r.code != 2 || !strings.Contains(r.raw, "stdin is not a terminal: pass --yes") || r.find("plan") != nil {
+	if r.code != 2 || !strings.Contains(r.raw, "move needs a terminal to ask") || r.find("plan") != nil {
 		t.Errorf("no terminal: %d\n%s", r.code, r.raw)
 	}
 
@@ -236,7 +236,7 @@ func TestMoveRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = cli(t, nil, "--config", cfg, "move", "--to", "hdd", "--yes", "--lock", lockPath, mp+"/dir")
-	if r.code != 1 || !strings.Contains(r.raw, "another zfs-tierd run is active, not starting") {
+	if r.code != 1 || !strings.Contains(r.raw, "another zfs-tierd run is in progress: not starting") {
 		t.Errorf("lock held: %d\n%s", r.code, r.raw)
 	}
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)

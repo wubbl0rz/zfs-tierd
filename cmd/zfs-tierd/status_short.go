@@ -49,7 +49,7 @@ func (si *statusInfo) shortLines() []string {
 	case state == "failed" || state == "not running":
 		next = "daemon " + state
 	case si.inWindow:
-		next = "in the window until " + si.windowEnd.Format("15:04")
+		next = "in the schedule until " + si.windowEnd.Format("15:04")
 	}
 	lines := make([]string, 0, len(si.pools))
 	for _, ps := range si.pools {

@@ -174,7 +174,7 @@ func TestSetValueErrors(t *testing.T) {
 		t.Error("two values for a scalar accepted")
 	}
 	// A block scalar is left to the user.
-	if _, err := SetValue([]byte("schedule: |\n  01:00-02:00\n"), "", k, "x"); err == nil || !strings.Contains(err.Error(), "by hand") {
+	if _, err := SetValue([]byte("schedule: |\n  01:00-02:00\n"), "", k, "x"); !errors.Is(err, ErrInPlace) {
 		t.Errorf("block scalar: %v", err)
 	}
 }

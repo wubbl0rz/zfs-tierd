@@ -16,7 +16,7 @@ change to the pool or the config. It reads no files; it checks:
 
 - OpenZFS (2.4.1 or newer) and the `zfs rewrite` flags it supports;
 - the pool: health, the special vdev's redundancy, vdev layout, open
-  tiering windows, an unfinished night;
+  windows, an unfinished night;
 - the SSDs: fill (`SSD FILL`, in percent of the data limit like
   `status` and `emergency.start_at`), wear and projected life, fill
   trend, frequent emergency runs;
@@ -79,8 +79,8 @@ What some short findings mean, and what to do:
 - `immutable`, `append-only`, `owners at their quota`: `chattr -i`/`-a`,
   pin them, or raise the quota.
 - `pinned files do not fit`, `SSD reaches its data limit`, `frequent
-  emergency runs`: pin less, shorten `min_age`, lengthen the schedule
-  window, or add SSD space.
+  emergency runs`: pin less, shorten `min_age`, lengthen the schedule,
+  or add SSD space.
 
 ## Examples
 
@@ -89,6 +89,10 @@ zfs-tierd check
 zfs-tierd check --full   # also find files the mover can never move
 zfs-tierd --config /etc/zfs-tierd/config.yaml check
 ```
+
+## What it changes
+
+Nothing.
 
 ## Exit status
 

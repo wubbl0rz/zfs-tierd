@@ -197,11 +197,11 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 func daemonRecover(ctx context.Context, log *slog.Logger, c *zfs.Client, lockPath string, scope *zfs.Scope, watch *poolWatch) {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
-		log.Debug("mover lock held, its windows are legitimate: recover skipped")
+		log.Debug(recoverBusyMsg)
 		return
 	}
 	if err != nil {
-		log.Error("cannot take lock", "err", err)
+		log.Error("cannot take the mover lock", "err", err)
 		return
 	}
 	defer l.Unlock()
@@ -284,7 +284,7 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 			fix = "systemctl reload zfs-tierd"
 		}
 		d.log.Error(err.Error()+": recover-only until it is fixed", "fix", fix)
-		d.log.Warn("config unreadable, recovering windows on all pools")
+		d.log.Warn("config unreadable: recovering windows on all pools")
 		cfg = nil
 	}
 	// Recovery before readiness: smbd, nfs and guests wait for it.
@@ -353,7 +353,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			// minus the window length ago).
 			if start, end, inside := cfg.Schedule.Window(now); inside && !lastRun.IsZero() && now.Sub(lastRun) < 24*time.Hour-end.Sub(start) {
 				lastRun = now
-				d.log.Info("this night had its run before the time zone change: next run in the next window")
+				d.log.Info("this night had its run before the time zone change: next run in tomorrow's schedule")
 			}
 		}
 		// A wall clock that jumped back (RTC ahead at boot, then NTP)
@@ -390,7 +390,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			unlock, err := d.tryLock()
 			switch {
 			case errors.Is(err, lock.ErrLocked):
-				d.log.Info("another zfs-tierd run is active: it corrects the unfinished night")
+				d.log.Info("another zfs-tierd run is in progress: it corrects the unfinished night")
 			case err != nil:
 				d.log.Error("cannot take the mover lock: unfinished night corrected at the next run", "err", err)
 			default:
@@ -419,19 +419,19 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			case !ok && lockWait:
 				lockWait = false
 				lastRun, lastCode = now, runSkipped
-				d.log.Warn("schedule window ended, another zfs-tierd run still active: no run in this window")
+				d.log.Warn("schedule ended, another zfs-tierd run still in progress: no run tonight")
 			case !ok:
 			case errors.Is(err, lock.ErrLocked):
 				if !lockWait {
 					lockWait = true
-					d.log.Warn("another zfs-tierd run is active: retrying until the schedule window ends",
+					d.log.Warn("another zfs-tierd run is in progress: retrying until the schedule ends",
 						"every", lockRetry, "until", deadline.Format(logx.Minute))
 				}
 				retryAt = now.Add(lockRetry)
 			case err != nil:
 				lockWait = false
 				lastRun, lastCode = now, 1
-				d.log.Error("cannot take the mover lock: no run in this window", "err", err)
+				d.log.Error("cannot take the mover lock: no run tonight", "err", err)
 			default:
 				if lockWait {
 					lockWait = false
@@ -508,7 +508,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 				d.notify.Status(idleStatus(next, lastCode, !lastRun.IsZero()))
 				if !next.Equal(loggedNext) {
 					loggedNext = next
-					d.log.Info("waiting for the schedule window", "next_run", next.Format(logx.Minute))
+					d.log.Info("waiting for the schedule", "next_run", next.Format(logx.Minute))
 				}
 			}
 		}
@@ -589,7 +589,7 @@ func idleStatus(next time.Time, lastCode int, ran bool) string {
 	switch {
 	case !ran:
 	case lastCode == runSkipped:
-		s += "; last window skipped (lock held)"
+		s += "; last night skipped (lock held)"
 	case lastCode != 0:
 		s += "; last run failed"
 	}
@@ -682,7 +682,7 @@ func (d *daemon) checkZone(cfg *config.Config, now time.Time, busy bool) (time.T
 	if busy || inside {
 		if d.zoneWait != z.key {
 			d.zoneWait = z.key
-			d.log.Info("time zone changed: the schedule switches to it after the current window",
+			d.log.Info("time zone changed: the schedule switches to it after tonight's schedule",
 				"old", d.cur.describe(now), "new", z.describe(now))
 		}
 		return now, false

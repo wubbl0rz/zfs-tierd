@@ -25,7 +25,7 @@ func TestPrintCheck(t *testing.T) {
 			{Level: slog.LevelInfo, Scope: "tiertest", Msg: "note: in a RAIDZ pool the special vdev can never be removed again", Note: true},
 			{Level: slog.LevelWarn, Scope: "tiertest/data", Msg: "special_small_blocks is 512K, config says 1M",
 				Fix: []string{"zfs set special_small_blocks=1M tiertest/data"}},
-			{Level: slog.LevelWarn, Scope: "tiertest/enc", Msg: "locked (key not loaded), skipped",
+			{Level: slog.LevelWarn, Scope: "tiertest/enc", Msg: "locked, skipped",
 				Fix: []string{"zfs mount -l tiertest/enc"}},
 		},
 	}
@@ -41,11 +41,12 @@ tiertest/enc   dataset  -        -         1M                      -  warning
 tiertest: note: in a RAIDZ pool the special vdev can never be removed again
 tiertest/data: special_small_blocks is 512K, config says 1M
   zfs set special_small_blocks=1M tiertest/data
-tiertest/enc: locked (key not loaded), skipped
+tiertest/enc: locked, skipped
   zfs mount -l tiertest/enc
 
 2 warnings
-files not scanned (zfs-tierd check --full)
+files not scanned
+  zfs-tierd check --full
 `
 	if buf.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
@@ -91,7 +92,7 @@ func TestPrintRecovered(t *testing.T) {
 	}
 	buf.Reset()
 	printRecovered(ui.New(&buf, &buf, false, false, false), nil, 2, false)
-	if want := "no open windows\nignored 2 open windows on pools not in the config (use --all)\n"; buf.String() != want {
+	if want := "no open windows\nignored 2 open windows on pools not in the config\n  zfs-tierd recover --all\n"; buf.String() != want {
 		t.Errorf("got %q", buf.String())
 	}
 	// A value changed while the window was open is kept.

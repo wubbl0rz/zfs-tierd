@@ -10,14 +10,14 @@ zfs-tierd recover [FLAGS]
 
 ## Description
 
-`recover` closes tiering windows left open by a crash: it restores the
+`recover` closes windows left open by a crash: it restores the
 dataset's `special_small_blocks` from its `zfs-tierd:window` property.
 While a window is open, all new writes go to the HDDs.
 
 You rarely need it: `run-once`, `move` and the daemon recover at start,
 the daemon also every few minutes, and the unit runs it after the
-daemon stops. It does nothing while a mover holds the lock. A value set
-by hand during the window is kept.
+daemon stops. It does nothing while a zfs-tierd run is in progress. A
+value set by hand during the window is kept.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -51,7 +51,8 @@ datasets with an open window.
 ## Exit status
 
 - 0: every window on the readable pools is closed, there was none, or a
-  mover is running (a configured pool not imported is a warning).
+  zfs-tierd run is in progress (a configured pool not imported is a
+  warning).
 - 1: an imported pool or a window property cannot be read, a window
   could not be closed, or one stays open on a pool not in the config.
 - 2: usage error or a start inside a container.

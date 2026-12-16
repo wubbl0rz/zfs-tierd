@@ -229,7 +229,7 @@ func TestRewriteSafety(t *testing.T) {
 		"zfs set checksum=on "+nop)
 	expectRecord(t, r, tree+"/dd: dedup=on, zfs rewrite has no effect: skipped", "ERROR", tree,
 		"zfs set dedup=off "+tree+"/dd   # moved files lose dedup")
-	note := r.find("encrypted, moved without -P (sends grow): " + tree + "/enc")
+	note := r.find("encrypted, moved without -P: " + tree + "/enc")
 	if note == nil || note.str("level") != "INFO" {
 		t.Errorf("no encryption note:\n%s", r.raw)
 	}

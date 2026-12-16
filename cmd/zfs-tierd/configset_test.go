@@ -63,7 +63,7 @@ func TestConfigSet(t *testing.T) {
 		if want := strings.Replace(existing, tc.old, tc.new, 1); rc != 0 || string(b) != want {
 			t.Errorf("%v: rc %d %s\ngot\n%s\nwant\n%s", tc.args, rc, stderr, b, want)
 		}
-		if want := tc.said + "; apply: systemctl reload zfs-tierd\n"; stdout != want || strings.Contains(stderr, "error") {
+		if want := tc.said + "\n  systemctl reload zfs-tierd\n"; stdout != want || strings.Contains(stderr, "error") {
 			t.Errorf("%v: stdout %q, want %q; stderr %q", tc.args, stdout, want, stderr)
 		}
 		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
@@ -133,7 +133,7 @@ func TestConfigSetRefuses(t *testing.T) {
 	}
 	missing := filepath.Join(t.TempDir(), "config.yaml")
 	rc, _, stderr := runSet(t, missing, "tank/a", "enabled", "false")
-	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "error: no config yet: "+missing+"\n  zfs-tierd dataset add tank/a\n") {
+	if _, err := os.Stat(missing); rc != 1 || err == nil || !strings.Contains(stderr, "error: no config yet: "+missing+"\n  zfs-tierd dataset\n") {
 		t.Errorf("missing config: rc %d\n%s", rc, stderr)
 	}
 	// An invalid config is named as such, not the value.
@@ -149,7 +149,7 @@ func TestConfigSetUnchanged(t *testing.T) {
 	before, _ := os.Stat(path)
 	rc, stdout, _ := runSet(t, path, "batch.max_seconds", "3")
 	after, _ := os.Stat(path)
-	if rc != 0 || stdout != "batch.max_seconds = 3 already, nothing written\n" || !os.SameFile(before, after) {
+	if rc != 0 || stdout != "batch.max_seconds = 3 already: nothing written\n" || !os.SameFile(before, after) {
 		t.Errorf("rc %d %q", rc, stdout)
 	}
 }

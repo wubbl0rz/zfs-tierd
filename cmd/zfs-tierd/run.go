@@ -188,14 +188,14 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
 		if out != nil {
-			out.Println("another zfs-tierd run is active, not starting")
+			out.Println("another zfs-tierd run is in progress: not starting")
 		} else {
-			log.Warn("another zfs-tierd run is active, not starting")
+			log.Warn("another zfs-tierd run is in progress: not starting")
 		}
 		return 0
 	}
 	if err != nil {
-		log.Error("cannot take lock", "err", err)
+		log.Error("cannot take the mover lock", "err", err)
 		return 1
 	}
 	defer l.Unlock()
@@ -253,7 +253,7 @@ func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 		sc = scope(cfg)
 		s.begin(ctx, cfg, nil)
 	} else {
-		log.Warn("config unreadable, recovering windows on all pools")
+		log.Warn("config unreadable: recovering windows on all pools")
 	}
 	recLog := log
 	if out != nil {
@@ -874,7 +874,7 @@ func stopReason(ctx context.Context) string {
 	if ctx.Err() != nil {
 		return "interrupted"
 	}
-	return "end of schedule window"
+	return "end of the schedule"
 }
 
 // stoppedBy reports whether err is only a consequence of a stop (SIGTERM,
@@ -981,7 +981,7 @@ const OutsideWindowFix = "zfs-tierd run-once --now"
 // noteOutsideWindow says that run-once has nothing to do outside the
 // schedule window sched, in the same words in the table and the log.
 func noteOutsideWindow(log *slog.Logger, out *ui.Out, sched string) {
-	msg := "outside the schedule window " + sched + ": nothing to do"
+	msg := "outside the schedule " + sched + ": nothing to do"
 	if out != nil {
 		out.Println(msg + "\n  " + OutsideWindowFix)
 		return

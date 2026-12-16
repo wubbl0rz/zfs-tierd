@@ -32,7 +32,7 @@ type statusDoc struct {
 	OpenWindows      []string  `json:"open_windows"`
 	Markers          []string  `json:"correction_markers"`
 	UnfinishedNights []string  `json:"unfinished_nights"`
-	HeldOnSSD        []heldDoc `json:"held_on_ssd"`
+	KeptOnSSD        []keptDoc `json:"kept_on_ssd"`
 	Days             int       `json:"days"`
 	Runs             []runDoc  `json:"runs"`
 }
@@ -95,8 +95,8 @@ type daemonDoc struct {
 	Fix        *string `json:"fix"`
 }
 
-// heldDoc is one path of the keep list.
-type heldDoc struct {
+// keptDoc is one path of the keep list.
+type keptDoc struct {
 	Path  string   `json:"path"`
 	Until jsonTime `json:"until"`
 }
@@ -139,7 +139,7 @@ func (si *statusInfo) doc() statusDoc {
 		Schedule: si.schedule, InWindow: si.inWindow, NextWindow: jsonTime(si.nextWindow),
 		Datasets: si.datasets, DisabledDatasets: si.disabled, RunActive: si.runActive, Days: si.days,
 		Pools: []poolDoc{}, OpenWindows: nonNil(si.windows), Markers: nonNil(si.markers),
-		UnfinishedNights: nonNil(si.night), HeldOnSSD: []heldDoc{}, Runs: []runDoc{}}
+		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}}
 	if si.inWindow {
 		d.WindowEnd = jsonTime(si.windowEnd)
 	}
@@ -164,7 +164,7 @@ func (si *statusInfo) doc() statusDoc {
 	_, fix := si.daemonState()
 	d.Daemon.Fix = optString(fix)
 	for _, k := range si.kept {
-		d.HeldOnSSD = append(d.HeldOnSSD, heldDoc{Path: k.path, Until: jsonTime(k.back)})
+		d.KeptOnSSD = append(d.KeptOnSSD, keptDoc{Path: k.path, Until: jsonTime(k.back)})
 	}
 	for _, r := range si.runs {
 		d.Runs = append(d.Runs, runDocOf(r))

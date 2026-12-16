@@ -165,7 +165,7 @@ func TestDaemonTimeZoneChange(t *testing.T) {
 	h.expectRun(b(0, 6, 0))
 	set("utc")
 	h.advance(b(0, 2, 5)) // recover interval: a wake-up
-	const later = `msg="time zone changed: the schedule switches to it after the current window"`
+	const later = `msg="time zone changed: the schedule switches to it after tonight's schedule"`
 	if !strings.Contains(h.logs.String(), later) || strings.Contains(h.logs.String(), switched) {
 		t.Fatalf("during the run:\n%s", h.logs)
 	}

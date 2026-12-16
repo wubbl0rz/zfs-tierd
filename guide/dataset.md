@@ -41,7 +41,8 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
   filesystems, or why it is no tree root, in the words of `dataset add`
   (`no such dataset`, `special_small_blocks=0: opted out`, `part of the
   tree of tank/data`), with the fix below the table where there is one;
-  `no datasets: tiering is off` if the list is empty;
+  `no datasets configured: tiering is off` with
+  `zfs-tierd dataset add DATASET` below if the list is empty;
 - the pool findings of `check`, if any;
 - CAN BE ADDED: datasets in pools with a special vdev that are not
   configured. Ready ones first, then those that only lack
@@ -53,8 +54,8 @@ Tree roots can be added: filesystems with their own
 nothing. A filesystem that inherits the value is in its parent's tree;
 a local 0 opts it out.
 
-Without a config the overview says `no config yet (PATH)` and lists what
-can be added. With `--log-format text` or `json` each item is a log
+Without a config the overview says `no config yet: PATH` with
+`zfs-tierd dataset add DATASET` below and lists what can be added. With `--log-format text` or `json` each item is a log
 record.
 
 ## DATASET arguments

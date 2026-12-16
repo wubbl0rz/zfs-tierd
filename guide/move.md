@@ -26,8 +26,8 @@ or to bring back a directory you will work on.
 - `--to ssd|hdd`: where to move the files (required)
 - `--dataset DATASET`: move a whole filesystem instead of paths
 - `--yes`: do not ask
-- `--dry-run`: show the overview only, move nothing
-- `-v, --verbose`: list every file
+- `--dry-run`: show what would move, change nothing
+- `-v, --verbose`: list every file or path
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -54,7 +54,7 @@ While it moves, a progress line on a terminal shows the dataset
 
 ## To the HDDs
 
-Like a night: in tiering windows, with a correction run afterwards.
+Like a night: in windows, with a correction run afterwards.
 Pinned files are skipped; young files move (`min_age`, the size rules
 and the keep list do not apply). `--to hdd` removes its targets
 from the keep list.
@@ -64,8 +64,8 @@ from the keep list.
 `--to ssd` rewrites the files without a window. They then stay on
 the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
 state directory) has one entry per target, and nightly runs skip it
-until the first schedule window after it expires
-(`held on SSD until Fri 18 Dec 02:00`). A directory covers files moved
+until the first schedule after it expires
+(`kept on SSD until Fri 18 Dec 02:00`). A directory covers files moved
 into it later. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
 An unreadable keep list is ignored: the nights may move the files back.

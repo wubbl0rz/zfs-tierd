@@ -305,12 +305,12 @@ hooks:
 	_, stdout, _ = runCmd(t, f, path, "config")
 	if w := "  batch          1G / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off, skip_cloned auto\n" +
 		"  hooks.after    /usr/local/sbin/ntfy, timeout 2m\n" +
-		"  datasets       none, tiering is off: zfs-tierd dataset add DATASET\n"; !strings.HasSuffix(stdout, w) {
+		"  datasets       none\n    zfs-tierd dataset add DATASET\n"; !strings.HasSuffix(stdout, w) {
 		t.Errorf("got\n%s\nwant suffix\n%s", stdout, w)
 	}
 
 	missing := filepath.Join(t.TempDir(), "config.yaml")
-	if rc, stdout, _ = runCmd(t, f, missing, "config"); rc != 0 || stdout != "no config yet ("+missing+")\nstart with: zfs-tierd dataset\n" {
+	if rc, stdout, _ = runCmd(t, f, missing, "config"); rc != 0 || stdout != "no config yet: "+missing+"\n  zfs-tierd dataset\n" {
 		t.Errorf("rc %d\n%s", rc, stdout)
 	}
 }
@@ -339,8 +339,9 @@ func TestConfigOverviewLog(t *testing.T) {
 	}
 	var n bytes.Buffer
 	log = slog.New(slog.NewJSONHandler(&n, nil))
-	cmdConfig(log, nil, filepath.Join(t.TempDir(), "c.yaml"))
-	if !strings.Contains(n.String(), `"msg":"no config yet",`) || !strings.Contains(n.String(), `"fix":"zfs-tierd dataset add DATASET"`) {
+	c := filepath.Join(t.TempDir(), "c.yaml")
+	cmdConfig(log, nil, c)
+	if !strings.Contains(n.String(), `"msg":"no config yet: `+c+`","fix":"zfs-tierd dataset"`) {
 		t.Errorf("no config:\n%s", n.String())
 	}
 }

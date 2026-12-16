@@ -52,7 +52,7 @@ func TestCheckDuringRun(t *testing.T) {
 		if !strings.Contains(out, check.RunningMsg) || !strings.Contains(out, check.RunningWindowMsg) {
 			t.Errorf("%s: run in progress not reported:\n%s", c, out)
 		}
-		if strings.Contains(out, "(crash?)") || strings.Contains(out, "crash or stop") || strings.Contains(out, `"level":"ERROR"`) {
+		if strings.Contains(out, "window open: new writes") || strings.Contains(out, "crash or stop") || strings.Contains(out, `"level":"ERROR"`) {
 			t.Errorf("%s: the run's window reported as a crash:\n%s", c, out)
 		}
 	}

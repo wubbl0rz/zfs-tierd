@@ -81,7 +81,7 @@ func TestIdleStatus(t *testing.T) {
 		{0, false, "idle, next run 02:00"},
 		{0, true, "idle, next run 02:00"},
 		{1, true, "idle, next run 02:00; last run failed"},
-		{runSkipped, true, "idle, next run 02:00; last window skipped (lock held)"},
+		{runSkipped, true, "idle, next run 02:00; last night skipped (lock held)"},
 	} {
 		if got := idleStatus(at(1, 2, 0), tc.code, tc.ran); got != tc.want {
 			t.Errorf("%+v: %q", tc, got)
@@ -404,7 +404,7 @@ func TestDaemonLockRetry(t *testing.T) {
 	h.advance(at(0, 2, 0).Add(4 * lockRetry))
 	h.expectRun(at(0, 6, 0))
 	logs := h.logs.String()
-	if n := strings.Count(logs, "retrying until the schedule window ends"); n != 1 {
+	if n := strings.Count(logs, "retrying until the schedule ends"); n != 1 {
 		t.Errorf("wait logged %d times, want 1:\n%s", n, logs)
 	}
 	if !strings.Contains(logs, "mover lock is free now") {
@@ -425,7 +425,7 @@ func TestDaemonLockHeldAllWindow(t *testing.T) {
 	h.advance(at(0, 5, 59).Add(lockRetry))
 	h.advance(at(0, 6, 0))
 	h.expectNoRun()
-	if !strings.Contains(h.logs.String(), "schedule window ended, another zfs-tierd run still active") {
+	if !strings.Contains(h.logs.String(), "schedule ended, another zfs-tierd run still in progress") {
 		t.Errorf("end of the wait not logged:\n%s", h.logs)
 	}
 	h.setLockHeld(false)
@@ -527,7 +527,7 @@ func TestDaemonRecoverOnly(t *testing.T) {
 	h := newHarness(t, at(0, 3, 0), "")
 	h.start(nil)
 	if !strings.Contains(h.logs.String(), `msg="no config yet: /etc/zfs-tierd/config.yaml: recover-only until it is fixed" fix="zfs-tierd dataset"`) ||
-		!strings.Contains(h.logs.String(), "config unreadable, recovering windows on all pools") {
+		!strings.Contains(h.logs.String(), "config unreadable: recovering windows on all pools") {
 		t.Fatalf("no recover-only error:\n%s", h.logs)
 	}
 	if ps := <-h.recs; ps != nil {

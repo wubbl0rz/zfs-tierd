@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Messages, help and guides follow STYLE.md more closely:
+  - One word per thing: the paths of `move --to ssd` are `kept on SSD`
+    in `status`, `explain`, the `skipped:` line and the log; the
+    `status --json` field `held_on_ssd` is now `kept_on_ssd`. A
+    `window` is only the short time `special_small_blocks` is 0 for a
+    batch, the `schedule` the night's time range: `status` says
+    `02:00-06:00, in the schedule until 06:00` (also `--short`) and
+    `02:00-06:00, next Wed 16 Dec 02:00`.
+  - Commands stand on a fix line below the fact, never inline:
+    `daemon:  not running` with `systemctl enable --now zfs-tierd`
+    below, `config set` with `systemctl reload zfs-tierd` below,
+    `config edit` with `zfs-tierd check` and the reload, `dataset
+    remove` with `zfs inherit ...`, `check` with `zfs-tierd check
+    --full`, `recover` with `zfs-tierd recover --all`.
+  - Every command without a config says `no config yet: PATH` with
+    `zfs-tierd dataset` below; `config` shows `datasets  none` and
+    `dataset` the line `no datasets configured: tiering is off`, each
+    with `zfs-tierd dataset add DATASET` below.
+  - The consequence after a colon (`config unreadable: recovering
+    windows on all pools`); `another zfs-tierd run is in progress: not
+    starting`, `cannot take the mover lock`, `a zfs-tierd run is in
+    progress: recover skipped`; no guesses or asides (`locked,
+    skipped`, `pool GUID changed: night still corrected`).
+  - `explain` says `not now` (JSON `kind` `not_now`) for a run in
+    progress or a skipped pool, `never moves` in a directory summary,
+    and names `config set DATASET enabled yes`; `config set` takes and
+    names `yes or no` for a switch.
+  - `move` without a terminal: `move needs a terminal to ask` with the
+    command line with `--yes` below. A value `config set` cannot change
+    in place names `zfs-tierd config edit`.
+  - Every command's guide page has a "What it changes" section.
 - Sizes are written as ZFS writes them, everywhere: `1.20G`, `505M`,
   `512B`, `0B` like `zfs list` (was `1.2 GiB`), recordsize and
   special_small_blocks like `zfs get` (`0`, `512`, `4K`), `512M` in `config`,
@@ -18,7 +49,7 @@
   in bytes, times in RFC 3339, reasons as the keys of the log). The
   schema is on each command's guide page.
 - Shorter messages without explaining asides (STYLE rule 8):
-  `held on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
+  `kept on SSD:  3 paths, until Fri 18 Dec 02:00` in `status`,
   `not running, no zfs-tierd.service`, `ready, sets special_small_blocks`
   and `locked` in `dataset`, `datasets  2: tank/a, tank/b` in `config`,
   `skipped: 107 young, 2 in metadata` in `run-once`, emergency runs as
@@ -28,12 +59,12 @@
   names `zfs-tierd recover`, an invalid config `zfs-tierd config edit`.
 - `explain`: a directory has one line per reason, labeled with the word
   of `run-once` (`young  101 files, 505M, first move Thu 17 Dec
-  02:00`, `pinned  12 files, 3.10G, never move`, `held on SSD  …,
+  02:00`, `pinned  12 files, 3.10G, never moves`, `kept on SSD  …,
   until …`); a file says `stays: young, changed DATE` and `moves DATE`.
   `new writes` says `SSD`, `HDDs: recordsize 4M > special_small_blocks
   1M`, or (new) `HDDs: SSD full` when the SSD reached its data limit.
 - `move --to ssd` shows how long the files stay: the first schedule
-  window after the keep entry expires (was now + min_age). Both
+  start after the keep entry expires (was now + min_age). Both
   directions show the SSD fill before and after in percent of the data
   limit: `SSD of tank: 33% → 41% of 2.90G`.
 - `check --full` and the runs no longer list the files matched per
@@ -73,7 +104,7 @@
   in `err=`.
 - Log messages put the consequence after a colon
   (`config reload failed: keeping the previous config`); `run-once`
-  outside the window names `zfs-tierd run-once --now`.
+  outside the schedule names `zfs-tierd run-once --now`.
 - `config set` shows the old and the new value
   (`schedule: 02:00-06:00 → 01:00-05:00`); the log has an `old` attribute.
 - One format for times and durations on a terminal: `Thu 17 Dec 02:00`
@@ -109,7 +140,7 @@
   of `missing` or `no longer a tree root`, with the fix below the table.
 - `explain` of a path outside the enabled trees says why, with its
   dataset and fix: not configured (`dataset add`), disabled (`config
-  set DATASET enabled true`), locked or not mounted, what `dataset add`
+  set DATASET enabled yes`), locked or not mounted, what `dataset add`
   refuses, not on ZFS. A mountpoint's summary names its dataset once. A
   path that does not exist or leads through a symlink exits 1 (was 2).
 - `run-once` and the daemon read the files and blocks of every pool
@@ -138,7 +169,7 @@
   `check` reports still lacks nightly runs), the emergency runs, the last
   run (kind, result, moved, skipped, errors, duration), the daemon (with
   `systemctl enable --now zfs-tierd` when the unit is installed but
-  stopped, `journalctl -u zfs-tierd` when it failed), the next window, open windows, correction markers and the
+  stopped, `journalctl -u zfs-tierd` when it failed), the next schedule start, open windows, correction markers and the
   paths moved to the SSD by `move --to ssd` with the night they go back
   (`-v`: every path); `--days N` lists the runs of the
   last N days. `run-once` and the daemon (emergency runs included) keep

@@ -171,6 +171,32 @@ func checkExtra(t *testing.T, dir, suffix string, want []string) {
 	}
 }
 
+// Every command's guide page has the sections of STYLE.md: Synopsis and
+// Description first, Examples, What it changes, Exit status and See also
+// last, the topics (Environment too) in between.
+func TestGuideSections(t *testing.T) {
+	first := []string{"Synopsis", "Description"}
+	last := []string{"Examples", "What it changes", "Exit status", "See also"}
+	for _, p := range docPages() {
+		if findCommand(strings.TrimSuffix(p.file, ".md")) == nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(guideDir, p.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hs []string
+		for _, l := range strings.Split(string(b), "\n") {
+			if h, ok := strings.CutPrefix(l, "## "); ok {
+				hs = append(hs, h)
+			}
+		}
+		if len(hs) < len(first)+len(last) || !slices.Equal(hs[:len(first)], first) || !slices.Equal(hs[len(hs)-len(last):], last) {
+			t.Errorf("%s: sections %q, want %q first and %q last", p.file, hs, first, last)
+		}
+	}
+}
+
 // Every command has a guide page; its synopsis and flags are the help's,
 // and the help's examples are in it.
 func TestGuides(t *testing.T) {

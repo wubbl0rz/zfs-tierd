@@ -48,7 +48,7 @@ var Keys = []Key{
 	{Name: "batch.max_bytes", Kind: KindSize, Form: "a size (e.g. 512M)"},
 	{Name: "batch.max_seconds", Kind: KindInt, Form: "whole seconds, at least 1"},
 	{Name: "batch.max_open_ratio", Kind: KindFloat, Form: "a number above 0, at most 1"},
-	{Name: "emergency.enabled", Kind: KindBool, Form: "true or false"},
+	{Name: "emergency.enabled", Kind: KindBool, Form: "yes or no"},
 	{Name: "emergency.start_at", Kind: KindUnit, Form: "a percentage up to 100% (e.g. 90%)"},
 	{Name: "emergency.stop_at", Kind: KindUnit, Form: "a percentage below start_at (e.g. 75%)"},
 	{Name: "emergency.min_age", Kind: KindUnit, Form: "a duration (e.g. 1h)"},
@@ -58,7 +58,7 @@ var Keys = []Key{
 	{Name: "hooks.before", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.after", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.timeout", Kind: KindUnit, Form: "a duration from 1s to 1h (e.g. 60s)"},
-	{Name: "enabled", Dataset: true, Kind: KindBool, Form: "true or false"},
+	{Name: "enabled", Dataset: true, Kind: KindBool, Form: "yes or no"},
 	{Name: "ssd_value", Dataset: true, Kind: KindSize, Form: "a size (e.g. 16M)"},
 	{Name: "rules.min_age", Dataset: true, Kind: KindUnit, Form: "a duration (e.g. 24h, 7d, 0)"},
 	{Name: "rules.min_size", Dataset: true, Kind: KindSize, Form: "a size (e.g. 1M, 0)"},
@@ -202,6 +202,10 @@ func doubleQuoted(s string) string {
 	return b.String()
 }
 
+// ErrInPlace: SetValue cannot change the value without rewriting more
+// of the file; the user edits it (config edit).
+var ErrInPlace = errors.New("cannot change in place")
+
 // SetValue returns data with key k set to the YAML text value (from
 // FormatValue), of the entry of dataset for a dataset key. Like
 // EditDatasets it edits the text: only the value changes, or the key is
@@ -218,7 +222,7 @@ func SetValue(data []byte, dataset string, k Key, value string) ([]byte, error) 
 		return nil, fmt.Errorf("%s: %w", k.Name, err)
 	}
 	if v, ok := lookup(out, dataset, k); !ok || !reflect.DeepEqual(v, want["v"]) {
-		return nil, fmt.Errorf("%s: cannot change its value in place: edit the file by hand", k.Name)
+		return nil, fmt.Errorf("%s: %w", k.Name, ErrInPlace)
 	}
 	return out, nil
 }
@@ -277,7 +281,7 @@ func setValue(data []byte, dataset string, k Key, value string) ([]byte, error) 
 			return nil, ErrNoDataset
 		}
 		if m.Style&yaml.FlowStyle != 0 {
-			return nil, fmt.Errorf("the entry of %s is written as {...}: edit the file by hand", dataset)
+			return nil, fmt.Errorf("the entry of %s is written as {...}: %w", dataset, ErrInPlace)
 		}
 		order = keyOrder(true, "")
 		parentCol = m.Content[0].Column - 1 - 2
@@ -306,7 +310,7 @@ func setValue(data []byte, dataset string, k Key, value string) ([]byte, error) 
 			e.insert(nil, key, key.Column-1, keyOrder(k.Dataset, prefix), parts[i+1:], value)
 			return e.bytes(), nil
 		default:
-			return nil, fmt.Errorf("%s is not a block of options: edit the file by hand", strings.TrimSuffix(prefix, "."))
+			return nil, fmt.Errorf("%s is not a block of options: %w", strings.TrimSuffix(prefix, "."), ErrInPlace)
 		}
 	}
 	return nil, errors.New("unreachable")
@@ -365,7 +369,7 @@ func (e *textEdit) bytes() []byte { return []byte(strings.Join(e.lines, "")) }
 
 // replace puts value in place of the value of key.
 func (e *textEdit) replace(key, val *yaml.Node, value string) error {
-	hand := fmt.Errorf("%s: cannot change its value in place: edit the file by hand", e.key.Name)
+	hand := fmt.Errorf("%s: %w", e.key.Name, ErrInPlace)
 	li := key.Line - 1
 	line := e.lines[li]
 	afterColon := func() (int, bool) {

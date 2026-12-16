@@ -65,7 +65,7 @@ func TestMoveConfirm(t *testing.T) {
 		ok   bool
 	}{
 		{moveArgs{}, true, 0, true},
-		{moveArgs{}, false, 2, false},
+		{moveArgs{to: mover.ToHDD, paths: []string{"/tank/a b"}}, false, 2, false},
 		{moveArgs{yes: true}, false, 0, true},
 		{moveArgs{dryRun: true}, false, 0, true},
 	} {
@@ -74,7 +74,7 @@ func TestMoveConfirm(t *testing.T) {
 		if code != tc.code || ok != tc.ok {
 			t.Errorf("%+v tty %v: code %d ok %v", tc.a, tc.tty, code, ok)
 		}
-		if !ok && !strings.Contains(logs.String(), "stdin is not a terminal: pass --yes") {
+		if !ok && !strings.Contains(logs.String(), `msg="move needs a terminal to ask" fix="zfs-tierd move --yes --to hdd '/tank/a b'"`) {
 			t.Errorf("refusal: %s", logs.String())
 		}
 	}
@@ -182,15 +182,15 @@ func TestMoveOverview(t *testing.T) {
 	before := held(24 * time.Hour)
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, plans)
 	after := held(24 * time.Hour)
-	if s := buf.String(); !strings.HasSuffix(s, "\nheld on SSD until "+before+"\n") &&
-		!strings.HasSuffix(s, "\nheld on SSD until "+after+"\n") {
+	if s := buf.String(); !strings.HasSuffix(s, "\nkept on SSD until "+before+"\n") &&
+		!strings.HasSuffix(s, "\nkept on SSD until "+after+"\n") {
 		t.Errorf("SSD overview with min_age:\n%s", s)
 	}
 	two := append(plans, &planned{d: config.Dataset{Name: "tank/e", Rules: config.Rules{MinAge: config.Duration(72 * time.Hour)}}, p: &mover.Plan{Pool: "tank"}})
 	buf.Reset()
 	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, two)
-	if s := buf.String(); !strings.Contains(s, "\nheld on SSD until "+held(24*time.Hour)+": tank/d\n") ||
-		!strings.Contains(s, "\nheld on SSD until "+held(72*time.Hour)+": tank/e\n") {
+	if s := buf.String(); !strings.Contains(s, "\nkept on SSD until "+held(24*time.Hour)+": tank/d\n") ||
+		!strings.Contains(s, "\nkept on SSD until "+held(72*time.Hour)+": tank/e\n") {
 		t.Errorf("SSD overview with two min_ages:\n%s", s)
 	}
 	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the SSD?" {

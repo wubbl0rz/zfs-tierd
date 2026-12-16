@@ -45,14 +45,14 @@ var globalFlags = []flagSpec{
 // Command flags; each command lists the ones it accepts. The same flag
 // has the same words in every command.
 var (
-	flagVerbose = flagSpec{name: "verbose", short: "v", desc: "list every file"}
-	flagNow     = flagSpec{name: "now", desc: "start even outside the schedule window"}
+	flagVerbose = flagSpec{name: "verbose", short: "v", desc: "list every file or path"}
+	flagNow     = flagSpec{name: "now", desc: "start even outside the schedule"}
 	flagAll     = flagSpec{name: "all", desc: "close windows on all pools, not only the config's"}
 	flagFull    = flagSpec{name: "full", desc: "also scan every file (slow, like the nightly scan)"}
 	flagTo      = flagSpec{name: "to", arg: "ssd|hdd", desc: "where to move the files (required)", values: "ssd hdd"}
 	flagDataset = flagSpec{name: "dataset", arg: "DATASET", desc: "move a whole filesystem instead of paths", values: "dataset"}
 	flagYes     = flagSpec{name: "yes", desc: "do not ask"}
-	flagDryRun  = flagSpec{name: "dry-run", desc: "show the overview only, move nothing"}
+	flagDryRun  = flagSpec{name: "dry-run", desc: "show what would move, change nothing"}
 	flagMinAge  = flagSpec{name: "min-age", arg: "DURATION",
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
@@ -257,7 +257,7 @@ errors.`,
 		name:  "status",
 		short: "show the SSD fill, the last run and the daemon",
 		long: `Show per pool the SSD fill and when it fills up, the last run, the
-emergency runs, the daemon and the next window. Change nothing.`,
+emergency runs, the daemon and the schedule. Change nothing.`,
 		examples: []string{
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",
@@ -268,8 +268,8 @@ emergency runs, the daemon and the next window. Change nothing.`,
 	{
 		name:  "daemon",
 		short: "run the mover every night (systemd service)",
-		long: `Run the mover once per schedule window and an emergency run when the SSD
-fills up; close windows left open by a crash. Started by zfs-tierd.service.
+		long: `Run the mover once a night in the schedule and an emergency run when the
+SSD fills up; close windows left open by a crash. Started by zfs-tierd.service.
 SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
 		examples: []string{
 			"systemctl enable --now zfs-tierd",
@@ -280,13 +280,13 @@ SIGHUP reloads the config, SIGTERM stops the mover and closes its window.`,
 	{
 		name:  "run-once",
 		short: "run the nightly mover now (all datasets, by the rules)",
-		long: `Move files from the SSD to the HDDs now, until the schedule window ends.
-Outside the window do nothing without --now. Close crashed windows first.
+		long: `Move files from the SSD to the HDDs now, until the schedule ends.
+Outside the schedule do nothing without --now. Close crashed windows first.
 With --dry-run, show what a run would move: take no lock, change nothing.`,
 		examples: []string{
 			"zfs-tierd run-once --now",
 			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
-			"zfs-tierd run-once --dry-run -v   # list what would move",
+			"zfs-tierd run-once --dry-run -v         # list what would move",
 		},
 		flags: []flagSpec{flagNow, flagMinAge, flagEmergency, flagDryRun, flagVerbose, flagJSON},
 	},
@@ -321,9 +321,9 @@ up its files by reason. Take no lock and change nothing.`,
 	{
 		name:  "recover",
 		short: "close windows left open by a crash",
-		long: `Close tiering windows left open by a crash: restore special_small_blocks
-from the journal. Do nothing while a mover holds the lock. run-once and
-the daemon do this by themselves.`,
+		long: `Close windows left open by a crash: restore special_small_blocks from
+the journal. Do nothing while a zfs-tierd run is in progress. run-once,
+move and the daemon do this by themselves.`,
 		examples: []string{
 			"zfs-tierd recover",
 			"zfs-tierd recover --all",

@@ -54,7 +54,7 @@ func TestConfigGet(t *testing.T) {
 	}
 	// get prints what set shows as the new value.
 	rc, said, _ := runSet(t, path, "tiertest/media", "rules.max_size", "4G")
-	if _, stdout, _ := runGet(t, path, "tiertest/media", "rules.max_size"); rc != 0 || !strings.Contains(said, "→ "+strings.TrimSuffix(stdout, "\n")+";") {
+	if _, stdout, _ := runGet(t, path, "tiertest/media", "rules.max_size"); rc != 0 || !strings.Contains(said, "→ "+strings.TrimSuffix(stdout, "\n")+"\n") {
 		t.Errorf("set said %q, get printed %q", said, stdout)
 	}
 }

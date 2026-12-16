@@ -329,7 +329,7 @@ func Run(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) *Repor
 	}
 	checkOtherPoolWindows(ctx, c, cfg, r)
 	if !env.ScanFiles {
-		r.add(slog.LevelInfo, "", NotScannedMsg)
+		r.add(slog.LevelInfo, "", NotScannedMsg).Fix = []string{NotScannedFix}
 	}
 	return r
 }
@@ -364,8 +364,12 @@ func Container(c container.Result) *Report {
 	return r
 }
 
-// NotScannedMsg says that check left out the file scan (no --full).
-const NotScannedMsg = "files not scanned (zfs-tierd check --full)"
+// NotScannedMsg says that check left out the file scan (no --full);
+// NotScannedFix scans them.
+const (
+	NotScannedMsg = "files not scanned"
+	NotScannedFix = "zfs-tierd check --full"
+)
 
 func checkVersions(ctx context.Context, c *zfs.Client, r *Report) bool {
 	vs, err := c.Versions(ctx)
@@ -541,7 +545,7 @@ func checkBclone(ctx context.Context, c *zfs.Client, pool string, r *Report) {
 	var cloned uint64
 	if used > 0 {
 		if cloned, err = c.ClonedCount(ctx, pool); err != nil {
-			r.add(slog.LevelWarn, pool, "cannot read the size of the block reference table (block cloning)", "err", err)
+			r.add(slog.LevelWarn, pool, "cannot read the size of the block reference table", "err", err)
 		}
 	}
 	if msg, attrs, ok := mover.ZdbExtraNote(pool, dedup, cloned); ok {
@@ -694,7 +698,7 @@ var DatasetPropNames = []string{"type", "mounted", "keystatus", "keyformat", "en
 func checkDataset(ctx context.Context, c *zfs.Client, d config.Dataset, configured []string, pi *poolInfo, row *Row, r *Report) {
 	name := d.Name
 	if !d.IsEnabled() {
-		r.add(slog.LevelInfo, name, "dataset disabled in config")
+		r.add(slog.LevelInfo, name, "disabled in the config")
 	}
 	props, err := c.DatasetProps(ctx, name, DatasetPropNames...)
 	if zfs.IsNotExist(err) {
@@ -982,7 +986,7 @@ func RewriteSafety(d config.Dataset, nodes []zfs.TreeNode, s mover.Safety, physi
 		}
 	}
 	if len(noP) > 0 {
-		f := r.add(slog.LevelInfo, d.Name, "encrypted, moved without -P (sends grow): "+strings.Join(noP, ", "),
+		f := r.add(slog.LevelInfo, d.Name, "encrypted, moved without -P: "+strings.Join(noP, ", "),
 			"members", strings.Join(noP, ","))
 		f.Note = true
 	}
@@ -1074,14 +1078,14 @@ func checkMarkers(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 // fix if the journal is unreadable.
 func windowFinding(dataset, journal string, r *Report) *Finding {
 	if _, err := zfs.ParseJournal(journal); err != nil {
-		f := r.add(slog.LevelError, dataset, "window journal unreadable: fix it by hand, dataset skipped", "journal", journal)
+		f := r.add(slog.LevelError, dataset, zfs.InvalidJournalMsg, "journal", journal)
 		f.Fix = zfs.Unclosed{OpenWindow: zfs.OpenWindow{Dataset: dataset, Raw: journal}, Invalid: true}.Fix()
 		return f
 	}
 	if r.running != 0 {
 		return r.add(slog.LevelInfo, dataset, RunningWindowMsg, "journal", journal, "pid", r.running)
 	}
-	f := r.add(slog.LevelWarn, dataset, "window open (crash?): new writes go to the HDDs", "journal", journal)
+	f := r.add(slog.LevelWarn, dataset, "window open: new writes go to the HDDs", "journal", journal)
 	f.Fix = []string{"zfs-tierd recover"}
 	return f
 }
@@ -1098,7 +1102,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	}
 	if w := props[zfs.PropWindow]; w.Source == "local" {
 		f := windowFinding(name, w.Value, r)
-		f.Short = "window open (crash?)"
+		f.Short = "window open"
 		if r.running != 0 && f.Level == slog.LevelInfo {
 			f.Short = "window of the run in progress"
 		}
@@ -1110,7 +1114,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 		f.Note = true
 	}
 	if props["keystatus"].Value == "unavailable" {
-		f := r.add(slog.LevelWarn, name, "locked (key not loaded), skipped")
+		f := r.add(slog.LevelWarn, name, "locked, skipped")
 		f.Fix = []string{unlockFix(name, props)}
 		f.Short = "locked"
 		usable = false
@@ -1226,7 +1230,7 @@ func probe(ctx context.Context, c *zfs.Client, pool string, special map[uint64]b
 func killed(err error, pool string, r *Report) bool {
 	msg, _, ok := zfs.Killed(err)
 	if ok {
-		f := r.add(slog.LevelError, pool, msg+", pool skipped")
+		f := r.add(slog.LevelError, pool, msg+": pool skipped")
 		f.Fix = zfs.OOMFix
 	}
 	return ok

@@ -374,6 +374,9 @@ func refuseContainer(log *slog.Logger, out *ui.Out, cmd string, detect func() (c
 	return 2, true
 }
 
+// recoverBusyMsg: a run holds the mover lock, its windows are its own.
+const recoverBusyMsg = "a zfs-tierd run is in progress: recover skipped"
+
 // cmdRecover closes open windows unless a mover is running:
 // on the pools of the config, on all pools with --all or when the config
 // cannot be read. It exits 1 while it leaves a window open on a pool
@@ -383,13 +386,13 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
 		if out != nil {
-			out.Println("mover is running, nothing to do")
+			out.Println(recoverBusyMsg)
 		}
-		log.Info("a run is active: its windows are not from a crash")
+		log.Info(recoverBusyMsg)
 		return 0
 	}
 	if err != nil {
-		log.Error("cannot take lock", "err", err)
+		log.Error("cannot take the mover lock", "err", err)
 		return 1
 	}
 	defer l.Unlock()
@@ -518,7 +521,7 @@ func warnUnreachable(log *slog.Logger, unreach []zfs.UnreachablePool, err error)
 func recoverScope(log *slog.Logger, path string) *zfs.Scope {
 	cfg, err := readConfigFile(path)
 	if err != nil {
-		log.Warn("config unreadable, recovering windows on all pools", fixAttrs(err, "err", err)...)
+		log.Warn("config unreadable: recovering windows on all pools", fixAttrs(err, "err", err)...)
 		return nil
 	}
 	return scope(cfg)

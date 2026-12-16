@@ -11,13 +11,13 @@ zfs-tierd daemon [FLAGS]
 ## Description
 
 `daemon` is the service, started by `zfs-tierd.service`; you rarely run
-it by hand. At start it closes tiering windows left open by a crash
+it by hand. At start it closes windows left open by a crash
 (before Samba, NFS and the guests start), then it:
 
-- runs the mover once per schedule window, like `run-once`: at its
-  start, or at once when started or reloaded inside a window without a
-  run yet. If a manual run holds the lock, it waits.
-- outside the window, checks the SSD fill every 5 minutes and starts an
+- runs the mover once a night in the schedule, like `run-once`: at its
+  start, or at once when started or reloaded inside the schedule without
+  a run yet. If a manual run holds the lock, it waits.
+- outside the schedule, checks the SSD fill every 5 minutes and starts an
   emergency run on a pool above `emergency.start_at` (see
   [config](config.md)). The check wakes no disk.
 - every `--recover-interval`, closes windows of crashed manual runs.

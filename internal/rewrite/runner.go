@@ -39,7 +39,7 @@ var ErrKilled = errors.New("rewrite stopped")
 
 // ErrHung: the child did not exit even after SIGKILL (hung in the
 // kernel); it is left behind.
-var ErrHung = errors.New("rewrite does not exit even after SIGKILL (hung in the kernel?)")
+var ErrHung = errors.New("rewrite ignores SIGKILL")
 
 // stderrMax bounds the child's stderr kept for an error.
 const stderrMax = 4096

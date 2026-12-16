@@ -52,7 +52,7 @@ func TestReasonWords(t *testing.T) {
 	}
 	for r, w := range map[Reason]string{SkipSharedSnapshot: "in snapshot", SkipSharedClone: "in clone origin", SkipImmutable: "immutable",
 		SkipAppendOnly: "append-only", SkipQuota: "quota full", SkipPermission: "no access", SkipAccess: "no access",
-		SkipReadOnly: "read-only", SkipMountChanged: "remounted", SkipPinned: "pinned", SkipKept: "held on SSD"} {
+		SkipReadOnly: "read-only", SkipMountChanged: "remounted", SkipPinned: "pinned", SkipKept: "kept on SSD"} {
 		if r.Word() != w {
 			t.Errorf("%s: %q, want %q", r, r.Word(), w)
 		}

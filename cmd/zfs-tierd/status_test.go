@@ -75,7 +75,7 @@ tank  30% of 100G  after 2 nights  after 2 nights  after 3 nights  none
 
 last run:  no run recorded yet
 daemon:    not running, no zfs-tierd.service
-schedule:  02:00-06:00, next window Wed 16 Dec 02:00
+schedule:  02:00-06:00, next Wed 16 Dec 02:00
 datasets:  2 (1 disabled)
 `
 	if code != 0 || got != want {
@@ -83,7 +83,7 @@ datasets:  2 (1 disabled)
 	}
 	// A date in another year shows the year.
 	got, _ = runStatus(t, statusCfg(t), fakeSources(), 0, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
-	if want := "next window Fri 1 Jan 2027 02:00\n"; !strings.Contains(got, want) {
+	if want := "next Fri 1 Jan 2027 02:00\n"; !strings.Contains(got, want) {
 		t.Errorf("new year: got\n%s\nwant %q", got, want)
 	}
 }
@@ -131,9 +131,10 @@ tank  30% of 100G       15.0G  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 d
 
 last run:           emergency tank, Tue 15 Dec 10:00, 1m30s: partial, moved 1234 files (40G), 12 skipped, 1 error
 daemon:             active: idle, next run 02:00
-schedule:           02:00-06:00, next window Wed 16 Dec 02:00
+schedule:           02:00-06:00, next Wed 16 Dec 02:00
 datasets:           2 (1 disabled)
-open window:        tank/data: zfs-tierd recover
+open window:        tank/data
+  zfs-tierd recover
 correction marker:  tank/data/child
 
 STARTED           KIND            FILES  SIZE  SKIPPED  ERRORS  STATUS
@@ -258,9 +259,9 @@ func TestStatusDaemonLine(t *testing.T) {
 		line    string
 		attrs   string
 	}{
-		{show: "LoadState=loaded\nActiveState=inactive\n", line: "not running; start it: systemctl enable --now zfs-tierd",
+		{show: "LoadState=loaded\nActiveState=inactive\n", line: "not running\n  systemctl enable --now zfs-tierd",
 			attrs: `daemon="not running" fix="systemctl enable --now zfs-tierd" schedule=`},
-		{show: "LoadState=loaded\nActiveState=failed\n", line: "failed; see why: journalctl -u zfs-tierd -n 50",
+		{show: "LoadState=loaded\nActiveState=failed\n", line: "failed\n  journalctl -u zfs-tierd -n 50",
 			attrs: `daemon=failed fix="journalctl -u zfs-tierd -n 50" schedule=`},
 		{show: "LoadState=loaded\nActiveState=active\nStatusText=idle, next run 02:00\n", line: "active: idle, next run 02:00",
 			attrs: `daemon="active: idle, next run 02:00" schedule=`},
@@ -310,12 +311,12 @@ func TestStatusKept(t *testing.T) {
 		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/iso", Inode: 3, Until: now.Add(time.Hour)},
 		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/old", Inode: 4, Until: now.Add(-time.Minute)})
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
-	want := "\nheld on SSD:  2 paths, until Wed 16 Dec 02:00 (first)\n"
+	want := "\nkept on SSD:  2 paths, until Wed 16 Dec 02:00 (first)\n"
 	if code != 0 || !strings.Contains(got, want) || !strings.HasSuffix(got, want[1:]) {
 		t.Errorf("code %d, want %q at the end:\n%s", code, want, got)
 	}
 	got, _ = runStatusV(t, cfg, fakeSources(), 0, true, now)
-	want = `held on SSD:  2 paths, until Wed 16 Dec 02:00 (first)
+	want = `kept on SSD:  2 paths, until Wed 16 Dec 02:00 (first)
               Wed 16 Dec 02:00  /tank/data/iso
               Sat 19 Dec 02:00  /tank/data/vm
 `
@@ -325,9 +326,9 @@ func TestStatusKept(t *testing.T) {
 	var buf bytes.Buffer
 	statusWith(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)), nil, cfg, fakeSources(), 0, true, now)
 	for _, w := range []string{
-		`msg="held on SSD" paths=2 first_until="2026-12-16 02:00+00:00"`,
-		`msg="held on SSD" path=/tank/data/iso until="2026-12-16 02:00+00:00"`,
-		`msg="held on SSD" path=/tank/data/vm until="2026-12-19 02:00+00:00"`,
+		`msg="kept on SSD" paths=2 first_until="2026-12-16 02:00+00:00"`,
+		`msg="kept on SSD" path=/tank/data/iso until="2026-12-16 02:00+00:00"`,
+		`msg="kept on SSD" path=/tank/data/vm until="2026-12-19 02:00+00:00"`,
 	} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("log lacks %q:\n%s", w, &buf)
@@ -342,7 +343,7 @@ func TestStatusKeptOneDate(t *testing.T) {
 	writeKeep(t, cfg, now, mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/vm", Inode: 2,
 		Until: now.Add(2 * 24 * time.Hour)})
 	got, _ := runStatus(t, cfg, fakeSources(), 0, now)
-	if want := "held on SSD:  1 path, until Fri 18 Dec 02:00\n"; !strings.HasSuffix(got, want) {
+	if want := "kept on SSD:  1 path, until Fri 18 Dec 02:00\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("want %q at the end:\n%s", want, got)
 	}
 }
@@ -356,7 +357,7 @@ func TestStatusKeptUnreadable(t *testing.T) {
 	}
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
 	if code != 0 || strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, `level=WARN msg="`+mover.KeepUnreadableMsg+`"`) ||
-		strings.Contains(got, "held on SSD") {
+		strings.Contains(got, "kept on SSD") {
 		t.Errorf("code %d:\n%s", code, got)
 	}
 }

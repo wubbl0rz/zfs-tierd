@@ -160,7 +160,7 @@ func TestEncryptedPhysical(t *testing.T) {
 	enc := map[string]map[string]string{"tiertest/data/child": {"encryptionroot": "tiertest/data/child"}}
 	// auto: a note naming the encrypted member, no error.
 	r := run(t, safetyFake(t, "", enc), cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	g := find(r, "encrypted, moved without -P (sends grow): tiertest/data/child")
+	g := find(r, "encrypted, moved without -P: tiertest/data/child")
 	if g == nil || g.Level != slog.LevelInfo || !g.Note || r.Errors() != 0 {
 		t.Fatalf("auto:\n%s", dump(r))
 	}

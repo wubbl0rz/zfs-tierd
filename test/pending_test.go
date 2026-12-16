@@ -354,10 +354,10 @@ func TestPendingReguid(t *testing.T) {
 	}
 	run(t, "zpool", "reguid", itPool(t))
 	r = runOnce(t, cfg)
-	if w := r.must(t, "pool GUID changed (zpool reguid?): night still corrected"); w.str("level") != "WARN" {
+	if w := r.must(t, "pool GUID changed: night still corrected"); w.str("level") != "WARN" {
 		t.Errorf("night reguid: %v", w)
 	}
-	if r.find("night state of another pool with the same name (recreated?), removed") != nil {
+	if r.find("night state of another pool with the same name: removed") != nil {
 		t.Errorf("night dropped:\n%s", r.raw)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"w.bin": onSSD})

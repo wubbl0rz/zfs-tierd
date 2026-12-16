@@ -59,7 +59,7 @@ func TestCommandHelp(t *testing.T) {
 	}
 	h := findCommand("run-once").helpText()
 	for _, want := range []string{"Usage: zfs-tierd run-once [FLAGS]\n",
-		"  -v, --verbose       list every file\n",
+		"  -v, --verbose       list every file or path\n",
 		"  zfs-tierd run-once --now --min-age 2h", "Global flags: zfs-tierd --help. More: zfs-tierd help --guide\n"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)

@@ -104,7 +104,7 @@ func emergencyCheck(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *c
 		d := emergency.Decide(cfg.Emergency, sp, st.LastStart(pool), now)
 		if !d.Start {
 			if d.Why == "cooldown" {
-				log.Debug("special vdev above emergency.start_at, but in the cooldown of the last emergency run",
+				log.Debug("SSD above emergency.start_at: cooldown, no emergency run",
 					append(fillAttrs(cfg.Emergency, pool, sp), "until", d.Until.Format(logx.Minute))...)
 			}
 			continue
@@ -429,14 +429,14 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
 		if out != nil {
-			out.Println("another zfs-tierd run is active, not starting")
+			out.Println("another zfs-tierd run is in progress: not starting")
 		} else {
-			log.Warn("another zfs-tierd run is active, not starting")
+			log.Warn("another zfs-tierd run is in progress: not starting")
 		}
 		return 0
 	}
 	if err != nil {
-		log.Error("cannot take lock", "err", err)
+		log.Error("cannot take the mover lock", "err", err)
 		return 1
 	}
 	defer l.Unlock()

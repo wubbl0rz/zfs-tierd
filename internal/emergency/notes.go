@@ -30,7 +30,7 @@ const (
 // Messages of the notes.
 const (
 	FrequentMsg   = "frequent emergency runs: the SSD fills up during the day"
-	NoProgressMsg = "last emergency run freed no SSD space (snapshots?)"
+	NoProgressMsg = "last emergency run freed no SSD space"
 	FillDayMsg    = "SSD reaches its data limit before the next night"
 	FillDaysMsg   = "SSD room after the nightly run"
 	FillTrendMsg  = "SSD fill after the nightly run keeps growing"

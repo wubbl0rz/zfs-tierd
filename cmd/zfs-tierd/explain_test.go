@@ -75,7 +75,7 @@ func TestExplainWords(t *testing.T) {
 
 	move := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, HDD: 3 << 20, Action: mover.ActMove, Move: 1 << 20, Partial: true}
 	v = x.verdict(d, move)
-	if got, want := nextText(v), "moves 1M to the HDDs (its SSD part), Wed 16 Dec 02:00"; got != want {
+	if got, want := nextText(v), "moves 1M to the HDDs, Wed 16 Dec 02:00"; got != want {
 		t.Errorf("move: %q, want %q", got, want)
 	}
 	if got, want := where(move), "split: 1M on the SSD (25%), 3M on the HDDs (75%)"; got != want {
@@ -95,7 +95,7 @@ func TestExplainWords(t *testing.T) {
 	kept := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipKept,
 		Kept: &mover.KeepEntry{Path: "/tank/data/proj", Until: until}}
 	v = x.verdict(d, kept)
-	if got, want := v.stay, "held on SSD"; got != want {
+	if got, want := v.stay, "kept on SSD"; got != want {
 		t.Errorf("kept: %q, want %q", got, want)
 	}
 	if want := time.Date(2026, 12, 21, 2, 0, 0, 0, time.Local); !v.at.Equal(want) {
@@ -191,9 +191,9 @@ func TestExplainDirLines(t *testing.T) {
   where        8M on the SSD, 0B on the HDDs
   next run     nothing to move
   young        3 files, 3M, first move Wed 16 Dec 02:00
-  held on SSD  2 files, 2M, until Thu 17 Dec 02:00 (first)
-  in metadata  1 file, never move
-  pinned       1 file, 3M, never move
+  kept on SSD  2 files, 2M, until Thu 17 Dec 02:00 (first)
+  in metadata  1 file, never moves
+  pinned       1 file, 3M, never moves
   dataset      tank/data
 `
 	if got := o.String(); got != want {
@@ -328,7 +328,7 @@ func TestExplainDisabled(t *testing.T) {
 	want := dir + "\n" +
 		"  never moved  disabled in the config\n" +
 		"  dataset      tiertest/data\n" +
-		"  fix          zfs-tierd config set tiertest/data enabled true\n"
+		"  fix          zfs-tierd config set tiertest/data enabled yes\n"
 	if o.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", o.String(), want)
 	}

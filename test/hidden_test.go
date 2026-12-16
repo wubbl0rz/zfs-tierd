@@ -91,7 +91,7 @@ func TestSendDelaysWindow(t *testing.T) {
 
 	start := time.Now()
 	r := runOnce(t, config(t, ds, "    rules:\n      snapshot_shared: skip\n"))
-	w := r.must(t, "zfs send -p of the dataset running: waiting before the next window")
+	w := r.must(t, "zfs send -p of the dataset running: waiting before the next batch")
 	if !strings.HasPrefix(w.str("command"), "zfs send -p "+ds+"@s") {
 		t.Errorf("wait: %v", w)
 	}
@@ -161,7 +161,7 @@ func TestFakeSendIgnored(t *testing.T) {
 	}
 	t.Cleanup(func() { fake.Process.Kill(); fake.Wait() })
 
-	const wait = "zfs send -p of the dataset running: waiting before the next window"
+	const wait = "zfs send -p of the dataset running: waiting before the next batch"
 	r := cli(t, func(l record, _ *os.Process) {
 		if l.msg() == wait {
 			fake.Process.Kill() // else the run waits for the end of the window

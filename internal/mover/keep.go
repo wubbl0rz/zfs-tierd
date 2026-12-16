@@ -136,7 +136,7 @@ func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt err
 
 // KeptMsg is the INFO of every plan per keep entry that holds files on
 // the SSD tonight.
-const KeptMsg = "kept on the SSD by move --to ssd until the entry expires"
+const KeptMsg = "kept on the SSD by move --to ssd"
 
 // KeepUnreadableMsg warns about a corrupt keep list.
 const KeepUnreadableMsg = "keep list unreadable: ignored"

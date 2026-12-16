@@ -303,7 +303,7 @@ func TestWaitSends(t *testing.T) {
 	sleeps = 0
 	logs.Reset()
 	if e.waitSends(context.Background(), "tank/data", now.Add(25*time.Second)) || sleeps != 3 ||
-		!strings.Contains(logs.String(), "zfs send still running at the end of the schedule window") {
+		!strings.Contains(logs.String(), "zfs send still running at the end of the schedule") {
 		t.Fatalf("deadline: sleeps %d\n%s", sleeps, logs.String())
 	}
 }

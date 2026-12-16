@@ -572,7 +572,7 @@ func MemberSkip(n zfs.TreeNode, sh *Shared) *SkippedMember {
 		if r := ReplicationTarget(n, sh); r != "" {
 			return &SkippedMember{Name: n.Name, Status: ReplicationStatus, Reason: r, Fix: ReplicationFix(n.Name), Info: true}
 		}
-		return &SkippedMember{Name: n.Name, Status: "locked", Reason: "locked (key not loaded)"}
+		return &SkippedMember{Name: n.Name, Status: "locked", Reason: "locked"}
 	case p["mountpoint"].Value == "legacy":
 		// Mounted ones got their path from ResolveLegacy.
 		return &SkippedMember{Name: n.Name, Status: "unmounted", Reason: LegacyReason}
@@ -1476,7 +1476,7 @@ func (e *WindowOpenError) Error() string { return WindowOpenMsg }
 
 // WindowOpenMsg and WindowOpenFix report a WindowOpenError.
 const (
-	WindowOpenMsg = "tiering window still open"
+	WindowOpenMsg = "window still open"
 	WindowOpenFix = "zfs-tierd recover"
 )
 

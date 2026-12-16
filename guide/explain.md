@@ -20,10 +20,10 @@ For a file it shows:
 - `next run`: what the next run does with it: moves it, or why it stays
   on the SSD, with the word of the `skipped:` line of
   [run-once](run-once.md): `young` (with its ctime), `pinned`,
-  `held on SSD` (the keep list of `move --to ssd`), `open`,
+  `kept on SSD` (moved there by `move --to ssd`), `open`,
   `in metadata`, `small`, `large`, ...
-- `moves`: when a young or held file will move: the first schedule
-  window after its `min_age` (counted from its ctime) or its keep entry.
+- `moves`: when a young or kept file will move: the first schedule
+  start after its `min_age` (counted from its ctime) or its keep entry.
 - `dataset`: the configured dataset and the tree member that holds it.
 - `new writes`: where writes to it go: `SSD`; the HDDs when its blocks
   are larger than `special_small_blocks`
@@ -36,11 +36,15 @@ fix where there is one:
 | Why | Fix |
 |---|---|
 | `not configured` | `zfs-tierd dataset add DATASET` |
-| `disabled in the config` | `zfs-tierd config set DATASET enabled true` |
+| `disabled in the config` | `zfs-tierd config set DATASET enabled yes` |
 | `locked`, `not mounted` | `zfs mount -l DATASET`, `zfs mount DATASET` |
 | what `dataset add` says, e.g. `part of the tree of X` | its fix |
 | `not on ZFS` | - |
-| a skipped tree member or pool | as the skip says |
+| a skipped tree member | as the skip says |
+
+A path the mover cannot look at now says `not now`: a run moves its
+files (with the window journal), or its pool is skipped tonight (fix
+`zfs-tierd check`).
 
 For a directory (or a mountpoint: its dataset tree from there) it sums
 up the files: bytes on the SSD and the HDDs, what the next run moves,
@@ -48,17 +52,17 @@ and one line per reason files stay:
 
 ```
   young        101 files, 505M, first move Thu 17 Dec 02:00
-  held on SSD  3 files, 1.20G, until Fri 18 Dec 02:00
-  pinned       12 files, 3.10G, never move
-  in metadata  2 files, never move
+  kept on SSD  3 files, 1.20G, until Fri 18 Dec 02:00
+  pinned       12 files, 3.10G, never moves
+  in metadata  2 files, never moves
 ```
 
-`-v` lists every file with its verdict.
+`-v` lists every file with its reason.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-- `-v, --verbose`: list every file
+- `-v, --verbose`: list every file or path
 - `--json`: print one JSON document for scripts
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
@@ -131,15 +135,17 @@ follow:
   `new_writes_reason`: `above_special_small_blocks` or `ssd_full`.
 - `directory` (also a mountpoint): `files`, `size_bytes`, `ssd_bytes`,
   `hdd_bytes`, `removed_vdev_bytes`, `move_files`, `move_bytes`,
-  `next_run` (the next window), `back_to_ssd_files`,
+  `next_run` (the next schedule start), `back_to_ssd_files`,
   `back_to_ssd_bytes`, `filesystems`, `new_writes`,
   `new_writes_reason`; `stays[]`: `reason`, `files`, `ssd_bytes`,
   `first_moves_at`, `last_moves_at`; `file_list[]` only with `-v`:
   `path`, `ssd_bytes`, `hdd_bytes`, `action`, `reason`, `moves_at`.
 - `never_moved`: `reason` is `not_configured`, `disabled`, `locked`,
   `not_mounted`, `not_addable` (what `dataset add` says), `not_on_zfs`,
-  `not_in_tree`, `member_skipped`, `pool_skipped`, `dataset_skipped` or
-  `run_in_progress`; `detail` the words above, `dataset`, `fix`.
+  `not_in_tree`, `member_skipped` or `dataset_skipped`; `detail` the
+  words above, `dataset`, `fix`.
+- `not_now`: the same fields; `reason` is `pool_skipped` or
+  `run_in_progress`.
 - `error`: the path cannot be explained; the log says why (exit 1).
 
 ## Cost
@@ -148,8 +154,7 @@ A file with one link is fast: zdb reads only that file. A directory, or
 a file with hard links, needs the scan of its filesystem and the zdb
 read of the whole pool, like a night (a progress line shows it).
 
-`explain` takes no lock and changes nothing (a `zpool sync` aside); it
-may run beside the daemon. While a run moves files of the dataset, it
+`explain` takes no lock; it may run beside the daemon. While a run moves files of the dataset, it
 says so: explain again afterwards.
 
 ## Examples
@@ -162,7 +167,7 @@ zfs-tierd explain --json /tank/data/a /tank/data/b | jq '.paths[].action'
 
 ## What it changes
 
-Nothing.
+Nothing; it runs `zpool sync` on the pool.
 
 ## Exit status
 

@@ -62,9 +62,9 @@ func TestStatusShort(t *testing.T) {
 
 	// Inside the window, and with a run in progress.
 	in := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
-	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, last run ok 41G, in the window until 06:00\n"+
-		"fast: SSD 62%, last run ok 41G, in the window until 06:00\n" {
-		t.Errorf("in the window:\n%s", got)
+	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, last run ok 41G, in the schedule until 06:00\n"+
+		"fast: SSD 62%, last run ok 41G, in the schedule until 06:00\n" {
+		t.Errorf("in the schedule:\n%s", got)
 	}
 	src.holder = func(p string) (int, bool) { return 42, p == src.lockPath }
 	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, last run ok 41G, run in progress\n"+

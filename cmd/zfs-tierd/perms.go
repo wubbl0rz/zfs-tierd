@@ -59,6 +59,9 @@ const UnsafeFlagHint = "for tests: --allow-unsafe-paths"
 // that can be added.
 const NoConfigFix = "zfs-tierd dataset"
 
+// noConfigMsg is the line of every command that finds no config at path.
+func noConfigMsg(path string) string { return (&config.NotFoundError{Path: path}).Error() }
+
 // InvalidConfigFix is the fix of a config that cannot be parsed or
 // validated.
 const InvalidConfigFix = "zfs-tierd config edit"

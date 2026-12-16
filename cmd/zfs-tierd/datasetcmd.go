@@ -49,18 +49,16 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	}
 	switch {
 	case cfg == nil:
-		out.Printf("no config yet (%s)\n\n", f.path)
+		out.Printf("%s\n  %s\n\n", noConfigMsg(f.path), config.OffFix)
 	case cfg.Off():
-		out.Println("no datasets: tiering is off")
-		out.Println("")
+		out.Printf("%s\n  %s\n\n", config.OffMsg, config.OffFix)
 	default:
 		printDatasets(out, cfg, sc)
 	}
 	showPoolFindings(out, sc.pool)
 	printAddable(out, sc, f.configured)
-	if cfg == nil {
-		out.Println("add one with: zfs-tierd dataset add DATASET")
-	} else {
+	if cfg != nil {
+		out.Println("")
 		out.Println("change: zfs-tierd dataset add|remove DATASET")
 	}
 	return 0
@@ -96,11 +94,11 @@ func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 func logDatasets(ctx context.Context, log *slog.Logger, path string, cfg *config.Config, sc *poolScan) {
 	var configured []string
 	if cfg == nil {
-		log.Info("no config yet", "path", path, "fix", config.OffFix)
+		log.Info(noConfigMsg(path), "fix", config.OffFix)
 	} else {
 		configured = cfg.Names()
 		if cfg.Off() {
-			log.Info(config.OffMsg, "path", path)
+			log.Info(config.OffMsg, "path", path, "fix", config.OffFix)
 		}
 		for _, d := range cfg.Datasets {
 			r := d.Rules
@@ -244,7 +242,6 @@ func printAddable(out *ui.Out, sc *poolScan, configured []string) {
 	}
 	if len(ok)+len(other) == 0 {
 		out.Println("CAN BE ADDED: none")
-		out.Println("")
 		return
 	}
 	w := 0
@@ -273,7 +270,6 @@ func printAddable(out *ui.Out, sc *poolScan, configured []string) {
 			}
 		}
 	}
-	out.Println("")
 }
 
 // showPoolFindings prints the pool warnings (and errors) of check.
@@ -347,7 +343,7 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	}
 	if len(add) == 0 {
 		if out != nil {
-			out.Printf("nothing to add, %s left unchanged\n", f.path)
+			out.Println("nothing to add: nothing written")
 		}
 		return 0
 	}
@@ -453,7 +449,7 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 		return 1
 	}
 	if f.old == nil {
-		log.Error("no config yet, nothing to remove", "path", f.path)
+		log.Error(noConfigMsg(f.path), "fix", NoConfigFix)
 		return 1
 	}
 	names, argsOK := datasetArgs(log, args)
@@ -502,7 +498,7 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 		}
 		fix := "zfs inherit " + zfs.PropSpecialSmallBlocks + " " + shell.Quote(r)
 		if out != nil {
-			out.Printf("%s still writes to the SSD; undo: %s\n", shell.Quote(r), fix)
+			out.Printf("%s still writes to the SSD\n  %s\n", shell.Quote(r), fix)
 		} else {
 			log.Info("still writes to the SSD", "dataset", r, "fix", fix)
 		}
@@ -555,13 +551,12 @@ func confirmSSB(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		if out != nil {
 			warn = out.Red(warn)
 		}
-		p("%s %s below %s would inherit %s=%s and stay on the SSD. To exclude them first:\n",
-			warn, ui.Plural(len(t.Volumes), "zvol"), shell.Quote(d.name), zfs.PropSpecialSmallBlocks, v)
+		p("%s %s below %s would stay on the SSD:\n", warn, ui.Plural(len(t.Volumes), "zvol"), shell.Quote(d.name))
 		for _, z := range t.Volumes {
 			fix := fmt.Sprintf("zfs set %s=0 %s", zfs.PropSpecialSmallBlocks, shell.Quote(z.Name))
 			p("    %s\n", fix)
 			if out == nil {
-				log.Warn("zvol would inherit special_small_blocks and stay on the SSD",
+				log.Warn("zvol would stay on the SSD",
 					"dataset", d.name, "zvol", z.Name, "fix", fix)
 			}
 		}

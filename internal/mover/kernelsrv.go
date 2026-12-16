@@ -11,7 +11,7 @@ import (
 // Messages about kernel file servers, whose writers the open-file check
 // may not see.
 const (
-	KernelNFSMsg = "NFSv3 export: files written over NFSv3 may be moved while open (data safe)"
+	KernelNFSMsg = "NFSv3 export: files written over NFSv3 may be moved while open"
 )
 
 // KernelShareMsgs are the INFO records about the kernel file servers

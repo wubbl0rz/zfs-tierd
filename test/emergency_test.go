@@ -210,7 +210,7 @@ func TestEmergencyNoProgress(t *testing.T) {
 		t.Errorf("state: %v", runs)
 	}
 	c := cli(t, nil, "--config", cfg, "check")
-	rec := c.find("last emergency run freed no SSD space (snapshots?)")
+	rec := c.find("last emergency run freed no SSD space")
 	if rec == nil || rec.str("level") != "WARN" || rec.str("scope") != pool {
 		t.Errorf("check:\n%s", c.raw)
 	}

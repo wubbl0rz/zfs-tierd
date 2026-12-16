@@ -23,10 +23,22 @@ No flags of its own.
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
-## Examples
+## Installing the script
 
-For all users (first line) or for yourself (create the directory if it
-is missing):
+Write the script where the shell loads it (see Examples). The bash
+example is for all users; for yourself, use
+`~/.local/share/bash-completion/completions/zfs-tierd` (create the
+directory if it is missing). Then open a new shell. For the current
+bash only:
+
+```
+source <(./zfs-tierd completion bash)
+```
+
+The bash script also completes paths to the binary, such as
+`./zfs-tierd`.
+
+## Examples
 
 ```
 zfs-tierd completion bash > /etc/bash_completion.d/zfs-tierd
@@ -35,14 +47,9 @@ zfs-tierd completion zsh > "${fpath[1]}/_zfs-tierd"
 zfs-tierd completion fish > ~/.config/fish/completions/zfs-tierd.fish
 ```
 
-Then open a new shell. For the current bash only:
+## What it changes
 
-```
-source <(./zfs-tierd completion bash)
-```
-
-The bash script also completes paths to the binary, such as
-`./zfs-tierd`.
+Nothing; it prints the script.
 
 ## Exit status
 

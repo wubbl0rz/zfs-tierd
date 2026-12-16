@@ -190,7 +190,7 @@ const (
 	OutcomeShort      = "short"       // ran out of candidates or budget, fill still above stop_at
 	OutcomeNoProgress = "no_progress" // moving did not lower the fill
 	OutcomeFailed     = "failed"      // a dataset failed
-	OutcomeStopped    = "stopped"     // stopped (signal, the schedule window began, the pool stopped)
+	OutcomeStopped    = "stopped"     // stopped (signal, the schedule began, the pool stopped)
 )
 
 // Run is one emergency run in the state file.

@@ -48,7 +48,7 @@ func newGuard(log *slog.Logger, c *zfs.Client, cfg *config.Config, save bool) *g
 	g := &guard{log: log, statePath: health.Path(cfg.StateDir), save: save, pools: map[string]*poolState{}}
 	st, err := health.Load(g.statePath)
 	if err != nil {
-		log.Warn("pool health state unreadable, starting a new baseline", "err", err)
+		log.Warn("pool health state unreadable: starting a new baseline", "err", err)
 	}
 	g.state = st
 	g.c = &zfs.Client{R: &zfs.TimedRunner{R: c.R, Limit: zfs.SlowCommand, OnSlow: g.slow}, Log: c.Log}
@@ -217,7 +217,7 @@ func (g *guard) check(pool string) func(ctx context.Context) error {
 			// the start (enter) the run fails, so it is no
 			// *PoolStopError (those are warnings, exit 0).
 			// The pool still gets no more work tonight.
-			err = fmt.Errorf("cannot read pool health of %s, pool skipped tonight: %w", pool, err)
+			err = fmt.Errorf("cannot read pool health of %s: pool skipped tonight: %w", pool, err)
 			g.mu.Lock()
 			ps.failed = err
 			g.mu.Unlock()

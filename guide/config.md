@@ -40,11 +40,11 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 - the config's path;
 - the global options in effect, defaults included;
 - the hooks that are set;
-- a `datasets` line: how many there are and the command that lists
-  them, or that tiering is off.
+- a `datasets` line: how many there are and their names, or `none` with
+  `zfs-tierd dataset add DATASET` below.
 
-It does not look at ZFS. Without a config it says `no config yet (PATH)`
-and names `zfs-tierd dataset`. With `--log-format text` or `json` each
+It does not look at ZFS. Without a config it says `no config yet: PATH`
+with `zfs-tierd dataset` below. With `--log-format text` or `json` each
 item is a log record.
 
 ## Editing the config
@@ -111,15 +111,21 @@ the file:
 - `rules.pinned` takes one VALUE per pattern and writes them as a list;
   no VALUE empties it. Quote patterns with `*` for the shell.
 - A size takes the form of `zfs set`: `512M`, `1.5G`, `4096`.
-- A switch (`enabled`, `emergency.enabled`) takes `true` or `false`,
-  also `yes`/`no` or `on`/`off`; the file gets `true` or `false`.
+- A switch (`enabled`, `emergency.enabled`) takes `yes` or `no`, also
+  `true`/`false` or `on`/`off`; the file gets `true` or `false`.
 - Only the option's value changes; a missing option is added at its
   place. A block list (`- pattern` lines) becomes a list on one line.
 - The new config is checked like the daemon does it. An invalid value
   is an error naming the key and its form; nothing is written (exit 1).
   An unknown key exits 2 and names the keys it may mean.
-- It prints the old and the new value and how to apply them, e.g.
-  `schedule: 02:00-06:00 → 01:00-05:00; apply: systemctl reload zfs-tierd`.
+- It prints the old and the new value, with the command that applies
+  them below:
+
+  ```
+  schedule: 02:00-06:00 → 01:00-05:00
+    systemctl reload zfs-tierd
+  ```
+
   An option not set before shows its default, or `(unset)`.
 - A dataset not in the config is an error: add it with `dataset add`.
 - DATASET may be given as its mountpoint; see [dataset](dataset.md).
@@ -143,7 +149,7 @@ Each option has a one-line comment in the file. The details:
   `rules.max_size`) are written as for `zfs set`: bytes (`4096`) or a
   number with `K`, `M`, `G`, `T`, `P` or `E` (`512M`, `1.5G`). `512MiB`
   or `512 MB` is an error that names the form to write.
-- `schedule`: the mover stops at the window's end, after the running
+- `schedule`: the mover stops at the schedule's end, after the running
   batch.
 - `batch`: during a window other programs' writes go to the HDDs too;
   the correction run brings them back. Short batches keep this rare.
@@ -151,7 +157,7 @@ Each option has a one-line comment in the file. The details:
   rewrite still running 10 s past `max_seconds` is stopped.
 - `batch.max_open_ratio`: 0.5 = after each batch a pause as long as the
   batch; 1 is faster but sends more foreign writes to the HDDs.
-- `emergency`: checked every 5 minutes outside the window, against the
+- `emergency`: checked every 5 minutes outside the schedule, against the
   SSD's data limit (its size less the 25 % kept for metadata). A normal
   run, oldest files first. On by default: a full SSD sends all new
   writes to the HDDs.
@@ -236,8 +242,8 @@ Variables of both hooks (lists one per line):
 Only `after`:
 
 - `ZFS_TIERD_STATUS`: `ok`, `partial` (failed after moving files),
-  `failed` or `stopped` (by a signal or the end of the schedule
-  window); the result [status](status.md) shows;
+  `failed` or `stopped` (by a signal or the end of the schedule); the
+  result [status](status.md) shows;
 - `ZFS_TIERD_EXIT_CODE`: `0` or `1`, run-once's exit status unless
   stopped;
 - `ZFS_TIERD_MOVED_FILES`, `ZFS_TIERD_MOVED_BYTES`: moved to the HDDs;

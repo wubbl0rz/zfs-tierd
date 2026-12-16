@@ -68,7 +68,7 @@ Upgrades never change the config.
 ### Upgrade, remove, purge
 
 - `apt upgrade` restarts the daemon; a running night stops cleanly and
-  goes on if the schedule window is still open.
+  goes on if the schedule has not ended.
 - `apt remove zfs-tierd` stops the daemon and keeps the config and the
   state directory.
 - `apt purge zfs-tierd` also deletes `/etc/zfs-tierd` and

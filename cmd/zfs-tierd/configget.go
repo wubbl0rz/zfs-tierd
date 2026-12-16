@@ -62,7 +62,7 @@ func cmdConfigGet(log *slog.Logger, w io.Writer, path string, args []string) int
 		return 1
 	}
 	if f.old == nil {
-		log.Error("no config yet", "path", f.path, "fix", config.OffFix)
+		log.Error(noConfigMsg(f.path), "fix", NoConfigFix)
 		return 1
 	}
 	cfg, err := config.Parse(f.old)

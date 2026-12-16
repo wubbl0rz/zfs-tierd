@@ -19,16 +19,16 @@ directory; it runs no `zdb` and reads no files of the datasets.
 - the last run: kind, start, duration, result, moved files and bytes,
   skipped files, errors;
 - the daemon (`systemctl` state and status line, or the daemon lock
-  without systemd), a run in progress, the schedule and the next window;
+  without systemd), a run in progress, the schedule and its next start;
 - the number of configured datasets;
 - open windows, correction markers and unfinished nights, if any;
-- the paths held on the SSD by `move --to ssd`, if any (see below).
+- the paths kept on the SSD by `move --to ssd`, if any (see below).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
 - `--days N`: list the runs and count the emergency runs of the last N days
-- `-v, --verbose`: list every file
+- `-v, --verbose`: list every file or path
 - `--short`: one line per pool
 - `--json`: print one JSON document for scripts
 
@@ -58,26 +58,26 @@ log report the same trend.
 ## Daemon
 
 - `active: idle, next run 02:00`: the status line of the running daemon.
-- `not running; start it: systemctl enable --now zfs-tierd`: the unit
-  is installed but stopped.
-- `failed; see why: journalctl -u zfs-tierd -n 50`: the daemon failed;
-  read the log before starting it again.
+- `not running`, with `systemctl enable --now zfs-tierd` below: the
+  unit is installed but stopped.
+- `failed`, with `journalctl -u zfs-tierd -n 50` below: the daemon
+  failed; read the log before starting it again.
 - `not running, no zfs-tierd.service`: the binary runs without its
   unit.
 - `running (pid N)`: a daemon runs outside systemd.
 
 The unit comes with the package; see [install](install.md).
 
-## Held on the SSD
+## Kept on SSD
 
 ```
-held on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
+kept on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
 ```
 
 The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
-window after the earliest of them expires (`(first)` when they do not
-all expire together). Expired entries are not counted. `-v` lists every
-path with its window. No size: status does not look at the paths.
+schedule start after the earliest of them expires (`(first)` when they
+do not all expire together). Expired entries are not counted. `-v`
+lists every path with its date. No size: status does not look at the paths.
 A keep list that cannot be read is one warning; the nightly runs ignore
 it too.
 
@@ -91,14 +91,14 @@ fast: SSD 97%, full, last run failed, daemon failed
 
 One line per pool for MOTD, tmux or a status bar: the SSD fill in
 percent of the data limit, the last run's result and moved size, and
-the next window. The same data and exit status as `status`, the same
+the next schedule start. The same data and exit status as `status`, the same
 lines in a pipe and on a terminal, in every `--log-format`.
 
 Trouble shows as words on the line:
 
 - `full`: no room left on the SSD (`SSD FULL` is `full`).
 - `last run partial`, `last run failed`.
-- `daemon failed`, `daemon not running` instead of the next window.
+- `daemon failed`, `daemon not running` instead of the next start.
 - `open window`, `correction marker`, `unfinished night`.
 - `state unreadable`: a state file cannot be read (exit status 1).
 
@@ -174,7 +174,7 @@ signal), stdout stays empty; the exit status is the same as without
   "open_windows": [],
   "correction_markers": [],
   "unfinished_nights": [],
-  "held_on_ssd": [],
+  "kept_on_ssd": [],
   "days": 0,
   "runs": []
 }
@@ -203,7 +203,7 @@ signal), stdout stays empty; the exit status is the same as without
 - `schedule`, `in_window`, `window_end` (inside the window), `next_window`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
   (datasets), `unfinished_nights` (pools).
-- `held_on_ssd[]`: `path`, `until`: every path of the keep list, also
+- `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
   without `-v`.
 
 ## Results
@@ -213,7 +213,7 @@ runs of `run-once` and the daemon, emergency runs included, for up to
 90 days.
 
 - `ok`: every dataset done.
-- `stopped`: a signal or the end of the schedule window cut it short;
+- `stopped`: a signal or the end of the schedule cut it short;
   the next run goes on.
 - `partial`: failed (exit status 1), but files were moved.
 - `failed`: failed and nothing moved.

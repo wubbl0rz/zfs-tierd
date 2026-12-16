@@ -110,7 +110,7 @@ func (e *Env) trackOpen(p *Plan) {
 	}
 	st, err := loadOpenState(e.StateDir)
 	if err != nil {
-		e.Log.Warn("open files state unreadable, counting the nights again", "err", err)
+		e.Log.Warn("open files state unreadable: counting the nights again", "err", err)
 	}
 	tonight := nightOf(e.Now())
 	old := st.Datasets[p.Dataset.Name]

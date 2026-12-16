@@ -105,7 +105,7 @@ func (c *Client) GetProp(ctx context.Context, dataset, prop string) (value, sour
 const OtherPoolsEnv = "ZFS_TIERD_TEST_OTHER_POOLS"
 
 // ErrWindowOpen means the dataset already has an open window.
-var ErrWindowOpen = errors.New("tiering window already open")
+var ErrWindowOpen = errors.New("window already open")
 
 // OpenWindow points new writes of the dataset to the HDDs: it sets
 // special_small_blocks=0 and the journal in one atomic `zfs set`. If that
@@ -435,7 +435,7 @@ func (u Unclosed) Msg() string {
 
 // Messages of Unclosed.
 const (
-	InvalidJournalMsg  = "cannot recover window: journal unreadable, fix by hand"
+	InvalidJournalMsg  = "window journal unreadable: dataset skipped"
 	ForeignWindowMsg   = "window journal outside the configured trees: not closed"
 	OtherPoolWindowMsg = "window open on a pool not in the config: not closed"
 	// OtherPoolFix closes the windows of every pool.
@@ -449,7 +449,7 @@ func (u Unclosed) Fix() []string {
 	if _, err := ParseJournal(u.Raw); err == nil && u.OtherPool {
 		return []string{OtherPoolFix}
 	}
-	fix := []string{fmt.Sprintf("zfs get special_small_blocks %s   # restore the value before the window:", ds)}
+	fix := []string{fmt.Sprintf("zfs get special_small_blocks %s   # value before the window", ds)}
 	j, err := ParseJournal(u.Raw)
 	switch {
 	case err != nil:

@@ -240,7 +240,7 @@ func TestTreePlanAndMove(t *testing.T) {
 		// The scan of one member failed: only it is left out.
 		ds + "/gone: directory scan failed: stat " + filepath.Join(rootDir, "gone") + ": no such file or directory",
 		ds + "/legacy: " + LegacyReason, // mounted nowhere (no mount table in unit tests)
-		ds + "/locked: locked (key not loaded)",
+		ds + "/locked: locked",
 		ds + "/org: not mounted (canmount=off)",
 		ds + "/shadow: mountpoint " + filepath.Join(rootDir, "shadow") + " shows the files of " + ds,
 	}

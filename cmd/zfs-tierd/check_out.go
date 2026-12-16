@@ -85,6 +85,7 @@ func printCheck(out *ui.Out, r *check.Report) {
 	out.Println(strings.Join(sum, ", "))
 	if !r.FilesScanned && len(r.Rows) > 0 {
 		out.Println(out.Dim(check.NotScannedMsg))
+		out.Println(out.Dim("  " + check.NotScannedFix))
 	}
 }
 
@@ -93,7 +94,8 @@ func printCheck(out *ui.Out, r *check.Report) {
 func printRecovered(out *ui.Out, ws []zfs.Recovered, ignored int, incomplete bool) {
 	defer func() {
 		if ignored > 0 {
-			out.Println(fmt.Sprintf("ignored %s on pools not in the config (use --all)", ui.Plural(ignored, "open window")))
+			out.Println(fmt.Sprintf("ignored %s on pools not in the config", ui.Plural(ignored, "open window")))
+			out.Println("  " + zfs.OtherPoolFix)
 		}
 	}()
 	if len(ws) == 0 {

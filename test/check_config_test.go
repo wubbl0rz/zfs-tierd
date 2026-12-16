@@ -273,7 +273,7 @@ func checkSections(t *testing.T, out string) (findings []string, summary string)
 	}
 	summary = blocks[len(blocks)-1]
 	// Without --full the summary is followed by the file scan hint.
-	if s, ok := strings.CutSuffix(summary, "\nfiles not scanned (zfs-tierd check --full)"); ok {
+	if s, ok := strings.CutSuffix(summary, "\nfiles not scanned\n  zfs-tierd check --full"); ok {
 		summary = s
 	} else {
 		t.Errorf("no file scan hint after the summary:\n%s", out)
@@ -511,11 +511,11 @@ func TestCheckDatasets(t *testing.T) {
 		{"WARN", ssb, "special_small_blocks is 128K, config says 1M", "zfs set special_small_blocks=1M " + ssb},
 		// A small recordsize is only a note, never a warning.
 		{"INFO", rs, "recordsize 128K: slower inventory", ""},
-		{"WARN", enc, "locked (key not loaded), skipped", "zfs mount -l " + enc},
+		{"WARN", enc, "locked, skipped", "zfs mount -l " + enc},
 		// Encrypted filesystems never get -P: a note.
-		{"INFO", enc, "encrypted, moved without -P (sends grow): " + enc, ""},
+		{"INFO", enc, "encrypted, moved without -P: " + enc, ""},
 		{"WARN", unm, "not mounted, skipped", "zfs mount " + unm},
-		{"WARN", win, "window open (crash?): new writes go to the HDDs", "zfs-tierd recover"},
+		{"WARN", win, "window open: new writes go to the HDDs", "zfs-tierd recover"},
 		{"ERROR", missing, "dataset does not exist", ""},
 	}
 
@@ -526,7 +526,7 @@ func TestCheckDatasets(t *testing.T) {
 	for _, f := range want {
 		expectRecord(t, r, f.msg, f.level, f.scope, f.fix)
 	}
-	expectRecord(t, r, "dataset disabled in config", "INFO", off, "")
+	expectRecord(t, r, "disabled in the config", "INFO", off, "")
 	if f := r.must(t, "check failed"); f.num("errors") != 1 || f.num("warnings") != 4 {
 		t.Errorf("json: %v", f)
 	}
@@ -650,8 +650,7 @@ func TestConfigCommands(t *testing.T) {
 	}
 
 	h := human(t, "--config", cfg, "dataset")
-	if h.code != 0 || !strings.HasPrefix(h.stdout, "no config yet ("+cfg+")\n") ||
-		!strings.HasSuffix(h.stdout, "\nadd one with: zfs-tierd dataset add DATASET\n") {
+	if h.code != 0 || !strings.HasPrefix(h.stdout, "no config yet: "+cfg+"\n  zfs-tierd dataset add DATASET\n") {
 		t.Fatalf("dataset without a config: %s", h)
 	}
 	wantAddable := []string{
@@ -767,7 +766,7 @@ func TestConfigCommands(t *testing.T) {
 	// remove: the entry goes, ZFS stays, the undo hint.
 	h = human(t, "--config", cfg, "dataset", "remove", ready[0])
 	if h.code != 0 || !strings.Contains(h.stdout, "removed "+ready[0]+" from "+cfg+" (1 dataset)\n"+
-		ready[0]+" still writes to the SSD; undo: zfs inherit special_small_blocks "+ready[0]+"\n") {
+		ready[0]+" still writes to the SSD\n  zfs inherit special_small_blocks "+ready[0]+"\n") {
 		t.Errorf("dataset remove: %s", h)
 	}
 	if got := configDatasets(t, cfg); !slices.Equal(got, []string{ready[1]}) {
@@ -971,8 +970,7 @@ func TestConfigAddSSB(t *testing.T) {
 	plan := []string{
 		"dataset add will run:\n  zfs set special_small_blocks=16M " + nossb + "\n",
 		nossb + ": 1 child filesystem joins its tree:\n    " + kid + "\n",
-		"warning: 1 zvol below " + nossb + " would inherit special_small_blocks=16M",
-		"To exclude them first:\n    zfs set special_small_blocks=0 " + vol + "\n",
+		"warning: 1 zvol below " + nossb + " would stay on the SSD:\n    zfs set special_small_blocks=0 " + vol + "\n",
 	}
 	expectSet := func(cfg string) {
 		t.Helper()
@@ -1069,7 +1067,7 @@ func TestRecoverHuman(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	h := human(t, "--config", cfg, "--lock", lock, "recover")
-	if h.code != 0 || h.stdout != "mover is running, nothing to do\n" || h.stderr != "" {
+	if h.code != 0 || h.stdout != "a zfs-tierd run is in progress: recover skipped\n" || h.stderr != "" {
 		t.Errorf("recover with lock held: %s", h)
 	}
 	if v, _ := prop(t, ds, "special_small_blocks"); v != "0" {

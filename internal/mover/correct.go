@@ -156,7 +156,7 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 				continue
 			}
 			if tree.Dev != m.Tree.Dev {
-				e.Log.Error("correction run: mountpoint now shows another filesystem, member skipped", "member", m.Name)
+				e.Log.Error("correction run: mountpoint now shows another filesystem: member skipped", "member", m.Name)
 				continue
 			}
 			// The plan reported the paths it could not read already.
@@ -203,7 +203,7 @@ const recheckMsg = "correction run: inventory failed, changed files are not corr
 
 // noEffectSkipMsg: the correction run leaves out a member where zfs
 // rewrite has no effect.
-const noEffectSkipMsg = "correction run: member skipped, zfs rewrite has no effect there"
+const noEffectSkipMsg = "correction run: zfs rewrite has no effect: member skipped"
 
 // recheckFiles returns the candidates with Recheck per member: their
 // placement is read again with zdb (readBack).
@@ -258,7 +258,7 @@ func (e *Env) recheck(p *Plan, nr *nightRun, todo []Candidate, byMember map[int]
 		}
 		fm, found := now[c.Member][c.Ino]
 		if !found {
-			e.Log.Debug("correction run: gone or unparseable, left alone", "path", p.Abs(&c))
+			e.Log.Debug("correction run: gone or unparseable, skipped", "path", p.Abs(&c))
 			continue
 		}
 		ranges := correctRanges(fm.Extents, c.Size, c.Why == SkipPinned, nightTxg, p.Members[c.Member].Shared)

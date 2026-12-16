@@ -71,7 +71,7 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		addFix = "zfs-tierd dataset add " + shell.Quote(dataset)
 	}
 	if f.old == nil {
-		log.Error("no config yet: "+f.path, "fix", addFix)
+		log.Error(noConfigMsg(f.path), "fix", NoConfigFix)
 		return 1
 	}
 	value, err := config.FormatValue(k, values)
@@ -82,6 +82,10 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 	text, err := config.SetValue(f.old, dataset, k, value)
 	if errors.Is(err, config.ErrNoDataset) {
 		log.Error("not in the config", "dataset", dataset, "path", f.path, "fix", addFix)
+		return 1
+	}
+	if errors.Is(err, config.ErrInPlace) {
+		log.Error(err.Error(), "path", f.path, "fix", InvalidConfigFix)
 		return 1
 	}
 	if err != nil {
@@ -104,9 +108,9 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 	}
 	if string(text) == string(f.old) {
 		if out != nil {
-			out.Printf("%s already, nothing written\n", what)
+			out.Printf("%s already: nothing written\n", what)
 		} else {
-			log.Info("unchanged, nothing written", "key", k.Name, "value", value, "dataset", dataset, "path", f.path)
+			log.Info("unchanged: nothing written", "key", k.Name, "value", value, "dataset", dataset, "path", f.path)
 		}
 		return 0
 	}
@@ -119,7 +123,7 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		if dataset != "" {
 			name = shell.Quote(dataset) + " " + name
 		}
-		out.Printf("%s: %s → %s; apply: %s\n", name, old, now, reloadCmd)
+		out.Printf("%s: %s → %s\n  %s\n", name, old, now, reloadCmd)
 	} else {
 		log.Info("config written", "key", k.Name, "value", value, "old", old, "dataset", dataset, "path", f.path, "apply", reloadCmd)
 	}

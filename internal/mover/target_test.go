@@ -383,7 +383,7 @@ func TestResolveTargets(t *testing.T) {
 	for arg, want := range map[string]string{
 		"tank/off":     "disabled",
 		"tank/other":   "tank/other: not in a configured dataset tree",
-		ds + "/locked": "locked (key not loaded), skipped",
+		ds + "/locked": "locked, skipped",
 	} {
 		if _, err := res.Dataset(ctx, arg); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("--dataset %s: %v, want %q", arg, err, want)

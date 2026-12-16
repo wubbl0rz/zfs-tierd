@@ -102,8 +102,12 @@ type explainer struct {
 // outsideReason says why the mover never looks at a path: key is the
 // stable reason of --json, why its words, ds the dataset that holds it
 // ("" if none) and fix the one command that changes it ("" if none).
+// notNow: the reason passes (a run in progress, a skipped pool);
+// journal is the window journal of a run in progress.
 type outsideReason struct {
 	key, why, ds, fix string
+	notNow            bool
+	journal           string
 }
 
 // Keys of outsideReason.
@@ -127,10 +131,10 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 	var te *mover.TargetError
 	switch {
 	case errors.As(err, &te) && te.Outside:
-		r := outsideReason{outsideMemberSkipped, te.Msg, "", te.Fix}
+		r := outsideReason{key: outsideMemberSkipped, why: te.Msg, fix: te.Fix}
 		switch d := x.disabledOf(ctx, arg); {
 		case d != "":
-			r = outsideReason{outsideDisabled, "disabled in the config", d, "zfs-tierd config set " + shell.Quote(d) + " enabled true"}
+			r = outsideReason{key: outsideDisabled, why: "disabled in the config", ds: d, fix: "zfs-tierd config set " + shell.Quote(d) + " enabled yes"}
 		case te.Msg == mover.NotInTreeMsg:
 			r = x.whyOutside(ctx, arg)
 		}
@@ -150,11 +154,12 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 		}
 	}
 	if j, ok := x.busy[d.Name]; ok {
-		x.outside(arg, outsideReason{outsideRunInProgress, "a run is moving its files now (journal " + j + ")", d.Name, "explain again after the run"})
+		x.outside(arg, outsideReason{key: outsideRunInProgress, why: "a run is moving its files now", ds: d.Name, notNow: true, journal: j})
 		return 0
 	}
 	if skip, bad := x.g.enter(ctx, d.Pool()); skip != "" {
-		x.outside(arg, outsideReason{outsidePoolSkipped, "pool " + d.Pool() + ": " + skip + ", nothing moves", d.Name, "zfs-tierd check"})
+		x.outside(arg, outsideReason{key: outsidePoolSkipped, why: "pool " + d.Pool() + ": " + skip + ", nothing moves", ds: d.Name,
+			fix: "zfs-tierd check", notNow: true})
 		if bad {
 			return 1
 		}
@@ -213,7 +218,7 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 func (x *explainer) planFailed(ctx context.Context, arg string, d config.Dataset, err error) int {
 	showProgress(x.out, "")
 	if mover.IsSkip(err) {
-		x.outside(arg, outsideReason{outsideDatasetSkipped, "skipped: " + strings.TrimPrefix(err.Error(), "skipped: "), d.Name, "zfs-tierd check"})
+		x.outside(arg, outsideReason{key: outsideDatasetSkipped, why: "skipped: " + strings.TrimPrefix(err.Error(), "skipped: "), ds: d.Name, fix: "zfs-tierd check"})
 		return 0
 	}
 	if stoppedBy(ctx, err) {
@@ -249,8 +254,12 @@ func (x *explainer) disabledOf(ctx context.Context, arg string) string {
 // outside shows a path the mover never looks at and why.
 func (x *explainer) outside(arg string, r outsideReason) {
 	why, ds, fix := r.why, r.ds, r.fix
+	label, kind := "never moved", "never_moved"
+	if r.notNow {
+		label, kind = "not now", "not_now"
+	}
 	if x.js != nil {
-		x.js.add(explainOutsideDoc{Path: arg, Kind: "never_moved", Reason: r.key, Detail: why, Dataset: optString(ds), Fix: optString(fix)})
+		x.js.add(explainOutsideDoc{Path: arg, Kind: kind, Reason: r.key, Detail: why, Dataset: optString(ds), Fix: optString(fix)})
 		return
 	}
 	if x.out == nil {
@@ -258,16 +267,22 @@ func (x *explainer) outside(arg string, r outsideReason) {
 		if ds != "" {
 			attrs = append(attrs, "dataset", ds)
 		}
+		if r.journal != "" {
+			attrs = append(attrs, "journal", r.journal)
+		}
 		if fix != "" {
 			attrs = append(attrs, "fix", fix)
 		}
-		x.log.Info("never moved", attrs...)
+		x.log.Info(label, attrs...)
 		return
 	}
 	x.out.Println(x.out.Bold(ui.Safe(arg)))
-	lines := [][2]string{{"never moved", why}}
+	lines := [][2]string{{label, why}}
 	if ds != "" {
 		lines = append(lines, [2]string{"dataset", ds})
+	}
+	if r.journal != "" {
+		lines = append(lines, [2]string{"journal", r.journal})
 	}
 	if fix != "" {
 		lines = append(lines, [2]string{"fix", fix})
@@ -291,9 +306,9 @@ func (x *explainer) whyOutside(ctx context.Context, arg string) outsideReason {
 	}
 	if name, locked, ok := x.unmountedAt(ctx, abs, point); ok {
 		if locked {
-			return outsideReason{outsideLocked, "locked", name, "zfs mount -l " + shell.Quote(name)}
+			return outsideReason{key: outsideLocked, why: "locked", ds: name, fix: "zfs mount -l " + shell.Quote(name)}
 		}
-		return outsideReason{outsideNotMounted, "not mounted", name, "zfs mount " + shell.Quote(name)}
+		return outsideReason{key: outsideNotMounted, why: "not mounted", ds: name, fix: "zfs mount " + shell.Quote(name)}
 	}
 	if fstype != "zfs" {
 		return outsideReason{key: outsideNotOnZFS, why: fmt.Sprintf("not on ZFS (%s at %s)", fstype, point)}
@@ -304,7 +319,7 @@ func (x *explainer) whyOutside(ctx context.Context, arg string) outsideReason {
 		return outsideReason{key: outsideNotInTree, why: mover.NotInTreeMsg, ds: src}
 	}
 	if d := sc.find(src); d != nil && d.state == stateReady {
-		return outsideReason{outsideNotConfigured, "not configured", src, "zfs-tierd dataset add " + shell.Quote(src)}
+		return outsideReason{key: outsideNotConfigured, why: "not configured", ds: src, fix: "zfs-tierd dataset add " + shell.Quote(src)}
 	}
 	r := outsideReason{key: outsideNotAddable, ds: src}
 	var fixes []string
@@ -514,7 +529,7 @@ func nextText(v verdictOf) string {
 	e := v.e
 	switch {
 	case e.Action == mover.ActMove && e.Partial:
-		return fmt.Sprintf("moves %s to the HDDs (its SSD part), %s", ui.Bytes(e.Move), v.when(v.at))
+		return fmt.Sprintf("moves %s to the HDDs, %s", ui.Bytes(e.Move), v.when(v.at))
 	case e.Action == mover.ActMove:
 		return fmt.Sprintf("moves %s to the HDDs, %s", ui.Bytes(e.Move), v.when(v.at))
 	case v.stay != "" && e.Reason == mover.SkipYoung:
@@ -608,7 +623,7 @@ func fileAttrs(v verdictOf) []any {
 func extraLines(e mover.Explained, now time.Time) [][2]string {
 	var ls [][2]string
 	if e.Back > 0 && e.Action != "" {
-		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD (pinned by %q)", ui.Bytes(e.Back), e.Pinned)})
+		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.Back), e.Pinned)})
 	}
 	if e.Shared > 0 && e.Action == mover.ActMove {
 		what := "snapshot"
@@ -622,7 +637,7 @@ func extraLines(e mover.Explained, now time.Time) [][2]string {
 		}
 	}
 	if e.Kept != nil {
-		ls = append(ls, [2]string{"keep list", fmt.Sprintf("%s until %s", e.Kept.Path, ui.WhenAt(e.Kept.Until.Local(), now))})
+		ls = append(ls, [2]string{"kept on SSD", fmt.Sprintf("%s until %s", e.Kept.Path, ui.WhenAt(e.Kept.Until.Local(), now))})
 	}
 	return ls
 }
@@ -661,7 +676,7 @@ type stayGroup struct {
 }
 
 // text is the line of g in the summary of a directory:
-// "101 files, 505M, first move Thu 17 Dec 02:00", "2 files, never move".
+// "101 files, 505M, first move Thu 17 Dec 02:00", "2 files, never moves".
 func (g *stayGroup) text(now time.Time) string {
 	t := ui.Plural(g.files, "file")
 	if g.bytes > 0 {
@@ -669,7 +684,7 @@ func (g *stayGroup) text(now time.Time) string {
 	}
 	switch {
 	case g.at.IsZero():
-		return t + ", never move"
+		return t + ", never moves"
 	case g.reason == mover.SkipKept:
 		t += ", until " + ui.WhenAt(g.at, now)
 		if !g.last.Equal(g.at) {

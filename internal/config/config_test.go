@@ -274,7 +274,7 @@ func TestValidPattern(t *testing.T) {
 		}
 	}
 	err := ValidPattern("./projects/**")
-	if err == nil || !strings.Contains(err.Error(), `no "./"`) || !strings.Contains(err.Error(), `"projects/**"`) {
+	if err == nil || err.Error() != `invalid pattern "./projects/**": write "projects/**"` {
 		t.Errorf("./: %v", err)
 	}
 }

@@ -481,14 +481,14 @@ func ValidPattern(p string) error {
 	case body == "":
 		return fmt.Errorf("invalid pattern %q: empty", p)
 	case strings.HasPrefix(p, "/"):
-		return fmt.Errorf("invalid pattern %q: patterns are relative to the dataset's mountpoint, without a leading \"/\"", p)
+		return fmt.Errorf("invalid pattern %q: leading \"/\"", p)
 	case strings.HasPrefix(p, "!"):
 		return fmt.Errorf("invalid pattern %q: negation (\"!\") is not supported", p)
 	}
 	for _, c := range strings.Split(body, "/") {
 		switch c {
 		case ".":
-			return fmt.Errorf("invalid pattern %q: no \"./\" – patterns are relative to the mountpoint already (write %q)", p, strings.TrimPrefix(p, "./"))
+			return fmt.Errorf("invalid pattern %q: write %q", p, strings.TrimPrefix(p, "./"))
 		case "..":
 			return fmt.Errorf("invalid pattern %q: \"..\" leaves the dataset", p)
 		case "":
@@ -496,7 +496,7 @@ func ValidPattern(p string) error {
 		}
 	}
 	if !doublestar.ValidatePattern(body) {
-		return fmt.Errorf("invalid pattern %q: not a valid glob (unclosed \"[\" or \"{\"?)", p)
+		return fmt.Errorf("invalid pattern %q: unclosed \"[\" or \"{\"", p)
 	}
 	return nil
 }

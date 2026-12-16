@@ -45,7 +45,7 @@ type explainErrorDoc struct {
 // explainOutsideDoc is a path the mover never looks at.
 type explainOutsideDoc struct {
 	Path    string  `json:"path"`
-	Kind    string  `json:"kind"` // "never_moved"
+	Kind    string  `json:"kind"` // "never_moved", "not_now"
 	Reason  string  `json:"reason"`
 	Detail  string  `json:"detail"`
 	Dataset *string `json:"dataset"`

@@ -17,6 +17,7 @@ import (
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/scan"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -202,11 +203,11 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 func takeMoveLock(log *slog.Logger, lockPath string) (*lock.Lock, error) {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
-		log.Error("another zfs-tierd run is active, not starting", "lock", lockPath)
+		log.Error("another zfs-tierd run is in progress: not starting", "lock", lockPath)
 		return nil, err
 	}
 	if err != nil {
-		log.Error("cannot take lock", "err", err)
+		log.Error("cannot take the mover lock", "err", err)
 		return nil, err
 	}
 	return l, nil
@@ -241,7 +242,7 @@ func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clie
 // planned, or nothing fits on the SSD (done true, exit code).
 func refuseMove(log *slog.Logger, plans []*planned) (code int, done bool) {
 	if len(plans) == 0 {
-		log.Error("nothing can be moved: no dataset of the targets could be planned")
+		log.Error("no target could be planned: nothing moved")
 		return 1, true
 	}
 	if ssdFull(plans) {
@@ -258,7 +259,15 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 	if a.dryRun || a.yes || tty {
 		return 0, true
 	}
-	log.Error("stdin is not a terminal: pass --yes to start without asking")
+	// The question needs a terminal; --yes answers it.
+	fix := "zfs-tierd move --yes --to " + string(a.to)
+	if a.dataset != "" {
+		fix += " --dataset " + shell.Quote(a.dataset)
+	}
+	for _, p := range a.paths {
+		fix += " " + shell.Quote(p)
+	}
+	log.Error("move needs a terminal to ask", "fix", fix)
 	return 2, false
 }
 
@@ -521,10 +530,10 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		}
 		switch {
 		case len(dates) == 1:
-			note("held on SSD until %s", held[0][0])
+			note("kept on SSD until %s", held[0][0])
 		default:
 			for _, h := range held {
-				note("held on SSD until %s: %s", h[0], h[1])
+				note("kept on SSD until %s: %s", h[0], h[1])
 			}
 		}
 	}
@@ -662,7 +671,7 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 		return
 	}
 	for _, e := range add {
-		log.Info("kept on the SSD until min_age has passed", "dataset", d.Name, "target", e.Path,
+		log.Info("kept on the SSD", "dataset", d.Name, "target", e.Path,
 			"until", e.Until.Local().Format(logx.Minute))
 	}
 }

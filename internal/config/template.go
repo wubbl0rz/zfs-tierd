@@ -78,7 +78,7 @@ const templateHead = `# zfs-tierd configuration. Details: zfs-tierd help --guide
 # and scrubs, before the snapshot jobs.
 schedule: "02:00-06:00"
 
-# The mover moves files in batches, each in a short tiering window.
+# The mover moves files in batches, each in a short window.
 batch:
   # Data per batch.
   max_bytes: 512M

@@ -116,7 +116,7 @@ func TestStatusJSONFresh(t *testing.T) {
 		"open_windows":                 []any{},
 		"correction_markers":           []any{},
 		"unfinished_nights":            []any{},
-		"held_on_ssd":                  []any{},
+		"kept_on_ssd":                  []any{},
 		"days":                         0.0,
 		"runs":                         []any{},
 	})
@@ -224,7 +224,7 @@ func TestDryDocRows(t *testing.T) {
 			{Rel: "c", Size: 1, SSD: 1, Action: mover.ActMove},
 		}}, sel, "")
 	d.add(dsRow{Name: "tank/vm", Status: "skipped: pool DEGRADED"}, nil, "")
-	d.add(dsRow{Name: "tank/enc", Status: "locked"}, nil, "locked (key not loaded)")
+	d.add(dsRow{Name: "tank/enc", Status: "locked"}, nil, "locked")
 	d.add(dsRow{Name: "tank/old", Status: "disabled"}, nil, "")
 	var out bytes.Buffer
 	if err := writeJSON(&out, d); err != nil {
@@ -267,7 +267,7 @@ func TestDryDocRows(t *testing.T) {
 		"datasets.1.skipped_members":          []any{},
 		"datasets.1.files":                    []any{},
 		"datasets.2.status":                   "locked",
-		"datasets.2.detail":                   "locked (key not loaded)",
+		"datasets.2.detail":                   "locked",
 		"datasets.3.status":                   "disabled",
 		"total.move_files":                    3.0,
 		"total.move_bytes":                    3.0 * (1 << 20),
@@ -387,8 +387,8 @@ func TestJSONFieldNames(t *testing.T) {
 			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.corrected_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
 			daemon.running daemon.pid daemon.fix run_active run_pid schedule in_window window_end next_window datasets
-			disabled_datasets open_windows correction_markers unfinished_nights held_on_ssd held_on_ssd.path
-			held_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
+			disabled_datasets open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
+			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
 			runs.exit_code runs.moved_files runs.moved_bytes runs.corrected_files runs.skipped runs.warnings runs.errors`},
 		{dryDoc{}, `version time min_age_override_seconds datasets datasets.dataset datasets.status datasets.detail
 			datasets.move_files datasets.move_bytes datasets.correct_files datasets.skipped_files datasets.skipped
@@ -492,7 +492,7 @@ func TestExplainJSONPaths(t *testing.T) {
 		"paths.0.kind":    "never_moved",
 		"paths.0.reason":  "disabled",
 		"paths.0.dataset": "tiertest/data",
-		"paths.0.fix":     "zfs-tierd config set tiertest/data enabled true",
+		"paths.0.fix":     "zfs-tierd config set tiertest/data enabled yes",
 		"paths.1":         map[string]any{"path": missing, "kind": "error"},
 	})
 	if !strings.Contains(logs.String(), "no such file or directory") {

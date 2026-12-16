@@ -73,7 +73,7 @@ func TestTree(t *testing.T) {
 	}
 	expectRows(t, tableRows(t, h.stdout, "NAME "), itPool(t)+" pool mirror * - - ok", ds+" dataset - - 1M 4 warning")
 	for _, re := range []string{
-		`(?m)^` + regexp.QuoteMeta(ds) + `: ` + regexp.QuoteMeta(enc) + `: locked \(key not loaded\), skipped\n  zfs mount -l ` + regexp.QuoteMeta(enc) + `$`,
+		`(?m)^` + regexp.QuoteMeta(ds) + `: ` + regexp.QuoteMeta(enc) + `: locked, skipped\n  zfs mount -l ` + regexp.QuoteMeta(enc) + `$`,
 		`(?m)^` + regexp.QuoteMeta(ds) + `: zvols stay on the SSD: ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") +
 			`\n  zfs set special_small_blocks=0 ` + regexp.QuoteMeta(ds+"/vm-100-disk-0") + `   # new writes only$`,
 	} {
@@ -98,7 +98,7 @@ func TestTree(t *testing.T) {
 		"move "+elsewhere+":e.bin 4M 4M -",
 		"skip below/keep/pinned-below.bin 1M 1M pinned", "skip keep/pinned.bin 1M 1M pinned",
 		"skip "+elsewhere+":keep/pinned-away.bin 1M 1M pinned")
-	for _, want := range []string{"member " + enc + " skipped: locked (key not loaded)"} {
+	for _, want := range []string{"member " + enc + " skipped: locked"} {
 		if !strings.Contains(h.stdout, want) {
 			t.Errorf("dry run lacks %q:\n%s", want, h.stdout)
 		}

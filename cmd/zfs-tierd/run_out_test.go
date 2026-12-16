@@ -84,7 +84,7 @@ func TestReportVerbose(t *testing.T) {
 	var buf bytes.Buffer
 	r := newReport(ui.New(&buf, &buf, false, false, true), testCfg, false)
 	r.add(dsRow{Name: "tiertest/data", Status: "ready", Numbers: true, Files: 1, Bytes: 4 * mib, Correct: 1, Skipped: 1, Filesystems: 2,
-		SkippedMembers: []mover.SkippedMember{{Name: "tiertest/data/locked", Reason: "locked (encryption key not loaded)"}},
+		SkippedMembers: []mover.SkippedMember{{Name: "tiertest/data/locked", Reason: "locked"}},
 		Outcomes: []mover.FileOutcome{
 			{Rel: "z/skip.bin", Size: 12 * mib, SSD: 12 * mib, Action: mover.ActSkip, Reason: "pinned"},
 			{Rel: "inbox/scan.pdf", Size: 2 * mib, Action: mover.ActCorrect, Reason: "window"},
@@ -95,7 +95,7 @@ func TestReportVerbose(t *testing.T) {
 	r.finish(0)
 	want := "" +
 		"tiertest/data\n" +
-		"member tiertest/data/locked skipped: locked (encryption key not loaded)\n" +
+		"member tiertest/data/locked skipped: locked\n" +
 		"ACTION   FILE                      SIZE  ON SSD  REASON\n" +
 		"move     docs/report.pdf             4M      4M  -\n" +
 		"move     tiertest/data/away:x.bin    1M      1M  -\n" +
@@ -316,7 +316,7 @@ func TestLogPlanErrorWindowOpen(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(logx.NewPretty(&logs, slog.LevelInfo, false))
 	logPlanError(log, "dataset skipped", "tank/data", fmt.Errorf("plan: %w", &mover.WindowOpenError{Journal: "/var/lib/x.json"}))
-	if want := "error: tank/data: tiering window still open\n  zfs-tierd recover\n"; logs.String() != want {
+	if want := "error: tank/data: window still open\n  zfs-tierd recover\n"; logs.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
 }
@@ -326,13 +326,13 @@ func TestLogPlanErrorWindowOpen(t *testing.T) {
 func TestOutsideWindowNote(t *testing.T) {
 	var buf bytes.Buffer
 	noteOutsideWindow(nil, ui.New(&buf, &buf, false, false, false), "02:00-06:00")
-	want := "outside the schedule window 02:00-06:00: nothing to do\n  zfs-tierd run-once --now\n"
+	want := "outside the schedule 02:00-06:00: nothing to do\n  zfs-tierd run-once --now\n"
 	if buf.String() != want {
 		t.Errorf("table:\n%s\nwant\n%s", buf.String(), want)
 	}
 	buf.Reset()
 	noteOutsideWindow(slog.New(slog.NewTextHandler(&buf, nil)), nil, "02:00-06:00")
-	if !strings.Contains(buf.String(), `level=INFO msg="outside the schedule window 02:00-06:00: nothing to do" fix="zfs-tierd run-once --now"`) {
+	if !strings.Contains(buf.String(), `level=INFO msg="outside the schedule 02:00-06:00: nothing to do" fix="zfs-tierd run-once --now"`) {
 		t.Errorf("log:\n%s", buf.String())
 	}
 }

@@ -75,7 +75,7 @@ const (
 	MarkerDroppedMsg    = "correction record dropped: outside the trees"
 	MarkerGoneMsg       = "correction record of a missing filesystem: dropped"
 	MarkerPropGoneMsg   = "correction marker removed by hand: still corrected"
-	MarkerReguidMsg     = "pool GUID changed (zpool reguid?): member still corrected"
+	MarkerReguidMsg     = "pool GUID changed: member still corrected"
 	MarkerDoneMsg       = "away members corrected, marker removed"
 )
 

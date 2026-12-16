@@ -83,7 +83,7 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 		}
 		attrs := []any{"pool", n.Pool, "night_started", n.Started.Local().Format(logx.Second), "night_txg", n.Txg}
 		if !cfg.Pools()[n.Pool] {
-			log.Warn("night state of a pool that is not in the config, removed", attrs...)
+			log.Warn("night state of a pool that is not in the config: removed", attrs...)
 			store.Remove(n.Pool)
 			continue
 		}
@@ -97,11 +97,11 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 		}
 		if guid != n.GUID {
 			if !sameDatasets(ctx, c, n) {
-				log.Warn("night state of another pool with the same name (recreated?), removed", attrs...)
+				log.Warn("night state of another pool with the same name: removed", attrs...)
 				store.Remove(n.Pool)
 				continue
 			}
-			log.Warn("pool GUID changed (zpool reguid?): night still corrected",
+			log.Warn("pool GUID changed: night still corrected",
 				append(attrs, "recorded_pool_guid", n.GUID)...)
 			if err := store.Reguid(n, guid); err != nil {
 				log.Warn("cannot update the night state", "pool", n.Pool, "err", err)

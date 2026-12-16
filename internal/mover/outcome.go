@@ -57,7 +57,7 @@ func (r Reason) Word() string {
 	case SkipBlockCloned:
 		return "cloned"
 	case SkipKept:
-		return "held on SSD"
+		return "kept on SSD"
 	case SkipBudget:
 		return "budget"
 	case SkipInMetadata:

@@ -81,9 +81,9 @@ func cmdConfig(log *slog.Logger, out *ui.Out, path string) int {
 	}
 	if f.old == nil {
 		if out != nil {
-			out.Printf("no config yet (%s)\nstart with: zfs-tierd dataset\n", f.path)
+			out.Printf("%s\n  %s\n", noConfigMsg(f.path), NoConfigFix)
 		} else {
-			log.Info("no config yet", "path", f.path, "fix", config.OffFix)
+			log.Info(noConfigMsg(f.path), "fix", NoConfigFix)
 		}
 		return 0
 	}
@@ -144,11 +144,11 @@ func printConfig(out *ui.Out, path string, cfg *config.Config) {
 	for _, h := range hookList(cfg) {
 		out.Printf("  %-13s  %s, timeout %s\n", "hooks."+h[0], h[1], *cfg.Hooks.Timeout)
 	}
-	ds := datasetNames(cfg.Names(), 80-len("  datasets       "))
 	if cfg.Off() {
-		ds = "none, tiering is off: " + config.OffFix
+		out.Printf("  %-13s  %s\n    %s\n", "datasets", "none", config.OffFix)
+		return
 	}
-	out.Printf("  %-13s  %s\n", "datasets", ds)
+	out.Printf("  %-13s  %s\n", "datasets", datasetNames(cfg.Names(), 80-len("  datasets       ")))
 }
 
 // datasetNames is "2: tank/a, tank/b", cut to width columns with ", …".

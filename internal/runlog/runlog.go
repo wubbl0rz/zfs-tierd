@@ -31,7 +31,7 @@ const (
 
 // Kinds of runs.
 const (
-	KindNight     = "night"     // the daemon's run in the schedule window
+	KindNight     = "night"     // the daemon's run in the schedule
 	KindEmergency = "emergency" // an emergency run (daemon or run-once --emergency)
 	KindManual    = "manual"    // run-once
 )

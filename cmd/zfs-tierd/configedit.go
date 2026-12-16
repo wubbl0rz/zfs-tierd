@@ -149,7 +149,7 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 	in := bufio.NewReader(confirmInput)
 	for {
 		if err := runEditor(editor, tmp); err != nil {
-			log.Error("editor failed, nothing written", "editor", strings.Join(editor, " "), "err", err)
+			log.Error("editor failed: nothing written", "editor", strings.Join(editor, " "), "err", err)
 			return 1
 		}
 		if ctx.Err() != nil {
@@ -161,7 +161,7 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 			return 1
 		}
 		if bytes.Equal(text, start) {
-			say("no changes, nothing written", "path", p)
+			say("no changes: nothing written", "path", p)
 			return 0
 		}
 		_, perr := config.Parse(text)
@@ -235,19 +235,17 @@ func saveEdit(log *slog.Logger, out *ui.Out, path, tmp string, old []byte, keep 
 	}
 	if !bytes.Equal(now, old) || (now == nil) != (old == nil) {
 		*keep = true
-		log.Error(path + " changed while editing, not saved; your copy: " + tmp)
+		log.Error(path+" changed while editing: not saved", "copy", tmp)
 		return 1
 	}
 	if err := replaceConfig(path, tmp, old != nil); err != nil {
 		log.Error("cannot write config", "path", path, "err", err)
 		return 1
 	}
-	const next = "next: zfs-tierd check, then " + reloadCmd
 	if out != nil {
-		out.Println("saved " + path + "; " + next)
+		out.Printf("saved %s\n  zfs-tierd check\n  %s\n", path, reloadCmd)
 	} else {
-		log.Info("config written", "path", path)
-		log.Info(next)
+		log.Info("config written", "path", path, "fix", "zfs-tierd check", "fix", reloadCmd)
 	}
 	return 0
 }

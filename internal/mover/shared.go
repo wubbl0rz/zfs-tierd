@@ -166,7 +166,7 @@ const (
 	CloneOriginMsg = "clone: blocks shared with its origin are never moved"
 	CloneSnapsMsg  = "snapshots with clones: shared blocks are never moved"
 	SnapshotsMsg   = "snapshots: moved blocks stay on the SSD until they are gone"
-	SnapSkipMsg    = "snapshot_shared: skip: blocks older than the newest snapshot stay on the SSD"
+	SnapSkipMsg    = "snapshot_shared skip: blocks older than the newest snapshot stay on the SSD"
 )
 
 // Note is an informational finding about a tree member, the same in

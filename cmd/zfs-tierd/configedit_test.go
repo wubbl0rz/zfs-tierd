@@ -90,7 +90,7 @@ func TestConfigEditUnchanged(t *testing.T) {
 	count := fakeEditor(t, "true", "")
 	rc, stdout, stderr := runEdit(t, path)
 	after, _ := os.Stat(path)
-	if rc != 0 || stdout != "no changes, nothing written\n" || !os.SameFile(before, after) || editorCalls(t, count) != 1 {
+	if rc != 0 || stdout != "no changes: nothing written\n" || !os.SameFile(before, after) || editorCalls(t, count) != 1 {
 		t.Errorf("rc %d same %v\n%s\n%s", rc, os.SameFile(before, after), stdout, stderr)
 	}
 	if fs := dirFiles(t, path); !slices.Equal(fs, []string{"config.yaml"}) {
@@ -110,7 +110,7 @@ func TestConfigEditValid(t *testing.T) {
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o640 {
 		t.Errorf("mode %v", fi.Mode())
 	}
-	if w := "saved " + path + "; next: zfs-tierd check, then systemctl reload zfs-tierd\n"; stdout != w {
+	if w := "saved " + path + "\n  zfs-tierd check\n  systemctl reload zfs-tierd\n"; stdout != w {
 		t.Errorf("got %q, want %q", stdout, w)
 	}
 	if fs := dirFiles(t, path); !slices.Equal(fs, []string{"config.yaml"}) {
@@ -182,7 +182,7 @@ func TestConfigEditChangedMeanwhile(t *testing.T) {
 	}
 	b, _ := os.ReadFile(copyPath)
 	if copyPath == "" || !strings.Contains(string(b), "max_seconds: 7") ||
-		!strings.Contains(stderr, path+" changed while editing, not saved; your copy: "+copyPath) {
+		!strings.Contains(stderr, path+" changed while editing: not saved  copy="+copyPath) {
 		t.Errorf("copy %q\n%s\n%s", copyPath, b, stderr)
 	}
 	if fi, err := os.Stat(copyPath); err != nil || fi.Mode().Perm() != 0o600 {
