@@ -258,12 +258,13 @@
   `zfs-tierd COMMAND --help`.
 - The Proxmox guest storage warning also names linked clones (volumes
   `base-101-disk-0/subvol-111-disk-0`).
-- Releases are built and signed offline (`tools/release.sh build`, `repo`,
-  `pack`); the release workflow holds no secrets, rebuilds from the tag,
-  verifies the uploaded files bit for bit and the signature, then publishes
-  the apt repository. Every release carries `SHA256SUMS.asc`. Unit:
-  `TimeoutStartSec=4min`, `KillMode=mixed`. Package: `apt remove` runs
-  `zfs-tierd recover`; a dangling config symlink is kept.
+- Releases are built in containers from the tag's tree, reproducibly
+  (`tools/release.sh`), and signed on the maintainer's machine; the Pages
+  workflow holds no secrets, checks every signature of the apt repository
+  (`zfs-tierd-repo-vX.Y.Z.tar.gz` on the release) and publishes it. Every
+  release carries `SHA256SUMS.asc`. Unit: `TimeoutStartSec=4min`,
+  `KillMode=mixed`. Package: `apt remove` runs `zfs-tierd recover`; a
+  dangling config symlink is kept.
 Licensed under the GNU General Public License, version 3 or later.
 
 First release, not yet tagged. zfs-tierd uses the special vdev as an SSD
@@ -387,11 +388,12 @@ write cache and moves data to the HDDs at night with `zfs rewrite`.
   from it at build time; a test keeps help and guide in step and checks
   that every guide page converts to a clean man page.
 - Debian package (amd64, arm64) and a signed apt repository on GitHub
-  Pages, built by `tools/release.sh` and a release workflow; standalone
-  tarballs and `SHA256SUMS` on every GitHub release. The package installs
-  `/usr/sbin/zfs-tierd` (config `/etc/zfs-tierd/config.yaml`, state
-  `/var/lib/zfs-tierd`), the systemd unit, man pages and completions, and
-  starts the daemon with tiering off. See `guide/install.md`.
+  Pages, built by `tools/release.sh` and published by a Pages workflow;
+  standalone tarballs and `SHA256SUMS` on every GitHub release. The
+  package installs `/usr/sbin/zfs-tierd` (config
+  `/etc/zfs-tierd/config.yaml`, state `/var/lib/zfs-tierd`), the systemd
+  unit, man pages and completions, and starts the daemon with tiering
+  off. See `guide/install.md`.
 - An empty `datasets:` list is valid and means tiering is off: the daemon
   only closes windows left open by a crash (on all pools) and logs that it
   is off; `check` warns with the fix `zfs-tierd dataset add DATASET`;

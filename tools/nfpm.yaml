@@ -1,0 +1,99 @@
+# The .deb of a release (tools/release/Dockerfile, stage packages, runs
+# tools/release/package.sh, which runs nfpm in a staging folder that
+# holds everything named below). ZFS_TIERD_VERSION is the release's
+# version (1.2.0 or 1.2.0-rc1: nfpm makes the pre-release 1.2.0~rc1 for
+# dpkg), ZFS_TIERD_ARCH amd64 or arm64.
+#
+# A native package: no revision (no "release:"), Version is the version.
+# No conffiles: nothing is installed in /etc. postinst creates
+# /etc/zfs-tierd/config.yaml from config.example.yaml when it is missing,
+# so that "zfs-tierd dataset add" may edit it.
+#
+# An .rpm would be another "nfpm package -p rpm" of this file with an
+# "overrides: rpm:" section (zsh site-functions, %license); not built
+# yet.
+name: zfs-tierd
+arch: ${ZFS_TIERD_ARCH}
+platform: linux
+version: ${ZFS_TIERD_VERSION}
+version_schema: semver
+section: admin
+priority: optional
+maintainer: wubbl0rz <30373916+wubbl0rz@users.noreply.github.com>
+homepage: https://github.com/wubbl0rz/zfs-tierd
+# The first line is the synopsis; an empty line becomes " .".
+description: |-
+  SSD write cache for ZFS: special vdev to HDDs with zfs rewrite
+  zfs-tierd uses the special vdev of a ZFS pool as an SSD write cache. New
+  files land on the SSD; at night zfs-tierd moves the files older than a
+  configurable age to the HDDs with zfs rewrite, so the SSD has room for the
+  next day's writes.
+
+  The package starts the daemon with tiering off. Run "zfs-tierd dataset" to
+  see the datasets, "zfs-tierd dataset add DATASET" to tier one, then
+  "systemctl reload zfs-tierd".
+
+# The repository's index page (tools/repo-site.sh) reads the version here.
+depends:
+  - zfsutils-linux (>= 2.4.1)
+
+contents:
+  # Built with the package's paths (-X main.defaultConfig,
+  # main.defaultStateDir, main.installedBy=deb).
+  - src: ./${ZFS_TIERD_ARCH}/zfs-tierd
+    dst: /usr/sbin/zfs-tierd
+    expand: true
+    file_info:
+      mode: 0755
+  # deploy/zfs-tierd.service with /usr/sbin/zfs-tierd.
+  - src: ./zfs-tierd.service
+    dst: /usr/lib/systemd/system/zfs-tierd.service
+    file_info:
+      mode: 0644
+  # The guide pages as man pages, with the package's default paths.
+  - src: ./man/*.8.gz
+    dst: /usr/share/man/man8/
+    file_info:
+      mode: 0644
+  - src: ./completion/bash
+    dst: /usr/share/bash-completion/completions/zfs-tierd
+    file_info:
+      mode: 0644
+  - src: ./completion/zsh
+    dst: /usr/share/zsh/vendor-completions/_zfs-tierd
+    file_info:
+      mode: 0644
+  - src: ./completion/fish
+    dst: /usr/share/fish/vendor_completions.d/zfs-tierd.fish
+    file_info:
+      mode: 0644
+  # The licence of zfs-tierd and of the Go code linked into it.
+  - src: ./copyright
+    dst: /usr/share/doc/zfs-tierd/copyright
+    file_info:
+      mode: 0644
+  - src: ./changelog.gz
+    dst: /usr/share/doc/zfs-tierd/changelog.gz
+    file_info:
+      mode: 0644
+  - src: ./config.example.yaml
+    dst: /usr/share/doc/zfs-tierd/config.example.yaml
+    file_info:
+      mode: 0644
+  # The template postinst copies to /etc/zfs-tierd/config.yaml.
+  - src: ./config.example.yaml
+    dst: /usr/share/zfs-tierd/config.example.yaml
+    file_info:
+      mode: 0644
+  - src: ./lintian-overrides
+    dst: /usr/share/lintian/overrides/zfs-tierd
+    file_info:
+      mode: 0644
+
+scripts:
+  postinstall: ./postinst
+  preremove: ./prerm
+  postremove: ./postrm
+
+deb:
+  compression: xz

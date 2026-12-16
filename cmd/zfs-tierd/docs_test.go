@@ -8,7 +8,7 @@ package main
 //
 // The man pages are the guide pages in roff. They are not kept in the
 // repository: a package build writes them with its own default paths
-// (tools/release.sh), and the test only checks that they convert cleanly:
+// (tools/release/package.sh), and the test only checks that they convert cleanly:
 //
 //	go test -ldflags "-X zfs-tierd/cmd/zfs-tierd.defaultConfig=..." ./cmd/zfs-tierd -run '^TestManPages$' -args -man-out DIR
 
@@ -39,7 +39,7 @@ const (
 	// overviewPage is the guide page of zfs-tierd itself (man zfs-tierd).
 	overviewPage = "README.md"
 	regenerate   = "go test ./cmd/zfs-tierd -run TestGuides -update"
-	// manGenerate writes the man pages (tools/release.sh).
+	// manGenerate writes the man pages (tools/release/package.sh).
 	manGenerate = "go test ./cmd/zfs-tierd -run '^TestManPages$' -args -man-out DIR"
 	// programSummary is the NAME line of man zfs-tierd.
 	programSummary = "move files from the SSD special vdev of a ZFS pool to its HDDs"

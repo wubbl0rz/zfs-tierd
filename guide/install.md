@@ -39,10 +39,11 @@ apt install zfs-tierd
 The key's fingerprint is `FINGERPRINT-TO-BE-FILLED-IN`; compare it with
 `gpg --show-keys /etc/apt/keyrings/zfs-tierd.gpg`. The key is also in
 the source tree (`deploy/apt/zfs-tierd.asc`). It never leaves the
-maintainer's machine: GitHub only rebuilds each release from its tag
-and checks that the packages are bit for bit the signed ones. The
-repository holds the last five releases; release candidates are only
-on the release page.
+maintainer's machine. Each release is built from its tag in a
+container, reproducibly: the same tag gives the same files, bit for
+bit. GitHub only checks the signatures before it publishes the
+repository. The repository holds the last five releases; release
+candidates are only on the release page.
 
 ### What the package does
 

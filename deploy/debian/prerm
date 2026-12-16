@@ -1,5 +1,5 @@
 #!/bin/sh
-# prerm of the zfs-tierd package (tools/release.sh), as dh_installsystemd
+# prerm of the zfs-tierd package (tools/nfpm.yaml), as dh_installsystemd
 # generates it: stop the daemon on removal (an upgrade restarts it in
 # postinst). The stop waits for a running mover to close its window, and
 # ExecStopPost=zfs-tierd recover runs while the binary is still there.
