@@ -24,6 +24,17 @@ func probe(missing string, noDev bool) Probe {
 	}
 }
 
+// staleDev has /dev/zfs but no loaded module (rmmod leaves the node).
+var staleDev = Probe{
+	Find: func(string) bool { return true },
+	Stat: func(path string) error {
+		if path == Module {
+			return fs.ErrNotExist
+		}
+		return nil
+	},
+}
+
 const moduleOut = "The ZFS modules cannot be auto-loaded.\nTry running 'modprobe zfs' as root to manually load them."
 
 // Every way ZFS can be unusable gives one message and its fix.
@@ -43,6 +54,7 @@ func TestCheck(t *testing.T) {
 		{name: "no zdb", p: probe("zdb", false), noCalls: true,
 			msg: "zdb not found: zfs-tierd needs OpenZFS 2.4.1 or newer", fix: InstallFix},
 		{name: "no /dev/zfs", p: probe("", true), noCalls: true, msg: ModuleMsg, fix: ModuleFix},
+		{name: "stale /dev/zfs", p: staleDev, noCalls: true, msg: ModuleMsg, fix: ModuleFix},
 		{name: "cannot be auto-loaded", p: probe("", false), msg: ModuleMsg, fix: ModuleFix,
 			setup: func(f *zfstest.Fake) { f.Fail("zfs version", moduleOut) }},
 		{name: "cannot be auto-loaded on stdout", p: probe("", false), msg: ModuleMsg, fix: ModuleFix,

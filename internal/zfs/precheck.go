@@ -25,7 +25,8 @@ const (
 	ModuleFix  = "modprobe zfs"
 )
 
-// ModuleMsg: /dev/zfs is missing or zfs cannot load the module.
+// ModuleMsg: the module is not loaded (Device or Module missing) or zfs
+// cannot load it.
 const ModuleMsg = "ZFS kernel module not loaded"
 
 // NotFoundMsg says that tool (zfs, zpool, zdb) is missing.
@@ -57,8 +58,14 @@ var SystemProbe = Probe{
 	Stat: func(path string) error { _, err := os.Stat(path); return err },
 }
 
-// Device is the ZFS control device; it exists while the module is loaded.
-const Device = "/dev/zfs"
+// Device is the ZFS control device; Module exists while the kernel
+// module is loaded. Both are checked: an unloaded module can leave a
+// stale /dev/zfs behind (zfs then fails "to initialize the libzfs
+// library", measured 2026-12-16 with 2.3.9).
+const (
+	Device = "/dev/zfs"
+	Module = "/sys/module/zfs"
+)
 
 // Check is the precheck of every command that reads ZFS: the tools are
 // installed, the kernel module is loaded, and both userland and module
@@ -70,8 +77,10 @@ func (c *Client) Check(ctx context.Context, p Probe) (Versions, error) {
 			return Versions{}, &Unusable{Msg: NotFoundMsg(tool), Fix: InstallFix}
 		}
 	}
-	if err := p.Stat(Device); errors.Is(err, fs.ErrNotExist) {
-		return Versions{}, &Unusable{Msg: ModuleMsg, Fix: ModuleFix}
+	for _, path := range []string{Device, Module} {
+		if err := p.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			return Versions{}, &Unusable{Msg: ModuleMsg, Fix: ModuleFix}
+		}
 	}
 	return c.Usable(ctx)
 }
