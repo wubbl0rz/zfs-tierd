@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0-beta.1 - 2026-12-16
+
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,
   `explain`, `move`, `recover`, `daemon`) first checks that zfs, zpool
   and zdb are installed, the kernel module is loaded and OpenZFS is
