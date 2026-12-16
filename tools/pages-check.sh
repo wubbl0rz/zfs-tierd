@@ -29,7 +29,7 @@
 #     each Packages entry names a .deb here with its size and SHA256 and
 #     each .deb has one
 #   - zfs-tierd.asc is deploy/apt/zfs-tierd.asc, zfs-tierd.gpg its
-#     unarmored form, index.html the page tools/repo-site.sh writes
+#     unarmored form; no index.html: the site has no start page
 # gpg runs in a home of its own (never ~/.gnupg).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -201,11 +201,10 @@ for pv in $versions; do
 	echo "  v$pv: SHA256SUMS signed by the repository key; its .debs match"
 done
 
-# --- the keys and the page ---
+# --- the keys ---
 cmp -s "$pubkey" "$site/zfs-tierd.asc" || die "zfs-tierd.asc is not deploy/apt/zfs-tierd.asc"
 cmp -s "$keyring" "$site/zfs-tierd.gpg" || die "zfs-tierd.gpg is not the key of deploy/apt/zfs-tierd.asc"
-index "$fpr" "$site" | cmp -s - "$site/index.html" || die "index.html is not the page tools/repo-site.sh writes"
-echo "  zfs-tierd.asc, zfs-tierd.gpg: the repository key $fpr; index.html"
+echo "  zfs-tierd.asc, zfs-tierd.gpg: the repository key $fpr"
 
 # --- the apt metadata ---
 why=$(goodsig clear "$site/InRelease" "$site/Release" "$fpr" "$keyring" "$home") || die "InRelease: $why"

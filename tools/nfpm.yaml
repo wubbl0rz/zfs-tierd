@@ -33,7 +33,6 @@ description: |-
   see the datasets and "zfs-tierd dataset add DATASET" to tier one; the
   daemon reads the changed config within a minute.
 
-# The repository's index page (tools/repo-site.sh) reads the version here.
 depends:
   - zfsutils-linux (>= 2.4.1)
 

@@ -9,7 +9,7 @@ ghrepo=wubbl0rz/zfs-tierd
 arches='amd64 arm64'
 # Releases with their .debs in the repository, the new one included.
 keep=5
-site_files='Packages Packages.gz Release InRelease Release.gpg zfs-tierd.asc zfs-tierd.gpg index.html'
+site_files='Packages Packages.gz Release InRelease Release.gpg zfs-tierd.asc zfs-tierd.gpg'
 # A release's version: X.Y.Z, or X.Y.Z-rcN (a pre-release: on the release
 # page only, never in the repository).
 relversion='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc[1-9][0-9]*)?$'
@@ -29,48 +29,6 @@ vsort() {
 		rc = ($4 == "") ? 999999 : substr($4, 3)
 		printf "%09d %09d %09d %09d %s\n", $1, $2, $3, rc, $0
 	}' | sort -r | awk '{ print $5 }'
-}
-
-# minzfs: the zfsutils-linux version the package depends on.
-minzfs() {
-	sed -n 's/^  - zfsutils-linux (>= \([0-9.]*\))$/\1/p' "$(dirname "$0")/nfpm.yaml"
-}
-
-# index FINGERPRINT DIR: the start page of the repository in DIR.
-index() {
-	cat <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>zfs-tierd apt repository</title>
-<style>body { font-family: sans-serif; max-width: 50em; margin: 2em auto; padding: 0 1em; } pre { background: #f4f4f4; padding: 1em; overflow-x: auto; }</style>
-</head>
-<body>
-<h1>zfs-tierd apt repository</h1>
-<p>Debian packages of <a href="$homepage">zfs-tierd</a> for amd64 and arm64
-(Debian 13 with trixie-backports, Ubuntu 26.04 LTS, Proxmox VE 9). They need
-zfsutils-linux $(minzfs) or newer. Details: <a href="$homepage/blob/HEAD/guide/install.md">guide/install.md</a>.</p>
-<pre>
-install -d -m 0755 /etc/apt/keyrings
-curl -fsSL ${repo_url}zfs-tierd.gpg -o /etc/apt/keyrings/zfs-tierd.gpg
-echo 'deb [signed-by=/etc/apt/keyrings/zfs-tierd.gpg] $repo_url ./' &gt; /etc/apt/sources.list.d/zfs-tierd.list
-apt update
-apt install zfs-tierd
-</pre>
-<p>Signing key fingerprint: <code>$1</code>
-(<a href="zfs-tierd.asc">zfs-tierd.asc</a>, <a href="zfs-tierd.gpg">zfs-tierd.gpg</a>).</p>
-<p>Versions here:</p>
-<ul>
-EOF
-	for f in "$2"/*.deb; do
-		[ -f "$f" ] && echo "<li><a href=\"${f##*/}\">${f##*/}</a></li>"
-	done
-	cat <<EOF
-</ul>
-</body>
-</html>
-EOF
 }
 
 # keyfpr KEYFILE HOME: the fingerprint of the one key in KEYFILE (an

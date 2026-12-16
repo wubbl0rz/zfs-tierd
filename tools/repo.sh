@@ -193,7 +193,6 @@ why=$(goodsig det "$work/sign/Release.gpg" "$site/Release" "$fpr" "$keyring" "$h
 cp "$work/sign/InRelease" "$work/sign/Release.gpg" "$site/"
 cp "$pubkey" "$site/zfs-tierd.asc"
 cp "$keyring" "$site/zfs-tierd.gpg"
-index "$fpr" "$site" >"$site/index.html"
 chmod 0644 "$site"/*
 odd=$(find "$site" -mindepth 1 ! -type f)
 [ -z "$odd" ] || die "$site holds more than files: $odd"
