@@ -74,6 +74,9 @@ type command struct {
 	name  string
 	args  string // positional arguments in the usage line: "PATH ..."
 	short string // one line for the command list
+	// group is the heading the command is listed under in the general
+	// help; top-level commands only.
+	group string
 	// usage replaces the generated usage line ("NAME [FLAGS] ARGS"),
 	// one entry per line, each without "zfs-tierd ".
 	usage []string
@@ -152,9 +155,20 @@ func (c *command) withSubs() []*command {
 
 var shells = []string{"bash", "zsh", "fish"}
 
+// The groups of the general help; each top-level command is in one.
+const (
+	groupSetUp = "Set up"
+	groupDaily = "Day to day"
+	groupOther = "Other"
+)
+
+// groups is the order of the groups in the general help.
+var groups = []string{groupSetUp, groupDaily, groupOther}
+
 var commands = []command{
 	{
 		name:  "dataset",
+		group: groupSetUp,
 		short: "show, add or remove the datasets to tier",
 		long: `Show the configured datasets with their rules, the pool findings and
 the datasets that can be added. Change nothing; the subcommands change
@@ -192,6 +206,7 @@ Change nothing in ZFS: print the command that undoes special_small_blocks.`,
 	},
 	{
 		name:  "config",
+		group: groupSetUp,
 		short: "show the global options, edit the config, get or set options",
 		long: `Show the config's path, the global options with their defaults and the
 hooks. Change nothing; edit and set change it. Show and change the
@@ -245,6 +260,7 @@ Change nothing in ZFS.
 	},
 	{
 		name:  "check",
+		group: groupSetUp,
 		short: "check pools and datasets, print the fixes",
 		long: `Check the pools and datasets of the config and print the command that
 fixes each problem. Change nothing. Exit 0 when tiering can run, 1 on
@@ -257,6 +273,7 @@ errors.`,
 	},
 	{
 		name:  "status",
+		group: groupDaily,
 		short: "show the SSD fill, the last run and the daemon",
 		long: `Show per pool the SSD and HDD fill and when the SSD fills up, per
 dataset its data on the SSD and the HDDs, the last run and its
@@ -270,19 +287,21 @@ nothing.`,
 		flags: []flagSpec{flagDays, flagVerbose, flagShort, flagJSON},
 	},
 	{
-		name:  "daemon",
-		short: "run the mover every night (systemd service)",
-		long: `Run the mover once a night in the schedule and an emergency run when the
-SSD fills up; close windows left open by a crash. Started by zfs-tierd.service.
-Read a changed config within a minute, or at once on SIGHUP. SIGTERM stops
-the mover and closes its window.`,
+		name: "explain", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
+		group: groupDaily,
+		short: "say why files are on the SSD or the HDDs",
+		long: `Say where the data of a file is, whether the next run moves it, and if
+not, the rule that keeps it and when it will move. For a directory, sum
+up its files by reason. Take no lock and change nothing.`,
 		examples: []string{
-			"systemctl enable --now zfs-tierd",
+			"zfs-tierd explain /tank/data/db/main.sqlite",
+			"zfs-tierd explain -v /tank/data/photos   # every file with its reason",
 		},
-		flags: []flagSpec{flagRecoverInterval},
+		flags: []flagSpec{flagVerbose, flagJSON},
 	},
 	{
 		name:  "run-once",
+		group: groupDaily,
 		short: "run the nightly mover now (all datasets, by the rules)",
 		long: `Move files from the SSD to the HDDs now, until the schedule ends.
 Outside the schedule do nothing without --now. Close crashed windows first.
@@ -296,6 +315,7 @@ With --dry-run, show what a run would move: take no lock, change nothing.`,
 	},
 	{
 		name: "move", args: "PATH ...", nargs: -1, values: "file",
+		group: groupDaily,
 		short: "move paths or a dataset now, ignoring the schedule and min_age",
 		usage: []string{
 			"move --to ssd|hdd [FLAGS] PATH ...",
@@ -311,19 +331,21 @@ now. Show an overview first and ask; without a terminal, pass --yes.`,
 		flags: []flagSpec{flagTo, flagDataset, flagYes, flagDryRun, flagVerbose},
 	},
 	{
-		name: "explain", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
-		short: "say why files are on the SSD or the HDDs",
-		long: `Say where the data of a file is, whether the next run moves it, and if
-not, the rule that keeps it and when it will move. For a directory, sum
-up its files by reason. Take no lock and change nothing.`,
+		name:  "daemon",
+		group: groupOther,
+		short: "run the mover every night (systemd service)",
+		long: `Run the mover once a night in the schedule and an emergency run when the
+SSD fills up; close windows left open by a crash. Started by zfs-tierd.service.
+Read a changed config within a minute, or at once on SIGHUP. SIGTERM stops
+the mover and closes its window.`,
 		examples: []string{
-			"zfs-tierd explain /tank/data/db/main.sqlite",
-			"zfs-tierd explain -v /tank/data/photos   # every file with its reason",
+			"systemctl enable --now zfs-tierd",
 		},
-		flags: []flagSpec{flagVerbose, flagJSON},
+		flags: []flagSpec{flagRecoverInterval},
 	},
 	{
 		name:  "recover",
+		group: groupOther,
 		short: "close windows left open by a crash",
 		long: `Close windows left open by a crash: restore special_small_blocks from
 the journal. Do nothing while a zfs-tierd run is in progress. run-once,
@@ -336,6 +358,7 @@ move and the daemon do this by themselves.`,
 	},
 	{
 		name: "completion", args: strings.Join(shells, "|"), nargs: 1, values: strings.Join(shells, " "),
+		group: groupOther,
 		short: "print a shell completion script",
 		long:  `Print the completion script for bash, zsh or fish. Runs without root.`,
 		examples: []string{
@@ -346,6 +369,7 @@ move and the daemon do this by themselves.`,
 	},
 	{
 		name: "help", args: "[COMMAND]", nargs: -1,
+		group: groupOther,
 		short: "show this help, a command's help or the guide pages",
 		long: `Show the commands and the global flags, like zfs-tierd --help; with
 COMMAND, its help, like zfs-tierd COMMAND --help. With --guide, show the
@@ -397,13 +421,21 @@ const generalHint = `Start with "zfs-tierd dataset". More: zfs-tierd COMMAND --h
 // usageText is the general help: commands and global flags.
 func usageText() string {
 	var b strings.Builder
-	b.WriteString("Usage: " + generalUsage + "\n" + generalHint + "\n\nCommands:\n")
+	b.WriteString("Usage: " + generalUsage + "\n" + generalHint + "\n\n")
 	w := 0
 	for _, c := range commands {
 		w = max(w, len(c.name))
 	}
-	for _, c := range commands {
-		fmt.Fprintf(&b, "  %-*s  %s\n", w, c.name, c.short)
+	for i, g := range groups {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(g + ":\n")
+		for _, c := range commands {
+			if c.group == g {
+				fmt.Fprintf(&b, "  %-*s  %s\n", w, c.name, c.short)
+			}
+		}
 	}
 	b.WriteString("\nFlags (before or after the command):\n")
 	writeFlags(&b, globalFlags)
