@@ -34,6 +34,7 @@ const (
 	KindNight     = "night"     // the daemon's run in the schedule
 	KindEmergency = "emergency" // an emergency run (daemon or run-once --emergency)
 	KindManual    = "manual"    // run-once
+	KindDryRun    = "dry-run"   // run-once --dry-run (problems only)
 )
 
 // Results of a run.
@@ -66,6 +67,30 @@ type Run struct {
 	// a failed run has at least one error.
 	Warnings int `json:"warnings"`
 	Errors   int `json:"errors"`
+	// Placed is where the data of each planned dataset was after the
+	// run; missing in runs recorded before.
+	Placed []Placed `json:"placed,omitempty"`
+}
+
+// Placed is where the data of a dataset is: its plan's bytes on the
+// SSD and the HDDs, less what the run moved.
+type Placed struct {
+	Dataset string `json:"dataset"`
+	SSD     uint64 `json:"ssd_bytes"`
+	HDD     uint64 `json:"hdd_bytes"`
+}
+
+// PlacedOf returns the last record of dataset in runs (oldest first)
+// and the run it is from; nil if none has one.
+func PlacedOf(runs []Run, dataset string) (*Placed, *Run) {
+	for i := len(runs) - 1; i >= 0; i-- {
+		for j := range runs[i].Placed {
+			if runs[i].Placed[j].Dataset == dataset {
+				return &runs[i].Placed[j], &runs[i]
+			}
+		}
+	}
+	return nil, nil
 }
 
 // Duration is how long the run took.
@@ -96,6 +121,26 @@ func Path(stateDir string) string {
 	return filepath.Join(stateDir, FileName)
 }
 
+// openState opens the file path in the state directory for reading:
+// never through a symlink, only a regular file. A missing file is nil.
+func openState(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st, err := f.Stat(); err != nil {
+		f.Close()
+		return nil, err
+	} else if !st.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("%s: not a regular file", path)
+	}
+	return f, nil
+}
+
 // Load reads the history in stateDir, oldest first. A missing file is
 // an empty history; lines that are no run are skipped. It never follows
 // a symlink and refuses anything but a regular file.
@@ -104,19 +149,11 @@ func Load(stateDir string) ([]Run, error) {
 	if path == "" {
 		return nil, nil
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
+	f, err := openState(path)
+	if f == nil {
 		return nil, err
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil {
-		return nil, err
-	} else if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular file", path)
-	}
 	var runs []Run
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 4096), 1024*1024)

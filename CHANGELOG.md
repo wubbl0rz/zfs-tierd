@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- `status` answers how full the disks are, what is where and whether
+  the last run found problems; its line in the general help says so:
+  - `SSD FILL` shows used of the data limit with the percent,
+    `101M of 2.91G (3%)`; the new column `HDD FILL` does the same for
+    the HDDs. `check`'s `SSD FILL` uses the same form.
+  - A table with the data of each dataset on the SSD and the HDDs
+    (`ON SSD`, `ON HDD`), in config order, from the last run that
+    planned it, less what it moved; `-` until a run did, `disabled` for
+    a disabled dataset. `-v` adds the run's start. It replaces the
+    `datasets:` line. Runs record these numbers from now on; runs
+    recorded before have none.
+  - `problems:` shows the warnings and errors of the last run (nightly
+    run, `run-once` or `run-once --dry-run`): one problem as its
+    message with its own fix below, several as counts; without an own
+    fix the line below is `zfs-tierd status -v`, which lists every
+    message with its error and fix. Runs and dry runs keep them in
+    `problems.json` in the state directory, so `--dry-run` (of
+    `run-once` and `move`) now says "change nothing in ZFS".
+  - The forecast cells show `-` instead of `after 2 nights`; a
+    `forecast:` line below the table says after which nightly run each
+    column is known, or `needs nightly runs` without a running daemon.
+  - `--short` adds `HDDs 10%` and the last run's warnings and errors
+    (`1 error, 2 warnings`).
+  - `--json` adds `hdd_size_bytes`, `hdd_used_bytes`,
+    `hdd_fill_percent` per pool, `placement[]` per dataset (with
+    `enabled`) and `problems`; `check --json` adds `ssd_used_bytes` and
+    `data_limit_bytes` per pool row.
+
 - `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
   until then instead of for `min_age`, also with `min_age: 0`.
 

@@ -38,7 +38,7 @@ windows and warns.
 - `--now`: start even outside the schedule
 - `--min-age DURATION`: min_age of every dataset, this run only (e.g. 2h, 7d, 0)
 - `--emergency`: emergency run: oldest files of pools above stop_at
-- `--dry-run`: show what would move, change nothing
+- `--dry-run`: show what would move, change nothing in ZFS
 - `-v, --verbose`: list every file or path
 - `--json`: print one JSON document for scripts
 
@@ -85,8 +85,10 @@ planning (`zdb` inventory).
 | `budget` | `emergency_budget` | emergency run: enough was moved to reach `stop_at` |
 | `indirect`, `unparseable`, `link unreadable` | `indirect_vdev`, `zdb_unparseable`, `link_unreadable` | rare; see the log |
 
-- It changes nothing and takes no lock: it may run while the daemon
-  moves files; datasets of a running run are left out.
+- It changes nothing in ZFS and takes no lock: it may run while the
+  daemon moves files; datasets of a running run are left out. Its
+  warnings and errors go to `problems.json` in the state directory,
+  for [status](status.md).
 - It ignores the schedule; `--now` changes nothing.
 - It logs the same warnings as a night, `check`'s findings included.
 - Files of up to about 112 bytes may be stored inside the metadata on
@@ -181,14 +183,17 @@ zfs-tierd run-once --dry-run --json | jq '.total.move_bytes'
 
 ## What it changes
 
-Nothing with `--dry-run`. Otherwise only where file blocks are;
+With `--dry-run` nothing on the pools: `problems.json` in the state
+directory keeps its warnings and errors for [status](status.md).
+Otherwise only where file blocks are;
 contents, times and attributes stay. During a window
 `special_small_blocks` is 0 (the old value in `zfs-tierd:window`).
 `night-POOL.jsonl` in the state directory records the moved files until
 the correction is done, so a crash is corrected at the next start. Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
 skipped. `runs.jsonl` keeps a summary of every run for
-[status](status.md).
+[status](status.md), with the data of each dataset on the SSD and the
+HDDs; `problems.json` its warnings and errors.
 
 ## Exit status
 

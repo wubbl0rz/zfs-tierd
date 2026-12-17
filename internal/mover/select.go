@@ -232,6 +232,9 @@ type Selection struct {
 	// the rest of the file is moved.
 	Shared map[Reason]*Tally
 	OnHDD  Tally // files already completely on the HDDs
+	// SSDBytes and HDDBytes are where the data of all files is: the
+	// per-dataset numbers of status.
+	SSDBytes, HDDBytes uint64
 	// SkippedFiles lists the skipped files, only with Input.Record.
 	SkippedFiles []FileOutcome
 	// PinnedCounts has, per pinned pattern, the files it matched (all
@@ -505,6 +508,7 @@ func (s *Selection) add(in Input) {
 		// Not in the inventory: no blocks (holes, embedded data, empty).
 		fm, _ := in.Inventory.get(ino)
 		if in.Embedded.has(i) {
+			s.SSDBytes += uint64(max(f.Size, 0))
 			s.inMetadata(&in, f, tt)
 			continue
 		}
@@ -524,7 +528,7 @@ func (s *Selection) add(in Input) {
 		// that may come back. Blocks shared with a clone origin or a
 		// snapshot stay where they are either way.
 		var ssd, hdd []zfs.Extent
-		var ssdBytes, allSSD, unknown uint64
+		var ssdBytes, allSSD, allHDD, unknown uint64
 		anyHDD := in.HDDOnly.has(i)
 		var shared map[Reason]uint64
 		for _, e := range fm.Extents {
@@ -550,10 +554,16 @@ func (s *Selection) add(in Input) {
 				continue
 			}
 			anyHDD = true
+			allHDD += e.Length
 			if why == "" {
 				hdd = append(hdd, e)
 			}
 		}
+		if in.HDDOnly.has(i) {
+			allHDD = uint64(max(f.Size, 0))
+		}
+		s.SSDBytes += allSSD
+		s.HDDBytes += allHDD
 		paths := in.patternPaths(f)
 		pinned := countPinned(in.Rules.Pinned, in.Fold, paths, s.PinnedCounts)
 		young := !inFuture && minAge > 0 && in.Now.Sub(f.Ctime) < minAge

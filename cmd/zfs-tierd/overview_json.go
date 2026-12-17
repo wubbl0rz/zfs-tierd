@@ -67,7 +67,10 @@ type checkRowDoc struct {
 	Type    string   `json:"type"` // pool or dataset
 	Special *string  `json:"special"`
 	Fill    *float64 `json:"fill_percent"`
-	SSB     *uint64  `json:"special_small_blocks_bytes"`
+	// Used and Limit of a pool's SSD, null for a dataset.
+	Used  *uint64 `json:"ssd_used_bytes"`
+	Limit *uint64 `json:"data_limit_bytes"`
+	SSB   *uint64 `json:"special_small_blocks_bytes"`
 	// Filesystems of a dataset's tree, null if unknown.
 	Filesystems *int   `json:"filesystems"`
 	Status      string `json:"status"`
@@ -79,7 +82,8 @@ func checkDocOf(r *check.Report, now time.Time) checkDoc {
 		RewritePhysical: r.RewriteP, RewriteSkipCloned: r.RewriteC, FilesScanned: r.FilesScanned,
 		Rows: []checkRowDoc{}, Findings: findingDocs(r.Findings), Errors: r.Errors(), Warnings: r.Warnings()}
 	for _, row := range r.Rows {
-		rd := checkRowDoc{Name: row.Name, Type: row.Type, Special: optString(row.Special), Status: row.Status, SSB: row.SSBBytes}
+		rd := checkRowDoc{Name: row.Name, Type: row.Type, Special: optString(row.Special), Status: row.Status, SSB: row.SSBBytes,
+			Used: row.FillUsed, Limit: row.FillLimit}
 		if row.FillPct != nil {
 			p := jsonPct(*row.FillPct)
 			rd.Fill = &p

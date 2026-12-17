@@ -27,7 +27,7 @@ or to bring back a directory you will work on.
 - `--dataset DATASET`: move a whole filesystem instead of paths
 - `--until DURATION|DATE`: keep on the SSD this long or until DATE, not min_age
 - `--yes`: do not ask
-- `--dry-run`: show what would move, change nothing
+- `--dry-run`: show what would move, change nothing in ZFS
 - `-v, --verbose`: list every file or path
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).

@@ -31,7 +31,7 @@ func statusShortWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *co
 }
 
 // shortLines are the lines of status --short, one per pool:
-// "tank: SSD 62%, last run ok 41G, next Thu 17 Dec 02:00".
+// "tank: SSD 62%, HDDs 10%, last run ok 41G, next Thu 17 Dec 02:00".
 // Trouble shows as words: "full", "last run failed", "daemon failed",
 // "open window", "config invalid", "state unreadable".
 func (si *statusInfo) shortLines() []string {
@@ -41,6 +41,9 @@ func (si *statusInfo) shortLines() []string {
 		if r.Result != runlog.ResultFailed {
 			last += " " + ui.Bytes(r.Bytes)
 		}
+	}
+	if p := si.problems; p != nil && !p.None() {
+		last += ", " + problemCounts(p)
 	}
 	next := "next " + ui.WhenAt(si.nextWindow, si.now)
 	switch state, _ := si.daemonState(); {
@@ -56,6 +59,9 @@ func (si *statusInfo) shortLines() []string {
 		f := []string{ps.shortFill()}
 		if ps.fullText() == "full" {
 			f = append(f, "full")
+		}
+		if ps.err == nil && ps.hddSize > 0 {
+			f = append(f, fmt.Sprintf("HDDs %.0f%%", float64(ps.hddUsed)*100/float64(ps.hddSize)))
 		}
 		f = append(f, last, next)
 		if !si.runActive && hasPool(si.windows, ps.pool) {
@@ -83,7 +89,7 @@ func (ps poolStatus) shortFill() string {
 	switch {
 	case ps.err != nil:
 		return "SSD unknown"
-	case ps.sp.Size == 0 || ps.sp.DataLimit() == 0:
+	case ps.noSSD():
 		return "no SSD"
 	}
 	return fmt.Sprintf("SSD %.0f%%", emergency.FillPct(ps.sp))
