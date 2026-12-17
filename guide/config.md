@@ -286,7 +286,8 @@ The script:
 Variables of both hooks (lists one per line):
 
 - `ZFS_TIERD_HOOK`: `before` or `after`;
-- `ZFS_TIERD_KIND`: `night`, `emergency` or `manual` (run-once);
+- `ZFS_TIERD_KIND`: `night`, `emergency` or `manual` (run-once), as
+  `run=` in the log;
 - `ZFS_TIERD_COMMAND`: `daemon` or `run-once`;
 - `ZFS_TIERD_POOLS`: the pools of the run;
 - `ZFS_TIERD_DATASETS`: the enabled datasets of those pools;

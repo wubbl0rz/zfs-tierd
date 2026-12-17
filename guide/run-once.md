@@ -25,6 +25,9 @@ on the SSD now, or from your own scheduler. A run:
 
 On a terminal a progress line shows the dataset (`[2/5]`) and the
 run's total; `~` marks an estimate, made before the datasets are planned.
+In the log (`--log-format text`, journald) every line of the run
+carries `run=manual`, `run=emergency` with `--emergency` or
+`run=dry-run` with `--dry-run`.
 
 The hooks of the config run before and after it (see
 [config](config.md)). It runs until the schedule ends (finishing the

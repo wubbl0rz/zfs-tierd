@@ -29,7 +29,11 @@ Its runs run the hooks of the config (see [config](config.md)).
 `systemctl status zfs-tierd` shows what it does now (`idle, next run
 02:00`); [`zfs-tierd status`](status.md) sums up the SSD fill and the
 last runs. `journalctl -u zfs-tierd` shows runs, reloads, emergency runs
-and every warning `check` would report. A run ends with its result and
+and every warning `check` would report. Every line of a run carries
+`run=night` or `run=emergency`, so a warning alone
+(`journalctl -u zfs-tierd -p warning`) still names its run. A run
+starts with `run started` (an emergency run with `emergency run
+started: the SSD is filling up`) and ends with its result and
 totals, e.g. `run finished: ok, moved 1203 files, 42.1G in 1h12m`
 with the skipped files, errors and the SSD fill before and after. A new
 time zone counts from the next wake-up or reload.
@@ -105,6 +109,7 @@ need, also when run from a shell.
 systemctl enable --now zfs-tierd
 systemctl reload zfs-tierd   # read the config at once
 journalctl -u zfs-tierd --since today
+journalctl -u zfs-tierd -p warning   # warnings and errors, with run=
 ```
 
 Another config or state directory: a drop-in (`systemctl edit

@@ -27,6 +27,7 @@ import (
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/suggest"
 	"zfs-tierd/internal/ui"
@@ -291,6 +292,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 
 // dryRun is run-once --dry-run with its flags o.
 func dryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, o opts) int {
+	log = runLog(log, runlog.KindDryRun)
 	if o.emergency {
 		return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
 	}

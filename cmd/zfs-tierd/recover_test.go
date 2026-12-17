@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
 )
@@ -246,7 +247,13 @@ func TestOffConfig(t *testing.T) {
 		return f
 	}
 	closed := `level=WARN msg="closed window left open by a crash" dataset=tank/vm`
-	off := `level=WARN msg="` + config.OffMsg + `" fix="zfs-tierd dataset add DATASET"`
+	// off is the line with the run= of kind (runCommand marks dry runs).
+	off := func(kind string) string {
+		if kind != "" {
+			kind = " run=" + kind
+		}
+		return `level=WARN msg="` + config.OffMsg + `"` + kind + ` fix="zfs-tierd dataset add DATASET"`
+	}
 	f := fake()
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
@@ -255,23 +262,26 @@ func TestOffConfig(t *testing.T) {
 		t.Errorf("recover: exit %d\n%s", code, logs.String())
 	}
 
-	for name, run := range map[string]func(*zfs.Client) int{
-		"run-once": func(c *zfs.Client) int {
+	for name, tc := range map[string]struct {
+		run  func(*zfs.Client) int
+		kind string
+	}{
+		"run-once": {func(c *zfs.Client) int {
 			return cmdRunOnce(context.Background(), log, nil, c, cfg, dir, filepath.Join(dir, "lock"), true, nil)
-		},
-		"run-once --emergency": func(c *zfs.Client) int {
+		}, runlog.KindManual},
+		"run-once --emergency": {func(c *zfs.Client) int {
 			return cmdRunOnceEmergency(context.Background(), log, nil, c, cfg, dir, filepath.Join(dir, "lock"), nil)
-		},
-		"run-once --dry-run": func(c *zfs.Client) int {
+		}, runlog.KindEmergency},
+		"run-once --dry-run": {func(c *zfs.Client) int {
 			return cmdDryRun(context.Background(), log, nil, c, &config.Config{StateDir: dir}, "")
-		},
-		"run-once --dry-run --emergency": func(c *zfs.Client) int {
+		}, ""},
+		"run-once --dry-run --emergency": {func(c *zfs.Client) int {
 			return cmdDryRunEmergency(context.Background(), log, nil, c, &config.Config{StateDir: dir}, nil, "")
-		},
+		}, ""},
 	} {
 		logs.Reset()
 		f := fake()
-		if code := run(&zfs.Client{R: f}); code != 0 || !strings.Contains(logs.String(), off) {
+		if code := tc.run(&zfs.Client{R: f}); code != 0 || !strings.Contains(logs.String(), off(tc.kind)) {
 			t.Errorf("%s: exit %d\n%s", name, code, logs.String())
 		}
 		for _, c := range f.Calls {

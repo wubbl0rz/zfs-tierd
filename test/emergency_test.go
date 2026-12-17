@@ -132,10 +132,15 @@ func TestEmergencyDaemon(t *testing.T) {
 
 	d := startDaemon(t, []string{"ZFS_TIERD_TEST_EMERGENCY_INTERVAL=1s"}, "--config", cfg)
 	start := d.waitFor(t, "emergency run started: the SSD is filling up", "", time.Minute)
-	if start.str("pool") != pool || start.str("level") != "WARN" || start.str("start_at") != "90%" || start.str("stop_at") != "75%" {
+	if start.str("pool") != pool || start.str("level") != "WARN" || start.str("start_at") != "90%" || start.str("stop_at") != "75%" ||
+		start.str("run") != "emergency" {
 		t.Errorf("start: %v", start)
 	}
 	done := d.waitFor(t, "emergency run finished", "", 3*time.Minute)
+	// One start line: the emergency run logs no "run started".
+	if strings.Contains(d.output(), `"msg":"run started"`) || done.str("run") != "emergency" {
+		t.Errorf("start lines or run kind:\n%s", d.output())
+	}
 	after := specialFill(t, pool)
 	if done.str("outcome") != "done" || after >= 75 || after >= before {
 		t.Errorf("done: %v; fill %.1f%% → %.1f%%", done, before, after)

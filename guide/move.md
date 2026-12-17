@@ -48,6 +48,9 @@ Then it asks, for example,
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files.
 
+In the log (`--log-format text`, journald) every line of the move
+carries `run=move`, with `--dry-run` `run=dry-run`.
+
 The question holds no lock, so a forgotten prompt does not block the
 night. After `y` move takes the lock and plans again.
 While it moves, a progress line on a terminal shows the dataset

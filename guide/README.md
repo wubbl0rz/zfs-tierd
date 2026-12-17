@@ -99,6 +99,9 @@ systemctl enable --now zfs-tierd
 - On a terminal: tables and readable lines, warnings and errors on
   stderr. Under systemd and with `--log-format text` or `json`: log
   records.
+- Every line a run logs names the run: `run=night` (the daemon's
+  nightly run), `run=emergency`, `run=manual` (`run-once`),
+  `run=move` or `run=dry-run`. A command on a terminal leaves it out.
 - A question without a terminal is an error naming the flag that
   answers it (`--yes`).
 

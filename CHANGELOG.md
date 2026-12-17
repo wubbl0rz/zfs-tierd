@@ -76,6 +76,10 @@
   `zfs: cannot open 'tank/x': dataset does not exist`. `--debug` adds
   the command line and exit status (`command=`, `exit=`).
 
+- Every log line of a run carries `run=night`, `emergency`, `manual`,
+  `move` or `dry-run` (hidden on a terminal); an emergency run logs
+  only `emergency run started: ...`, no second `run started`.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

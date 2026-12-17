@@ -360,6 +360,7 @@ func overrideMinAge(log *slog.Logger, out *ui.Out, cfg *config.Config, minAge *c
 // one). The run's summary (runSum) comes with ctx.
 func moveAll(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
 	prior int, start, deadline time.Time, status func(string)) int {
+	log.Info("run started", "until", deadline.Format(logx.Minute))
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, deadline, status, nil, false)
 	if !ok {
 		return 1
@@ -462,9 +463,8 @@ type planned struct {
 }
 
 // newRunner checks the OpenZFS version (a dry run only warns) and sets up
-// the guard, the mover environment and the report. It logs "run started"
-// (with the targets of a move). ok is false if the run must stop (exit
-// 1).
+// the guard, the mover environment and the report. ok is false if the
+// run must stop (exit 1).
 func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard,
 	start, deadline time.Time, status func(string), target *mover.Target, dry bool) (*runner, bool) {
 	if status == nil {
@@ -472,13 +472,6 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	}
 	r := &runner{log: log, out: out, cfg: cfg, start: start, deadline: deadline, status: status, target: target, dry: dry,
 		flagsByPool: map[string]rewrite.Flags{}}
-	if !dry {
-		attrs := []any{"until", deadline.Format(logx.Minute)}
-		if target != nil {
-			attrs = append(attrs, "move_to", string(target.To), "targets", targetArgs(target))
-		}
-		log.Info("run started", attrs...)
-	}
 	vs, err := c.Usable(ctx)
 	switch {
 	case stoppedBy(ctx, err):
