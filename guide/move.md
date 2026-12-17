@@ -76,7 +76,8 @@ An unreadable keep list is ignored: the nights may move the files back.
 
 - `--until 30d`: a duration from now, written like `min_age`.
 - `--until 2027-01-31`: a date; the files stay through that day, until
-  midnight at its end (local time).
+  midnight at its end (local time). move and explain show that day:
+  `kept on SSD through Sun 31 Jan 2027, moves Mon 1 Feb 2027 02:00`.
 - `--until 2027-01-31T08:00:00+01:00`: an RFC 3339 time.
 
 It must lie in the future and works only with `--to ssd`. A new

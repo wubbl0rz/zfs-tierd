@@ -347,4 +347,20 @@ func TestMoveUntilKeep(t *testing.T) {
 	if strings.Contains(s, "min_age") {
 		t.Errorf("overview warns about min_age 0 with --until:\n%s", s)
 	}
+
+	// --until DATE expires at midnight: the overview names that day.
+	y, m, dd := time.Now().Add(72 * time.Hour).Date()
+	tg.Until = time.Date(y, m, dd, 0, 0, 0, 0, time.Local)
+	last, layout := time.Date(y, m, dd-1, 12, 0, 0, 0, time.Local), "Mon 2 Jan"
+	if last.Year() != time.Now().Year() {
+		layout += " 2006"
+	}
+	buf.Reset()
+	before = ui.WhenAt(movesAt(sched, tg.Until, time.Now()), time.Now())
+	showOverview(log, ui.New(&buf, &buf, false, false, false), cfg, tg, plans)
+	after = ui.WhenAt(movesAt(sched, tg.Until, time.Now()), time.Now())
+	s = buf.String()
+	if want := "\nkept on SSD through " + last.Format(layout) + ", moves "; !strings.HasSuffix(s, want+before+"\n") && !strings.HasSuffix(s, want+after+"\n") {
+		t.Errorf("overview with --until at midnight lacks %q:\n%s", want+before, s)
+	}
 }

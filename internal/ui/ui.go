@@ -287,6 +287,30 @@ func WhenAt(t, now time.Time) string {
 	return t.Format("Mon 2 Jan 15:04")
 }
 
+// Through returns the last day before t, "Thu 31 Dec" (the year when
+// it is not the current one), if t is a midnight in its location: an
+// expiry at the end of a day reads as the day the user named. ok is
+// false for any other time.
+func Through(t, now time.Time) (day string, ok bool) {
+	if t.Hour() != 0 || t.Minute() != 0 || t.Second() != 0 || t.Nanosecond() != 0 {
+		return "", false
+	}
+	last := t.Add(-time.Nanosecond)
+	if last.Year() != now.In(t.Location()).Year() {
+		return last.Format("Mon 2 Jan 2006"), true
+	}
+	return last.Format("Mon 2 Jan"), true
+}
+
+// Until says how long something lasts that ends at t: "through Thu 31
+// Dec" when t is a midnight (see Through), else "until Thu 17 Dec 14:00".
+func Until(t, now time.Time) string {
+	if day, ok := Through(t, now); ok {
+		return "through " + day
+	}
+	return "until " + WhenAt(t, now)
+}
+
 // Duration formats a measured duration for human output: "41s", "2m04s",
 // "1h12m", "3d04h". Config values keep the form they are written in
 // (config.Duration.String).
