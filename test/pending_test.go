@@ -78,7 +78,7 @@ func expectCorrected(t *testing.T, cfg string, members ...string) {
 	t.Helper()
 	r := runOnce(t, cfg)
 	done := r.must(t, mover.MarkerDoneMsg)
-	if done.num("corrected.files") != len(members) {
+	if done.num("to_ssd.files") != len(members) {
 		t.Errorf("done: %v\n%s", done, r.raw)
 	}
 	for _, m := range members {

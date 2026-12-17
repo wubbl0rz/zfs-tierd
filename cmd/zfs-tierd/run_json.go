@@ -31,7 +31,7 @@ type dryDoc struct {
 type dryTotal struct {
 	MoveFiles    int    `json:"move_files"`
 	MoveBytes    uint64 `json:"move_bytes"`
-	CorrectFiles int    `json:"correct_files"`
+	ToSSDFiles   int    `json:"to_ssd_files"`
 	SkippedFiles int    `json:"skipped_files"`
 }
 
@@ -46,7 +46,7 @@ type dsDoc struct {
 	Detail         *string      `json:"detail"`
 	MoveFiles      int          `json:"move_files"`
 	MoveBytes      uint64       `json:"move_bytes"`
-	CorrectFiles   int          `json:"correct_files"`
+	ToSSDFiles     int          `json:"to_ssd_files"`
 	SkippedFiles   int          `json:"skipped_files"`
 	Skipped        []skipDoc    `json:"skipped"`
 	Filesystems    int          `json:"filesystems"`
@@ -115,11 +115,11 @@ func (d *dryDoc) add(row dsRow, sel *mover.Selection, detail string) {
 	ds := dsDoc{Dataset: row.Name, Status: status, Detail: optString(cmp.Or(rest, detail)),
 		Skipped: []skipDoc{}, SkippedMembers: []memberDoc{}, Files: []outcomeDoc{}}
 	if row.Numbers {
-		ds.MoveFiles, ds.MoveBytes, ds.CorrectFiles, ds.SkippedFiles = row.Files, row.Bytes, row.Correct, row.Skipped
+		ds.MoveFiles, ds.MoveBytes, ds.ToSSDFiles, ds.SkippedFiles = row.Files, row.Bytes, row.ToSSD, row.Skipped
 		ds.Filesystems = row.Filesystems
 		d.Total.MoveFiles += row.Files
 		d.Total.MoveBytes += row.Bytes
-		d.Total.CorrectFiles += row.Correct
+		d.Total.ToSSDFiles += row.ToSSD
 		d.Total.SkippedFiles += row.Skipped
 	}
 	if sel != nil {

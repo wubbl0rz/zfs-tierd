@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `run-once` says where files go instead of "correct": `would move 300
+  files, 1.2G to the HDDs, 2001 files back to the SSD`, `nothing to move,
+  would bring 2001 files back to the SSD`, `moved …, 3 files back to the
+  SSD`; the table column `CORRECT` is now `TO SSD`. Renamed with it:
+  `correct_files` in `run-once --dry-run --json` and `corrected_files`
+  in `status --json` and the run history are `to_ssd_files`; the after
+  hook's `ZFS_TIERD_CORRECTED_FILES` is `ZFS_TIERD_TO_SSD_FILES`; the
+  log groups `correct` (plan) and `corrected` (mover done) are
+  `to_ssd`. Runs recorded before show no count of files back to the SSD.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

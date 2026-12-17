@@ -423,7 +423,7 @@ func finishMarked(ctx context.Context, log *slog.Logger, c *zfs.Client, store ni
 		return
 	}
 	log.Info(mover.MarkerDoneMsg, "dataset", tree, "members", done,
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)))
+		slog.Group("to_ssd", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)))
 	if err := c.ClearPending(ctx, done); err != nil {
 		fix := make([]string, len(done))
 		for i, d := range done {

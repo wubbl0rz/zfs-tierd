@@ -145,14 +145,14 @@ func TestConstantWritersCorrected(t *testing.T) {
 		"logs/app.tmp": onSSD,
 	})
 	t.Logf("%d writes, %d windows, corrected %d files (%s)", writes.Load(), done.num("windows.count"),
-		done.num("corrected.files"), done.str("corrected.bytes"))
-	if done.num("corrected.files") == 0 {
+		done.num("to_ssd.files"), done.str("to_ssd.bytes"))
+	if done.num("to_ssd.files") == 0 {
 		t.Errorf("nothing corrected: %v", done)
 	}
 
 	// The next run (writers stopped) finds nothing left to correct.
 	r = runOnce(t, cfg)
-	if p := r.must(t, "plan"); p.num("correct.files") != 0 {
+	if p := r.must(t, "plan"); p.num("to_ssd.files") != 0 {
 		t.Errorf("leftovers for the next night: %v", p)
 	}
 }

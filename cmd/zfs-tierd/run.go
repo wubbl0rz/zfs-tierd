@@ -139,7 +139,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 			status = "ready"
 		}
 		row := dsRow{Name: d.Name, Status: status, Numbers: true,
-			Files: len(s.Move), Bytes: mover.Bytes(s.Move), Correct: len(s.Correct),
+			Files: len(s.Move), Bytes: mover.Bytes(s.Move), ToSSD: len(s.Correct),
 			Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
 			Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers,
 			Outcomes: outcomes(env, p.Outcomes)}
@@ -648,12 +648,12 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	}
 	row := dsRow{Name: d.Name, Status: "done", Numbers: true,
 		Files: res.Moved.Files, Bytes: res.Moved.Bytes,
-		Correct: res.Corrected.Files, Skipped: res.Skipped,
+		ToSSD: res.Corrected.Files, Skipped: res.Skipped,
 		Skips:   res.SkippedBy,
 		Windows: len(res.Windows), Duration: time.Since(pd.start), Outcomes: res.Files,
 		Filesystems: len(p.Members), SkippedMembers: p.SkippedMembers}
 	if toSSD {
-		row.Files, row.Bytes, row.Correct = res.Corrected.Files, res.Corrected.Bytes, 0
+		row.Files, row.Bytes, row.ToSSD = res.Corrected.Files, res.Corrected.Bytes, 0
 	}
 	var ps *mover.PoolStopError
 	switch {
