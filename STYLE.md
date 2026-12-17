@@ -120,3 +120,5 @@ The comments in the shipped config template:
 - Comments: short, why not what, no history.
 - No compatibility shims before a stable release.
 - Output only through `log/slog` (`internal/logx`).
+- A run's lines carry `run=KIND` (`runlog.Kind*`), set once where the
+  run starts (`newRunSum`, `runLog`), never per line.

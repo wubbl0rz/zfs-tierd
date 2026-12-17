@@ -68,7 +68,7 @@ func TestMoveToHDD(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("move: %d\n%s", r.code, r.raw)
 	}
-	if st := r.must(t, "run started"); st.str("move_to") != "hdd" || !strings.Contains(r.raw, `"targets":["`+mp+`/dir","`+mp+`/c.bin"]`) {
+	if st := r.must(t, "run started"); st.str("move_to") != "hdd" || st.str("run") != "move" || !strings.Contains(r.raw, `"targets":["`+mp+`/dir","`+mp+`/c.bin"]`) {
 		t.Errorf("run started: %v", st)
 	}
 	if d := r.must(t, "mover done"); d.num("moved.files") != 3 || d.num("windows.count") < 1 {

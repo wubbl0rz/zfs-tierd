@@ -29,12 +29,14 @@ const (
 	Keep    = 90 * 24 * time.Hour
 )
 
-// Kinds of runs.
+// Kinds of runs: in the history, the problems, the hooks'
+// ZFS_TIERD_KIND and the run= attribute of the log.
 const (
 	KindNight     = "night"     // the daemon's run in the schedule
 	KindEmergency = "emergency" // an emergency run (daemon or run-once --emergency)
 	KindManual    = "manual"    // run-once
-	KindDryRun    = "dry-run"   // run-once --dry-run (problems only)
+	KindDryRun    = "dry-run"   // run-once --dry-run (problems only), move --dry-run (log only)
+	KindMove      = "move"      // move (log only: no history, no hooks)
 )
 
 // Results of a run.

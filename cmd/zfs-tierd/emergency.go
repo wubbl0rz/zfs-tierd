@@ -440,16 +440,18 @@ func cmdRunOnceEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *
 		return 1
 	}
 	defer l.Unlock()
-	warnBinary(log)
+	// emergencyRuns marks its own lines.
+	rlog := runLog(log, runlog.KindEmergency)
+	warnBinary(rlog)
 	cfg, err := readConfig(configPath, stateDir)
 	if err != nil {
-		logConfigErr(log, err)
+		logConfigErr(rlog, err)
 		return 1
 	}
-	if tieringOff(log, cfg) {
+	if tieringOff(rlog, cfg) {
 		return 0
 	}
-	pools, fills, ok := manualPools(ctx, log, out, c, cfg)
+	pools, fills, ok := manualPools(ctx, rlog, out, c, cfg)
 	code := 0
 	if !ok {
 		code = 1

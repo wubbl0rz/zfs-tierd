@@ -9,6 +9,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/hooks"
+	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/runlog"
 )
 
@@ -33,11 +34,19 @@ type runSum struct {
 type sumKey struct{}
 
 // newRunSum starts collecting a run of kind (runlog.Kind*) started by
-// command (daemon, run-once). It returns ctx carrying the collector for
-// runner.move and the run's log, which counts its warnings and errors.
+// command (daemon, run-once, move). It returns ctx carrying the collector
+// for runner.move and the run's log, which counts its warnings and errors
+// and marks every line, the hooks' too, with the kind (runLog).
 func newRunSum(ctx context.Context, log *slog.Logger, kind, command string) (*runSum, context.Context, *slog.Logger) {
+	log = runLog(log, kind)
 	s := &runSum{log: log, counter: hooks.NewCounter(log.Handler()), run: runlog.Run{Kind: kind, Command: command}}
 	return s, context.WithValue(ctx, sumKey{}, s), slog.New(s.counter)
+}
+
+// runLog returns log with every line marked run=kind (runlog.Kind*):
+// a WARN or ERROR line alone in the journal still names its run.
+func runLog(log *slog.Logger, kind string) *slog.Logger {
+	return log.With(logx.RunKey, kind)
 }
 
 // summaryOf returns the collector ctx carries, nil if none (move).

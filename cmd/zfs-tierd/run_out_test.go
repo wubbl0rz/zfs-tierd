@@ -349,7 +349,7 @@ func TestRunFinishedLine(t *testing.T) {
 	if code := r.finish(ctx, 0, "tank 82% → 41%"); code != 0 {
 		t.Errorf("exit %d", code)
 	}
-	want := `msg="run finished: ok, moved 1203 files, 42.1G in 1h12m" skipped=103 errors=0 failed_datasets=0 ssd_fill="tank 82% → 41%"`
+	want := `msg="run finished: ok, moved 1203 files, 42.1G in 1h12m" run=night skipped=103 errors=0 failed_datasets=0 ssd_fill="tank 82% → 41%"`
 	if !strings.Contains(logs.String(), want) {
 		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
@@ -361,7 +361,7 @@ func TestRunFinishedLine(t *testing.T) {
 	if code := r.finish(ctx, 1, ""); code != 0 {
 		t.Errorf("exit %d", code)
 	}
-	if want := `msg="run finished: failed, nothing moved in 0s" skipped=0 errors=1 failed_datasets=0`; !strings.Contains(logs.String(), want) {
+	if want := `msg="run finished: failed, nothing moved in 0s" run=manual skipped=0 errors=1 failed_datasets=0`; !strings.Contains(logs.String(), want) {
 		t.Errorf("got\n%s\nwant\n%s", logs.String(), want)
 	}
 

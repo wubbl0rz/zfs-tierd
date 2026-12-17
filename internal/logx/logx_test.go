@@ -68,6 +68,21 @@ func TestPrettyWithTime(t *testing.T) {
 	}
 }
 
+// run= is left out of a command's output (the user knows what they ran)
+// and kept in the daemon's, which has a time and several kinds of runs.
+func TestPrettyRunKey(t *testing.T) {
+	var b strings.Builder
+	slog.New(NewPretty(&b, slog.LevelInfo, false)).With(RunKey, "manual").Warn("careful", "dataset", "tank/a", "n", 1)
+	if b.String() != "warning: tank/a: careful  n=1\n" {
+		t.Errorf("command: got %q", b.String())
+	}
+	b.Reset()
+	slog.New(NewPretty(&b, slog.LevelInfo, false).WithTime(time.TimeOnly)).With(RunKey, "emergency").Warn("careful", "n", 1)
+	if !regexp.MustCompile(`^\d\d:\d\d:\d\d warning: careful  run=emergency n=1\n$`).MatchString(b.String()) {
+		t.Errorf("daemon: got %q", b.String())
+	}
+}
+
 // A file name with a newline must not split or fake a log line.
 func TestPrettyQuotesControl(t *testing.T) {
 	var buf bytes.Buffer

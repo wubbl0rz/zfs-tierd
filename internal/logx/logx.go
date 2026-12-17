@@ -160,6 +160,10 @@ func dropTime(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
+// RunKey is the attribute that ties a line to its run: run=night,
+// emergency, manual, move or dry-run (the kinds of package runlog).
+const RunKey = "run"
+
 // Keys with a special place in the pretty output.
 var (
 	scopeKeys = map[string]bool{"scope": true, "dataset": true}
@@ -258,6 +262,9 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 		a.Value = a.Value.Resolve()
 		switch {
 		case a.Equal(slog.Attr{}):
+		case a.Key == RunKey && h.time == "":
+			// A command's own output: the user knows what they ran.
+			// The daemon's (with a time) interleaves runs and keeps it.
 		case scopeKeys[a.Key]:
 			scope = append(scope, a.Value.String())
 		case a.Key == fixKey:

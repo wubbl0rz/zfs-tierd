@@ -16,6 +16,7 @@ import (
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
@@ -29,6 +30,10 @@ const moveRun = 30 * 24 * time.Hour
 // assumedRate is the rewrite speed the overview's estimate assumes
 // (bytes per second): nothing is measured before the first batch.
 const assumedRate = 100 << 20
+
+// moveMountInfo is the mount table the targets are checked against; ""
+// in tests: no check.
+var moveMountInfo = scan.MountInfo
 
 // Replaced in tests: whether stdin is a terminal the question can be
 // asked on.
@@ -62,7 +67,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return code
 	}
 	if a.dryRun {
-		cfg, target, r, plans, code, ok := previewMove(ctx, log, out, c, configPath, stateDir, a)
+		cfg, target, r, plans, code, ok := previewMove(ctx, runLog(log, runlog.KindDryRun), out, c, configPath, stateDir, a)
 		if !ok {
 			return code
 		}
@@ -99,11 +104,12 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			return 1
 		}
 		l.Unlock()
-		_, target, _, plans, code, ok := previewMove(ctx, log, out, c, configPath, stateDir, a)
+		plog := runLog(log, runlog.KindMove)
+		_, target, _, plans, code, ok := previewMove(ctx, plog, out, c, configPath, stateDir, a)
 		if !ok {
 			return code
 		}
-		if code, done := refuseMove(log, plans); done {
+		if code, done := refuseMove(plog, plans); done {
 			return code
 		}
 		if ov := makeOverview(target, plans); ov.bytes > 0 {
@@ -112,7 +118,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 				if out != nil {
 					out.Println("aborted, nothing moved")
 				} else {
-					log.Info("aborted, nothing moved")
+					plog.Info("aborted, nothing moved")
 				}
 				return 1
 			}
@@ -127,7 +133,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	defer l.Unlock()
 	// Collects the totals of "run finished"; a move is no run of the
 	// history and runs no hooks (never begun).
-	_, ctx, log = newRunSum(ctx, log, "", "move")
+	_, ctx, log = newRunSum(ctx, log, runlog.KindMove, "move")
 	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, nil, configPath, stateDir, nil)
 	if !ok {
 		return 1
@@ -137,6 +143,8 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return code
 	}
 	start := time.Now()
+	log.Info("run started", "until", start.Add(moveRun).Format(logx.Minute),
+		"move_to", string(target.To), "targets", targetArgs(target))
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, start.Add(moveRun), nil, target, false)
 	if !ok {
 		return 1
@@ -309,7 +317,7 @@ func askStart(ctx context.Context, out *ui.Out, in io.Reader, question string) (
 // resolveTargets turns the arguments into targets (mover.Resolver). A
 // wrong target is a usage error: exit 2, nothing changed.
 func resolveTargets(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, a moveArgs) (*mover.Target, int) {
-	res := &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets, To: a.to,
+	res := &mover.Resolver{ZFS: c, MountInfo: moveMountInfo, Datasets: cfg.Datasets, To: a.to,
 		Warn: func(msg string, attrs ...any) { log.Warn(msg, attrs...) }}
 	t := &mover.Target{To: a.to, Until: a.until}
 	var errs []error

@@ -169,10 +169,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 		recover: func(ctx context.Context, scope *zfs.Scope) { daemonRecover(ctx, log, c, lockPath, scope, watch) },
 		pending: hasPending,
 		correct: func(ctx context.Context, cfg *config.Config) int {
-			if !selfTest(log) {
-				return 1
-			}
-			return correctPending(ctx, log, nil, c, cfg, nil)
+			return daemonCorrect(ctx, log, c, cfg)
 		},
 		emergency: func(ctx context.Context, cfg *config.Config, deadline time.Time, status func(string)) int {
 			return emergencyCheck(ctx, log, c, cfg, deadline, status)
@@ -210,6 +207,16 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 	}
 	code = max(code, correctMarked(ctx, log, nil, c, cfg, g))
 	return max(code, moveAll(ctx, log, nil, c, cfg, g, code, time.Now(), deadline, status))
+}
+
+// daemonCorrect corrects an unfinished night at the daemon's start:
+// the rest of that night's run, so its lines are run=night.
+func daemonCorrect(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config) int {
+	log = runLog(log, runlog.KindNight)
+	if !selfTest(log) {
+		return 1
+	}
+	return correctPending(ctx, log, nil, c, cfg, nil)
 }
 
 // daemonRecover is one pass of the recover loop: close the
