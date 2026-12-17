@@ -30,6 +30,9 @@
     `enabled`) and `problems`; `check --json` adds `ssd_used_bytes` and
     `data_limit_bytes` per pool row.
 
+- `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
+  until then instead of for `min_age`, also with `min_age: 0`.
+
 - `run-once` (also with `--dry-run`) and the daemon's nightly run log
   what only `check` reported before, with its fix: `special_small_blocks`
   or recordsize against `ssd_value`, a special vdev not ONLINE, the SSD
@@ -67,6 +70,10 @@
 
 - `zfs-tierd --help` lists the commands in groups: Set up, Day to day,
   Other.
+
+- A failed `zfs`, `zpool` or `zdb` reads as the tool's own message:
+  `zfs: cannot open 'tank/x': dataset does not exist`. `--debug` adds
+  the command line and exit status (`command=`, `exit=`).
 
 ## 0.1.0-beta.1 - 2026-12-16
 

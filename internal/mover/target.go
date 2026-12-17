@@ -35,6 +35,9 @@ const (
 type Target struct {
 	To    Tier
 	Items []TargetItem
+	// Until is when the keep entries of a move to the SSD expire
+	// (--until); zero: the move plus the dataset's min_age.
+	Until time.Time
 }
 
 // TargetItem is one target: a file or directory of a tree member, or a

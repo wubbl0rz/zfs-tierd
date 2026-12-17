@@ -2,7 +2,9 @@ package logx
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -72,5 +74,70 @@ func TestPrettyQuotesControl(t *testing.T) {
 	slog.New(NewPretty(&buf, slog.LevelInfo, false)).Warn("skip", "file", "a\nINFO fake", "files", []string{"b\nc"})
 	if got := buf.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, `file="a\nINFO fake"`) {
 		t.Errorf("got %q", got)
+	}
+}
+
+type detailedErr struct{}
+
+func (detailedErr) Error() string { return "zfs: no such pool" }
+func (detailedErr) LogDetails() []slog.Attr {
+	return []slog.Attr{slog.String("command", "zpool sync tank"), slog.String("exit", "1")}
+}
+
+// The details of an error attribute, wrapped or not, are logged at
+// debug level only, in every format; "open_err" gets "open_command",
+// "cause" "cause_command".
+func TestErrorDetails(t *testing.T) {
+	err := fmt.Errorf("sync: %w", detailedErr{})
+	for _, tc := range []struct {
+		name  string
+		h     func(*bytes.Buffer, slog.Level) slog.Handler
+		quiet string
+		debug string
+	}{
+		{"pretty", func(b *bytes.Buffer, l slog.Level) slog.Handler { return NewPretty(b, l, false) },
+			`warning: failed  err="sync: zfs: no such pool" open_err="zfs: no such pool" cause="zfs: no such pool"`,
+			`warning: failed  err="sync: zfs: no such pool" open_err="zfs: no such pool" cause="zfs: no such pool" command="zpool sync tank" exit=1 open_command="zpool sync tank" open_exit=1 cause_command="zpool sync tank" cause_exit=1`},
+		{"text", func(b *bytes.Buffer, l slog.Level) slog.Handler {
+			return detailHandler{slog.NewTextHandler(b, &slog.HandlerOptions{Level: l, ReplaceAttr: dropTime})}
+		},
+			`level=WARN msg=failed err="sync: zfs: no such pool" open_err="zfs: no such pool" cause="zfs: no such pool"`,
+			`level=WARN msg=failed err="sync: zfs: no such pool" open_err="zfs: no such pool" cause="zfs: no such pool" command="zpool sync tank" exit=1 open_command="zpool sync tank" open_exit=1 cause_command="zpool sync tank" cause_exit=1`},
+		{"json", func(b *bytes.Buffer, l slog.Level) slog.Handler {
+			return detailHandler{slog.NewJSONHandler(b, &slog.HandlerOptions{Level: l, ReplaceAttr: dropTime})}
+		},
+			`{"level":"WARN","msg":"failed","err":"sync: zfs: no such pool","open_err":"zfs: no such pool","cause":"zfs: no such pool"}`,
+			`{"level":"WARN","msg":"failed","err":"sync: zfs: no such pool","open_err":"zfs: no such pool","cause":"zfs: no such pool","command":"zpool sync tank","exit":"1","open_command":"zpool sync tank","open_exit":"1","cause_command":"zpool sync tank","cause_exit":"1"}`},
+	} {
+		for _, l := range []slog.Level{slog.LevelInfo, slog.LevelDebug} {
+			var buf bytes.Buffer
+			slog.New(tc.h(&buf, l)).Warn("failed", "err", err, "open_err", detailedErr{}, "cause", detailedErr{})
+			want := tc.quiet
+			if l == slog.LevelDebug {
+				want = tc.debug
+			}
+			if got := strings.TrimSuffix(buf.String(), "\n"); got != want {
+				t.Errorf("%s at %v:\n got %s\nwant %s", tc.name, l, got, want)
+			}
+		}
+	}
+}
+
+// New adds the details in the text and JSON formats.
+func TestNewErrorDetails(t *testing.T) {
+	for _, format := range []string{Auto, Text, JSON} {
+		f, err := os.CreateTemp(t.TempDir(), "log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := New(f, format, slog.LevelDebug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log.Warn("failed", "err", detailedErr{})
+		f.Close()
+		if b, _ := os.ReadFile(f.Name()); !strings.Contains(string(b), "zpool sync tank") {
+			t.Errorf("%s: no details: %s", format, b)
+		}
 	}
 }

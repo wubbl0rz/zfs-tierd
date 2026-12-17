@@ -108,8 +108,9 @@ var completionCases = []struct {
 	{"zfs-tierd explain --", "--verbose --json --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
 	{"zfs-tierd --log-format ", "auto pretty text json"},
 	{"zfs-tierd run-once --log-format j", "json"},
-	{"zfs-tierd move --", "--to --dataset --yes --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
+	{"zfs-tierd move --", "--to --dataset --until --yes --dry-run --verbose --lock --config --state-dir --log-format --debug --allow-unsafe-paths --version"},
 	{"zfs-tierd move --to ", "ssd hdd"},
+	{"zfs-tierd move --to ssd --until ", "7d 30d 90d"},
 	{"zfs-tierd move --to hdd --dataset ", "tank/a tank/b"},
 }
 
