@@ -103,6 +103,15 @@ func TestExplainWords(t *testing.T) {
 		t.Errorf("kept moves at %s, want %s", v.at, want)
 	}
 
+	// The note line: the exact time, or the last day for a midnight.
+	if got, want := extraLines(kept, now), [][2]string{{"kept on SSD", "/tank/data/proj until Sun 20 Dec 10:00"}}; !slices.Equal(got, want) {
+		t.Errorf("kept note: %q, want %q", got, want)
+	}
+	kept.Kept.Until = time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+	if got, want := extraLines(kept, now), [][2]string{{"kept on SSD", "/tank/data/proj through Thu 31 Dec"}}; !slices.Equal(got, want) {
+		t.Errorf("kept note at midnight: %q, want %q", got, want)
+	}
+
 	// Kept, but young for longer than the entry: min_age decides.
 	kept.File, kept.Kept.Until = file(now), time.Date(2026, 12, 16, 10, 0, 0, 0, time.Local)
 	if v := x.verdict(d, kept); !v.at.Equal(time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)) {

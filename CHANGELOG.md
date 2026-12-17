@@ -31,7 +31,8 @@
     `data_limit_bytes` per pool row.
 
 - `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
-  until then instead of for `min_age`, also with `min_age: 0`.
+  until then instead of for `min_age`, also with `min_age: 0`. A date
+  shows as the last day kept: `kept on SSD through Sun 31 Jan 2027`.
 
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with

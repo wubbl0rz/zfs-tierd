@@ -521,7 +521,7 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 	var warns []string
 	if toSSD {
 		now := time.Now()
-		var held [][2]string // date, dataset
+		var held [][2]string // how long, dataset
 		dates := map[string]bool{}
 		for _, pd := range plans {
 			until, ok := keepUntil(t, pd.d, now)
@@ -529,17 +529,22 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
 				continue
 			}
-			// The first window after the keep entry expires, as status shows it.
-			w := ui.WhenAt(movesAt(cfg.Schedule, until, now), now)
+			// The first window after the keep entry expires, as status
+			// shows it; an expiry at midnight also names the last day.
+			moves := ui.WhenAt(movesAt(cfg.Schedule, until, now), now)
+			w := "until " + moves
+			if day, ok := ui.Through(until.Local(), now); ok {
+				w = "through " + day + ", moves " + moves
+			}
 			dates[w] = true
 			held = append(held, [2]string{w, pd.d.Name})
 		}
 		switch {
 		case len(dates) == 1:
-			note("kept on SSD until %s", held[0][0])
+			note("kept on SSD %s", held[0][0])
 		default:
 			for _, h := range held {
-				note("kept on SSD until %s: %s", h[0], h[1])
+				note("kept on SSD %s: %s", h[0], h[1])
 			}
 		}
 	}

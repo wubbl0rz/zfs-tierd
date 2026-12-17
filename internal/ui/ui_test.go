@@ -95,6 +95,34 @@ func TestWhen(t *testing.T) {
 	}
 }
 
+func TestUntil(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip("no time zone data:", err)
+	}
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		t    time.Time
+		want string
+	}{
+		// --until 2026-12-31 expires at the start of 1 Jan.
+		{time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "through Thu 31 Dec"},
+		{time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC), "through Fri 1 Jan 2027"},
+		{time.Date(2026, 12, 20, 0, 0, 1, 0, time.UTC), "until Sun 20 Dec 00:00"},
+		{time.Date(2026, 12, 20, 14, 30, 0, 0, time.UTC), "until Sun 20 Dec 14:30"},
+		// 25 Oct 2026 is 25 hours long in Berlin (end of DST).
+		{time.Date(2026, 10, 26, 0, 0, 0, 0, berlin), "through Sun 25 Oct"},
+		{time.Date(2026, 10, 25, 0, 0, 0, 0, berlin).Add(24 * time.Hour), "until Sun 25 Oct 23:00"},
+		{time.Date(2026, 3, 30, 0, 0, 0, 0, berlin), "through Sun 29 Mar"},
+		// Midnight in Berlin is 23:00 in UTC: the location of t decides.
+		{time.Date(2026, 12, 20, 0, 0, 0, 0, berlin).UTC(), "until Sat 19 Dec 23:00"},
+	} {
+		if got := Until(c.t, now); got != c.want {
+			t.Errorf("Until(%v) = %q, want %q", c.t, got, c.want)
+		}
+	}
+}
+
 func TestDuration(t *testing.T) {
 	for _, c := range []struct {
 		d    time.Duration

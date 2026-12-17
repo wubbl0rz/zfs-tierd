@@ -644,7 +644,7 @@ func extraLines(e mover.Explained, now time.Time) [][2]string {
 		}
 	}
 	if e.Kept != nil {
-		ls = append(ls, [2]string{"kept on SSD", fmt.Sprintf("%s until %s", e.Kept.Path, ui.WhenAt(e.Kept.Until.Local(), now))})
+		ls = append(ls, [2]string{"kept on SSD", e.Kept.Path + " " + ui.Until(e.Kept.Until.Local(), now)})
 	}
 	return ls
 }
