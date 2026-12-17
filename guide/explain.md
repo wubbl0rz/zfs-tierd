@@ -107,7 +107,7 @@ signal), stdout stays empty; the exit status is the same as without
       "shared_bytes": 0,
       "shared_reason": null,
       "shared_with": null,
-      "back_to_ssd_bytes": 0,
+      "to_ssd_bytes": 0,
       "new_writes": "ssd",
       "new_writes_reason": null
     },
@@ -131,12 +131,12 @@ follow:
   `next_run` (the next run moves it), `changed` (its ctime),
   `move_bytes`, `partial`, `pinned` (the pattern), `kept_path` and
   `kept_until` (keep list), `shared_bytes`, `shared_reason`,
-  `shared_with`, `back_to_ssd_bytes`. `new_writes`: `ssd` or `hdd`,
+  `shared_with`, `to_ssd_bytes`. `new_writes`: `ssd` or `hdd`,
   `new_writes_reason`: `above_special_small_blocks` or `ssd_full`.
 - `directory` (also a mountpoint): `files`, `size_bytes`, `ssd_bytes`,
   `hdd_bytes`, `removed_vdev_bytes`, `move_files`, `move_bytes`,
-  `next_run` (the next schedule start), `back_to_ssd_files`,
-  `back_to_ssd_bytes`, `filesystems`, `new_writes`,
+  `next_run` (the next schedule start), `to_ssd_files`,
+  `to_ssd_bytes`, `filesystems`, `new_writes`,
   `new_writes_reason`; `stays[]`: `reason`, `files`, `ssd_bytes`,
   `first_moves_at`, `last_moves_at`; `file_list[]` only with `-v`:
   `path`, `ssd_bytes`, `hdd_bytes`, `action`, `reason`, `moves_at`.

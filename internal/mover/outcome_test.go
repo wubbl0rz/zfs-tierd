@@ -216,7 +216,7 @@ func TestSelectRecordsSkips(t *testing.T) {
 	}
 	p := &Plan{Selection: s}
 	got := p.Outcomes()
-	if len(got) != 4 || got[0].Action != ActMove || got[1].Action != ActCorrect || got[1].Reason != "pinned" {
+	if len(got) != 4 || got[0].Action != ActMove || got[1].Action != ActToSSD || got[1].Reason != "pinned" {
 		t.Fatalf("outcomes %+v", got)
 	}
 }

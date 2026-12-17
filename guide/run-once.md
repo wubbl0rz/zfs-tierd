@@ -155,8 +155,8 @@ signal), stdout stays empty; the exit status is the same as without
 - `skipped_members[]`: tree members left out: `name`, `status`,
   `detail`, `fix`.
 - `files[]`, only with `-v`: `path` (as in the table), `action`
-  (`move`, `correct`, `skip`), `reason` (a key, `partial` or `window`,
-  or `null`), `size_bytes`, `ssd_bytes`.
+  (`move`, `to_ssd`, `skip`; the table says `to ssd`), `reason` (a
+  key, `partial` or `window`, or `null`), `size_bytes`, `ssd_bytes`.
 - `total`: the sums over the datasets.
 
 ## min_age and ctime

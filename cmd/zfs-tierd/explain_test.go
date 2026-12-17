@@ -83,7 +83,7 @@ func TestExplainWords(t *testing.T) {
 		t.Errorf("where: %q, want %q", got, want)
 	}
 
-	pinned := mover.Explained{Member: m, File: file(now), HDD: 1 << 20, Back: 1 << 20, Pinned: "*.db"}
+	pinned := mover.Explained{Member: m, File: file(now), HDD: 1 << 20, ToSSD: 1 << 20, Pinned: "*.db"}
 	if got, want := nextText(x.verdict(d, pinned)), `brings 1M back to the SSD: pinned by "*.db"`; got != want {
 		t.Errorf("pinned on the HDDs: %q, want %q", got, want)
 	}

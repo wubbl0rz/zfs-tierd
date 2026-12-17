@@ -543,8 +543,8 @@ func nextText(v verdictOf) string {
 		return "stays: " + v.stay + ", changed " + v.when(e.File.Ctime.Local())
 	case v.stay != "":
 		return "stays: " + v.stay
-	case e.Back > 0:
-		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.Back), e.Pinned)
+	case e.ToSSD > 0:
+		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.ToSSD), e.Pinned)
 	case e.SSD == 0 && e.HDD > 0:
 		return "nothing to move: already on the HDDs"
 	}
@@ -619,8 +619,8 @@ func fileAttrs(v verdictOf) []any {
 	if e.Shared > 0 {
 		attrs = append(attrs, "shared", ui.Bytes(e.Shared), "shared_with", e.SharedWith)
 	}
-	if e.Back > 0 {
-		attrs = append(attrs, "back_to_ssd", ui.Bytes(e.Back))
+	if e.ToSSD > 0 {
+		attrs = append(attrs, "to_ssd", ui.Bytes(e.ToSSD))
 	}
 	return attrs
 }
@@ -629,8 +629,8 @@ func fileAttrs(v verdictOf) []any {
 // brought back, shared bytes left behind, a keep entry.
 func extraLines(e mover.Explained, now time.Time) [][2]string {
 	var ls [][2]string
-	if e.Back > 0 && e.Action != "" {
-		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.Back), e.Pinned)})
+	if e.ToSSD > 0 && e.Action != "" {
+		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.ToSSD), e.Pinned)})
 	}
 	if e.Shared > 0 && e.Action == mover.ActMove {
 		what := "snapshot"
@@ -666,7 +666,7 @@ type dirSum struct {
 	size              uint64
 	ssd, hdd, unknown uint64
 	move              mover.Tally
-	back              mover.Tally
+	toSSD             mover.Tally
 	stays             map[string]*stayGroup
 	verbose           bool
 	list              []verdictOf
@@ -719,9 +719,9 @@ func (s *dirSum) add(v verdictOf) {
 		s.move.Files++
 		s.move.Bytes += e.Move
 	}
-	if e.Back > 0 {
-		s.back.Files++
-		s.back.Bytes += e.Back
+	if e.ToSSD > 0 {
+		s.toSSD.Files++
+		s.toSSD.Bytes += e.ToSSD
 	}
 	if v.stay != "" {
 		if s.stays == nil {
@@ -771,8 +771,8 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 		attrs := []any{"path", arg, "dataset", d.Name, "member", it.Member, "files", s.files, "bytes", ui.Bytes(s.size),
 			"on_ssd", ui.Bytes(s.ssd), "on_hdd", ui.Bytes(s.hdd),
 			slog.Group("move", "files", s.move.Files, "bytes", ui.Bytes(s.move.Bytes)), "next_run", next.Format(logx.Minute)}
-		if s.back.Files > 0 {
-			attrs = append(attrs, slog.Group("back_to_ssd", "files", s.back.Files, "bytes", ui.Bytes(s.back.Bytes)))
+		if s.toSSD.Files > 0 {
+			attrs = append(attrs, slog.Group("to_ssd", "files", s.toSSD.Files, "bytes", ui.Bytes(s.toSSD.Bytes)))
 		}
 		if writes != "" {
 			attrs = append(attrs, "new_writes", writes)
@@ -812,9 +812,9 @@ func (x *explainer) showDir(arg string, it mover.TargetItem, d config.Dataset, s
 	} else {
 		lines = append(lines, [2]string{"next run", "nothing to move"})
 	}
-	if s.back.Files > 0 {
+	if s.toSSD.Files > 0 {
 		lines = append(lines, [2]string{"correction", fmt.Sprintf("brings %s of %s back to the SSD (pinned)",
-			ui.Bytes(s.back.Bytes), ui.Plural(s.back.Files, "file"))})
+			ui.Bytes(s.toSSD.Bytes), ui.Plural(s.toSSD.Files, "file"))})
 	}
 	for _, k := range s.stayOrder() {
 		lines = append(lines, [2]string{k, s.stays[k].text(x.now)})
@@ -860,7 +860,7 @@ func shortVerdict(v verdictOf) string {
 		return "stays: " + v.stay + ", moves " + v.when(v.at)
 	case v.stay != "":
 		return "stays: " + v.stay
-	case e.Back > 0:
+	case e.ToSSD > 0:
 		return fmt.Sprintf("back to the SSD: pinned by %q", e.Pinned)
 	case e.HDD > 0:
 		return "on the HDDs"

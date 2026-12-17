@@ -133,7 +133,7 @@ func (r *report) add(d dsRow) {
 }
 
 var actionOrder = map[mover.Action]int{
-	mover.ActMove: 0, mover.ActMoved: 0, mover.ActFailed: 1, mover.ActCorrect: 2, mover.ActCorrected: 2, mover.ActSkip: 3,
+	mover.ActMove: 0, mover.ActMoved: 0, mover.ActFailed: 1, mover.ActToSSD: 2, mover.ActCorrected: 2, mover.ActSkip: 3,
 }
 
 func (r *report) fileTable(list []mover.FileOutcome) {
@@ -151,7 +151,7 @@ func (r *report) fileTable(list []mover.FileOutcome) {
 	// The mover lists each file once (Result.Files).
 	rows := make([][]string, 0, len(list))
 	for _, o := range list {
-		rows = append(rows, []string{string(o.Action), o.Rel, ui.Bytes(uint64(o.Size)), size(o.SSD), o.Reason})
+		rows = append(rows, []string{o.Action.Word(), o.Rel, ui.Bytes(uint64(o.Size)), size(o.SSD), o.Reason})
 	}
 	r.out.NewTable(
 		ui.Col{Name: "ACTION"}, ui.Col{Name: "FILE"}, ui.Col{Name: "SIZE", Right: true},
