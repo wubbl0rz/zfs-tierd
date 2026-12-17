@@ -33,6 +33,16 @@
 - `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
   until then instead of for `min_age`, also with `min_age: 0`.
 
+- `run-once` (also with `--dry-run`) and the daemon's nightly run log
+  what only `check` reported before, with its fix: `special_small_blocks`
+  or recordsize against `ssd_value`, a special vdev not ONLINE, the SSD
+  at its data limit, pool errors that do not stop the run, the feature
+  `physical_rewrite` and `rewrite_flags` the kernel module lacks.
+  The runs, `recover` and the daemon now log at `check`'s level: a
+  window open on a pool not in the config and a tree member `zfs
+  rewrite` cannot process (dedup, checksum, encrypted with -P) are
+  errors; the daemon warns when no dataset is configured.
+
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with
   what the screen shows. `dataset --json`: the configured datasets with

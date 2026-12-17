@@ -307,10 +307,10 @@ func TestRecoverScope(t *testing.T) {
 			t.Fatalf("touched a window outside the scope: %s", c)
 		}
 	}
-	// Windows on pools outside the config: a warning with recover --all.
+	// Windows on pools outside the config: an error with recover --all.
 	buf.Reset()
 	LogUnclosed(log, res.Unclosed[2:3], nil)
-	if want := `level=WARN msg="` + OtherPoolWindowMsg + `" dataset=other/x journal=1048576,local fix="zfs-tierd recover --all"`; !strings.Contains(buf.String(), want) {
+	if want := `level=ERROR msg="` + OtherPoolWindowMsg + `" dataset=other/x journal=1048576,local fix="zfs-tierd recover --all"`; !strings.Contains(buf.String(), want) {
 		t.Errorf("log:\n%s\nwant %s", buf.String(), want)
 	}
 	buf.Reset()

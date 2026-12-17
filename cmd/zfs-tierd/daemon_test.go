@@ -761,7 +761,7 @@ func TestDaemonOff(t *testing.T) {
 	if len(h.emergencies) > 0 || len(h.corrections) > 0 {
 		t.Fatalf("emergency checks %d, corrections %d while off", len(h.emergencies), len(h.corrections))
 	}
-	offLog := `msg="` + config.OffMsg + `" fix="` + config.OffFix + `"`
+	offLog := `level=WARN msg="` + config.OffMsg + `" fix="` + config.OffFix + `"`
 	if n := strings.Count(h.logs.String(), offLog); n != 1 {
 		t.Errorf("off logged %d times, want 1:\n%s", n, h.logs)
 	}

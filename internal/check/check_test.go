@@ -172,8 +172,18 @@ func cfg(t *testing.T, yaml string) *config.Config {
 
 var env = Env{ModuleParam: func(string) (string, error) { return "25", nil }}
 
+// run runs check and fails t for each warning or error the runs do not
+// log (runLogged).
 func run(t *testing.T, f *zfstest.Fake, c *config.Config) *Report {
-	return Run(context.Background(), &zfs.Client{R: f}, c, env)
+	t.Helper()
+	return runEnv(t, f, c, env)
+}
+
+func runEnv(t *testing.T, f *zfstest.Fake, c *config.Config, e Env) *Report {
+	t.Helper()
+	r := Run(context.Background(), &zfs.Client{R: f}, c, e)
+	checkRunLogged(t, f, c, e, r)
+	return r
 }
 
 // find returns the first finding whose message contains msg.
@@ -356,7 +366,7 @@ func TestRunInProgress(t *testing.T) {
 	}
 	e := env
 	e.Running = func() (int, bool) { return 4242, true }
-	r := Run(context.Background(), &zfs.Client{R: setup()}, c, e)
+	r := runEnv(t, setup(), c, e)
 	if r.Warnings() != 0 || r.Errors() != 0 || find(r, "window open: new writes") != nil || find(r, "unfinished night") != nil {
 		t.Fatalf("run in progress reported as a problem:\n%s", dump(r))
 	}
@@ -365,7 +375,7 @@ func TestRunInProgress(t *testing.T) {
 	}
 	// Without a run the same state is a crash.
 	e.Running = func() (int, bool) { return 0, false }
-	r = Run(context.Background(), &zfs.Client{R: setup()}, c, e)
+	r = runEnv(t, setup(), c, e)
 	if fd := find(r, "window open: new writes"); fd == nil || fd.Level != slog.LevelWarn || find(r, "unfinished night") == nil {
 		t.Fatalf("crash not reported:\n%s", dump(r))
 	}
@@ -719,7 +729,7 @@ func TestOpenFilesBlindAndKernelShares(t *testing.T) {
 	e.KernelShares = func() []scan.KernelShare {
 		return []scan.KernelShare{{Server: scan.ServerNFSv3, Path: "/tiertest/data/nfs"}}
 	}
-	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
+	r := runEnv(t, healthy(t), cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
 	b := find(r, scan.BlindMsg)
 	if b == nil || b.Level != slog.LevelError || b.Msg != scan.BlindMsg+": CAP_LEASE is missing" || len(b.Fix) != 1 {
 		t.Errorf("blind: %+v\n%s", b, dump(r))
@@ -736,7 +746,7 @@ func TestOpenFilesBlindAndKernelShares(t *testing.T) {
 func TestOpenat2Blocked(t *testing.T) {
 	e := env
 	e.Openat2 = func() error { return &scan.Openat2Error{Cause: "ENOSYS: function not implemented"} }
-	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
+	r := runEnv(t, healthy(t), cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
 	o := find(r, scan.Openat2Msg)
 	if o == nil || o.Level != slog.LevelError || o.Msg != scan.Openat2Msg+": ENOSYS: function not implemented" ||
 		!slices.Equal(o.Fix, []string{scan.Openat2Fix}) {
@@ -750,7 +760,7 @@ func TestCapsMissing(t *testing.T) {
 	e := env
 	e.CapsAccess = func() error { return &scan.CapsError{Cause: "CAP_SYS_ADMIN is missing"} }
 	e.FownerAccess = func() bool { return false }
-	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
+	r := runEnv(t, healthy(t), cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
 	c := find(r, scan.CapsMsg)
 	if c == nil || c.Level != slog.LevelError || c.Msg != scan.CapsMsg+": CAP_SYS_ADMIN is missing" ||
 		!slices.Equal(c.Fix, []string{scan.CapsFix}) {
@@ -786,13 +796,13 @@ func TestCheckOff(t *testing.T) {
 func TestSendBlind(t *testing.T) {
 	e := env
 	e.SendAccess = func() bool { return false }
-	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
+	r := runEnv(t, healthy(t), cfg(t, "datasets:\n  - name: tiertest/data\n"), e)
 	w := find(r, scan.SendBlindMsg)
 	if w == nil || w.Level != slog.LevelWarn || !slices.Equal(w.Fix, []string{scan.SendBlindFix}) {
 		t.Errorf("send blind: %+v\n%s", w, dump(r))
 	}
 	e.SendAccess = func() bool { return true }
-	if w := find(Run(context.Background(), &zfs.Client{R: healthy(t)}, cfg(t, "datasets:\n  - name: tiertest/data\n"), e), scan.SendBlindMsg); w != nil {
+	if w := find(runEnv(t, healthy(t), cfg(t, "datasets:\n  - name: tiertest/data\n"), e), scan.SendBlindMsg); w != nil {
 		t.Errorf("warned with CAP_SYS_PTRACE: %+v", w)
 	}
 }
@@ -880,7 +890,7 @@ func TestGuestStorage(t *testing.T) {
 	e := env
 	e.PVERoot = t.TempDir()
 	c := cfg(t, "datasets:\n  - name: tiertest/data\n")
-	if find(Run(context.Background(), &zfs.Client{R: healthy(t)}, c, e), mover.GuestStorageMsg) != nil {
+	if find(runEnv(t, healthy(t), c, e), mover.GuestStorageMsg) != nil {
 		t.Fatal("warning without Proxmox")
 	}
 	dir := filepath.Join(e.PVERoot, "etc/pve/lxc")
@@ -893,7 +903,7 @@ func TestGuestStorage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "101.conf"), []byte("hostname: web\nrootfs: tank-ct:subvol-101-disk-0,size=8G\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := Run(context.Background(), &zfs.Client{R: healthy(t)}, c, e)
+	r := runEnv(t, healthy(t), c, e)
 	f := find(r, mover.GuestStorageMsg)
 	if f == nil || f.Level != slog.LevelWarn || f.Scope != "tiertest/data" ||
 		!strings.HasSuffix(f.Msg, ": storage tank-ct (zfspool, pool tiertest/data)") || len(f.Fix) != 0 {

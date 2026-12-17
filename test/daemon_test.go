@@ -298,7 +298,7 @@ func TestDaemonRecoverLoop(t *testing.T) {
 	run(t, "zfs", "set", "zfs-tierd:window=1048576,local", "special_small_blocks=0", other)
 	d.waitFor(t, "closed window left open by a crash", ds, 15*time.Second)
 	expectClosed(t, ds)
-	if w := d.waitFor(t, zfs.OtherPoolWindowMsg, other, 10*time.Second); w.str("level") != "WARN" || w.str("fix") != zfs.OtherPoolFix {
+	if w := d.waitFor(t, zfs.OtherPoolWindowMsg, other, 10*time.Second); w.str("level") != "ERROR" || w.str("fix") != zfs.OtherPoolFix {
 		t.Errorf("window on another pool: %v", w)
 	}
 	if _, src := prop(t, other, "zfs-tierd:window"); src != "local" {

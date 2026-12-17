@@ -141,6 +141,14 @@ func TestPlanSafety(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
 	}
+	// A refused member is an error, like in check.
+	var logs bytes.Buffer
+	env.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	env.LogPlan(context.Background(), p)
+	if w := `level=ERROR msg="tree member skipped" dataset=tiertest/s member=tiertest/s/dd reason="dedup=on: zfs rewrite has no effect"`; !strings.Contains(logs.String(), w) {
+		t.Errorf("log lacks %q:\n%s", w, logs.String())
+	}
+	env.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	env.Safety.Physical = "on"
 	p, err = env.MakePlan(context.Background(), d, []string{ds})

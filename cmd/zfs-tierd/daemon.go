@@ -329,8 +329,8 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 }
 
 // logOff is logged by the daemon at its start and at every reload
-// while no dataset is configured.
-func (d *daemon) logOff() { d.log.Info(config.OffMsg, "fix", config.OffFix) }
+// while no dataset is configured, a warning like check's.
+func (d *daemon) logOff() { d.log.Warn(config.OffMsg, "fix", config.OffFix) }
 
 // scope returns what recover may close: the windows of the datasets of
 // cfg, all (nil) without a config or without datasets (a window left
