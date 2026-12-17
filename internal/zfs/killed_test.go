@@ -200,8 +200,9 @@ func TestStreamEndedEarly(t *testing.T) {
 	}
 	err := ExecRunner{}.Stream(context.Background(), read, "sh", "-c", "echo 'zdb: cannot open pool' >&2; exit 3")
 	var ce *CmdError
-	if !errors.As(err, &ce) || !strings.Contains(err.Error(), `exit status 3 (output ended after 0 lines): zdb: cannot open pool`) {
-		t.Errorf("failed zdb: %T %v", err, err)
+	if !errors.As(err, &ce) || err.Error() != "sh: zdb: cannot open pool" ||
+		ce.LogDetails()[1].String() != "exit=3 (output ended after 0 lines)" {
+		t.Errorf("failed zdb: %T %v %v", err, err, ce.LogDetails())
 	}
 	err = ExecRunner{}.Stream(context.Background(), read, "sh", "-c", "echo warning >&2")
 	var fe *FormatError

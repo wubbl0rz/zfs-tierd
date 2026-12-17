@@ -61,6 +61,10 @@
 - `zfs-tierd --help` lists the commands in groups: Set up, Day to day,
   Other.
 
+- A failed `zfs`, `zpool` or `zdb` reads as the tool's own message:
+  `zfs: cannot open 'tank/x': dataset does not exist`. `--debug` adds
+  the command line and exit status (`command=`, `exit=`).
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

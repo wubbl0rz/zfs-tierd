@@ -5,6 +5,7 @@ package logx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -77,15 +78,74 @@ func New(f *os.File, format string, level slog.Level) (*slog.Logger, error) {
 		if Journald(f) {
 			opts.ReplaceAttr = dropTime
 		}
-		return slog.New(slog.NewTextHandler(f, opts)), nil
+		return slog.New(detailHandler{slog.NewTextHandler(f, opts)}), nil
 	case Pretty:
 		return slog.New(NewPretty(f, level, isTerminal(f) && os.Getenv("NO_COLOR") == "")), nil
 	case Text:
-		return slog.New(slog.NewTextHandler(f, opts)), nil
+		return slog.New(detailHandler{slog.NewTextHandler(f, opts)}), nil
 	case JSON:
-		return slog.New(slog.NewJSONHandler(f, opts)), nil
+		return slog.New(detailHandler{slog.NewJSONHandler(f, opts)}), nil
 	}
 	return nil, fmt.Errorf("unknown log format %q (auto, pretty, text, json)", format)
+}
+
+// Detailer is an error with details for debugging, such as the command
+// line and exit status of a failed tool. They are logged as attributes
+// next to the error, at debug level only: the error's text stays short.
+type Detailer interface {
+	LogDetails() []slog.Attr
+}
+
+// details returns r with the details of its error attributes added when
+// debug is on: key "err" gets them as they are, "open_err" as
+// "open_command", any other key K as "K_command".
+func details(r slog.Record, debug bool) slog.Record {
+	if !debug {
+		return r
+	}
+	var add []slog.Attr
+	r.Attrs(func(a slog.Attr) bool {
+		v := a.Value.Resolve()
+		if v.Kind() != slog.KindAny {
+			return true
+		}
+		err, ok := v.Any().(error)
+		var d Detailer
+		if !ok || !errors.As(err, &d) {
+			return true
+		}
+		prefix := strings.TrimSuffix(a.Key, "err")
+		if prefix == a.Key {
+			prefix += "_"
+		}
+		for _, x := range d.LogDetails() {
+			x.Key = prefix + x.Key
+			add = append(add, x)
+		}
+		return true
+	})
+	if len(add) == 0 {
+		return r
+	}
+	r = r.Clone()
+	r.AddAttrs(add...)
+	return r
+}
+
+// detailHandler adds the details of errors (details) to the records of
+// a text or JSON handler.
+type detailHandler struct{ slog.Handler }
+
+func (h detailHandler) Handle(ctx context.Context, r slog.Record) error {
+	return h.Handler.Handle(ctx, details(r, h.Enabled(ctx, slog.LevelDebug)))
+}
+
+func (h detailHandler) WithAttrs(as []slog.Attr) slog.Handler {
+	return detailHandler{h.Handler.WithAttrs(as)}
+}
+
+func (h detailHandler) WithGroup(name string) slog.Handler {
+	return detailHandler{h.Handler.WithGroup(name)}
 }
 
 func isTerminal(f *os.File) bool {
@@ -183,6 +243,7 @@ func (h *PrettyHandler) paint(code, s string) string {
 }
 
 func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
+	r = details(r, h.level <= slog.LevelDebug)
 	attrs := append([]slog.Attr{}, h.attrs...)
 	var own []slog.Attr
 	r.Attrs(func(a slog.Attr) bool { own = append(own, a); return true })

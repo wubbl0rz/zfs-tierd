@@ -39,11 +39,43 @@ type CmdError struct {
 	Stderr string
 }
 
+// Error is "TOOL: STDERR" for a tool that exited with a message
+// (command and exit status: LogDetails). A tool that was killed, timed
+// out or did not start keeps the command and the cause in the text.
 func (e *CmdError) Error() string {
+	if e.Stderr != "" && !e.abnormal() {
+		tool, _, _ := strings.Cut(e.Cmd, " ")
+		tool = filepath.Base(tool)
+		msg := oneLine(e.Stderr)
+		if strings.HasPrefix(msg, tool+": ") { // zdb names itself
+			return msg
+		}
+		return tool + ": " + msg
+	}
 	if e.Stderr != "" {
 		return fmt.Sprintf("%s: %v: %s", e.Cmd, e.Err, e.Stderr)
 	}
 	return fmt.Sprintf("%s: %v", e.Cmd, e.Err)
+}
+
+// abnormal reports whether the tool did not end with an exit status of
+// its own: killed by a signal, stopped by the context, or not started.
+func (e *CmdError) abnormal() bool {
+	var ee *exec.ExitError
+	if errors.As(e.Err, &ee) {
+		return ee.ExitCode() < 0 // signalled
+	}
+	// A context error or a start failure; test fakes say "exit status N".
+	return !strings.HasPrefix(e.Err.Error(), "exit status ")
+}
+
+// LogDetails are the command and its exit status, logged next to the
+// error at debug level (logx).
+func (e *CmdError) LogDetails() []slog.Attr {
+	return []slog.Attr{
+		slog.String("command", e.Cmd),
+		slog.String("exit", strings.TrimPrefix(e.Err.Error(), "exit status ")),
+	}
 }
 
 func (e *CmdError) Unwrap() error { return e.Err }
