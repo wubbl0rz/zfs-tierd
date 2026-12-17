@@ -69,11 +69,11 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			for _, pd := range plans {
 				s := &pd.p.Selection
 				row := dsRow{Name: pd.d.Name, Status: "ready", Numbers: true, Files: len(s.Move), Bytes: mover.Bytes(s.Move),
-					Correct: len(s.Correct), Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
+					ToSSD: len(s.Correct), Skipped: s.SkippedCount(), Skips: s.SkippedWords(),
 					Filesystems:    len(pd.p.Members),
 					SkippedMembers: pd.p.SkippedMembers, Outcomes: pd.p.Outcomes()}
 				if target.To == mover.ToSSD {
-					row.Files, row.Bytes, row.Correct = len(s.Correct), mover.Bytes(s.Correct), 0
+					row.Files, row.Bytes, row.ToSSD = len(s.Correct), mover.Bytes(s.Correct), 0
 				}
 				rep.add(row)
 			}

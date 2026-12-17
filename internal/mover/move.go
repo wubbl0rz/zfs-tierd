@@ -579,7 +579,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		slog.Group("windows", "count", len(res.Windows), "open_time", res.OpenTime.Round(time.Millisecond),
 			"run_time", e.Now().Sub(runStart).Round(time.Second)),
 		slog.Group("skipped", skippedDone...),
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
+		slog.Group("to_ssd", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
 	}
 	if res.Stopped != "" {
 		done = append([]any{"stopped", res.Stopped}, done...)

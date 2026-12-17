@@ -22,7 +22,7 @@ type dsRow struct {
 	Numbers bool // planned or run: the number columns are filled
 	Files   int
 	Bytes   uint64
-	Correct int
+	ToSSD   int
 	Skipped int
 	// Skips splits Skipped by reason (mover.Reason.Word).
 	Skips    map[string]int
@@ -45,7 +45,7 @@ type report struct {
 	deferred [][]string
 	files    int
 	bytes    uint64
-	correct  int
+	toSSD    int
 	skips    map[string]int
 }
 
@@ -58,7 +58,7 @@ func newReport(out *ui.Out, cfg *config.Config, run bool) *report {
 		{Name: "DATASET", Width: w},
 		{Name: "FILES", Width: 5, Right: true},
 		{Name: "SIZE", Width: 9, Right: true},
-		{Name: "CORRECT", Right: true},
+		{Name: "TO SSD", Right: true},
 		{Name: "SKIPPED", Right: true},
 	}
 	if run {
@@ -98,10 +98,10 @@ func (r *report) add(d dsRow) {
 	r.out.Progress("")
 	cells := []string{d.Name, "", "", "", ""}
 	if d.Numbers {
-		cells = []string{d.Name, count(d.Files), size(d.Bytes), count(d.Correct), count(d.Skipped)}
+		cells = []string{d.Name, count(d.Files), size(d.Bytes), count(d.ToSSD), count(d.Skipped)}
 		r.files += d.Files
 		r.bytes += d.Bytes
-		r.correct += d.Correct
+		r.toSSD += d.ToSSD
 		for why, n := range d.Skips {
 			if r.skips == nil {
 				r.skips = map[string]int{}
@@ -204,12 +204,12 @@ func skipsNote(skips map[string]int) string {
 func (r *report) summary(elapsed time.Duration) string {
 	if !r.run {
 		switch {
-		case r.files > 0 && r.correct > 0:
-			return fmt.Sprintf("would move %s, %s, correct %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes), ui.Plural(r.correct, "file"))
+		case r.files > 0 && r.toSSD > 0:
+			return fmt.Sprintf("would move %s, %s to the HDDs, %s back to the SSD", ui.Plural(r.files, "file"), ui.Bytes(r.bytes), ui.Plural(r.toSSD, "file"))
 		case r.files > 0:
 			return fmt.Sprintf("would move %s, %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes))
-		case r.correct > 0:
-			return "nothing to move, would correct " + ui.Plural(r.correct, "file")
+		case r.toSSD > 0:
+			return "nothing to move, would bring " + ui.Plural(r.toSSD, "file") + " back to the SSD"
 		}
 		return "nothing to move"
 	}
@@ -217,8 +217,8 @@ func (r *report) summary(elapsed time.Duration) string {
 	if r.files > 0 {
 		s = fmt.Sprintf("moved %s, %s in %s", ui.Plural(r.files, "file"), ui.Bytes(r.bytes), ui.Duration(elapsed))
 	}
-	if r.correct > 0 {
-		s += ", corrected " + ui.Plural(r.correct, "file")
+	if r.toSSD > 0 {
+		s += ", " + ui.Plural(r.toSSD, "file") + " back to the SSD"
 	}
 	return s
 }

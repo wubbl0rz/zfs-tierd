@@ -156,7 +156,7 @@ signal), stdout stays empty; the exit status is the same as without
     "exit_code": 0,
     "moved_files": 1203,
     "moved_bytes": 12884901888,
-    "corrected_files": 0,
+    "to_ssd_files": 0,
     "skipped": 101,
     "warnings": 0,
     "errors": 0
@@ -200,7 +200,7 @@ signal), stdout stays empty; the exit status is the same as without
 - `last_run` (`null` if none) and `runs[]` (with `--days N`, else `[]`):
   `kind` (`night`, `emergency`, `manual`), `pools`, `started`, `ended`,
   `duration_seconds`, `result` (see [Results](#results)), `exit_code`,
-  `moved_files`, `moved_bytes`, `corrected_files`, `skipped`,
+  `moved_files`, `moved_bytes`, `to_ssd_files`, `skipped`,
   `warnings`, `errors`.
 - `daemon`: `unit` (systemd knows `zfs-tierd.service`), its
   `unit_state` (`active`, `inactive`, `failed`, ...) and `status_text`;

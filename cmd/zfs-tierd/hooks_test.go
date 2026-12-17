@@ -28,7 +28,7 @@ func hookScript(t *testing.T) (script, out string) {
 	body := `#!/bin/sh
 echo "hook=$ZFS_TIERD_HOOK kind=$ZFS_TIERD_KIND command=$ZFS_TIERD_COMMAND status=$ZFS_TIERD_STATUS` +
 		` exit=$ZFS_TIERD_EXIT_CODE moved=$ZFS_TIERD_MOVED_FILES bytes=$ZFS_TIERD_MOVED_BYTES` +
-		` corrected=$ZFS_TIERD_CORRECTED_FILES skipped=$ZFS_TIERD_SKIPPED_FILES warnings=$ZFS_TIERD_WARNINGS` +
+		` to_ssd=$ZFS_TIERD_TO_SSD_FILES skipped=$ZFS_TIERD_SKIPPED_FILES warnings=$ZFS_TIERD_WARNINGS` +
 		` errors=$ZFS_TIERD_ERRORS pools=$(echo $ZFS_TIERD_POOLS)` +
 		` datasets=$(echo $ZFS_TIERD_DATASETS | tr ' ' ,)" >> ` + out + "\n"
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
@@ -70,10 +70,10 @@ func TestRunSumResult(t *testing.T) {
 		result string
 		want   string
 	}{
-		{"ok", 0, 2, false, false, 0, runlog.ResultOK, "status=ok exit=0 moved=2 bytes=2048 corrected=3 skipped=1 warnings=1 errors=0"},
-		{"partial", 1, 2, false, false, 1, runlog.ResultPartial, "status=partial exit=1 moved=2 bytes=2048 corrected=3 skipped=1 warnings=1 errors=1"},
-		{"failed", 1, 0, false, false, 2, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 corrected=0 skipped=0 warnings=1 errors=2"},
-		{"failed without an error line", 1, 0, false, false, 0, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 corrected=0 skipped=0 warnings=1 errors=1"},
+		{"ok", 0, 2, false, false, 0, runlog.ResultOK, "status=ok exit=0 moved=2 bytes=2048 to_ssd=3 skipped=1 warnings=1 errors=0"},
+		{"partial", 1, 2, false, false, 1, runlog.ResultPartial, "status=partial exit=1 moved=2 bytes=2048 to_ssd=3 skipped=1 warnings=1 errors=1"},
+		{"failed", 1, 0, false, false, 2, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 to_ssd=0 skipped=0 warnings=1 errors=2"},
+		{"failed without an error line", 1, 0, false, false, 0, runlog.ResultFailed, "status=failed exit=1 moved=0 bytes=0 to_ssd=0 skipped=0 warnings=1 errors=1"},
 		{"window end", 0, 2, true, false, 0, runlog.ResultStopped, "status=stopped exit=0 moved=2"},
 		{"signal", 1, 0, false, true, 0, runlog.ResultStopped, "status=stopped exit=1 moved=0"},
 	} {
@@ -84,7 +84,7 @@ func TestRunSumResult(t *testing.T) {
 		ctx, cancel := context.WithCancel(ctx)
 		s.begin(ctx, cfg, nil)
 		if tc.moved > 0 {
-			summaryOf(ctx).add(dsRow{Status: "done", Files: tc.moved, Bytes: 2048, Correct: 3, Skipped: 1})
+			summaryOf(ctx).add(dsRow{Status: "done", Files: tc.moved, Bytes: 2048, ToSSD: 3, Skipped: 1})
 		}
 		if tc.cut {
 			summaryOf(ctx).add(dsRow{Status: "stopped"})
@@ -102,7 +102,7 @@ func TestRunSumResult(t *testing.T) {
 		if len(lines) != 2 {
 			t.Fatalf("%s: hook calls %q\n%s", tc.name, lines, &logs)
 		}
-		if want := "hook=before kind=night command=daemon status= exit= moved= bytes= corrected= skipped= warnings= errors=" +
+		if want := "hook=before kind=night command=daemon status= exit= moved= bytes= to_ssd= skipped= warnings= errors=" +
 			" pools=tiertest-scrub datasets=tiertest-scrub/data"; lines[0] != want {
 			t.Errorf("%s: before got\n%s\nwant\n%s", tc.name, lines[0], want)
 		}
@@ -115,8 +115,8 @@ func TestRunSumResult(t *testing.T) {
 			t.Fatalf("%s: runs %+v, err %v", tc.name, runs, err)
 		}
 		r := runs[0]
-		got := fmt.Sprintf("status=%s exit=%d moved=%d bytes=%d corrected=%d skipped=%d warnings=%d errors=%d",
-			r.Result, r.ExitCode, r.Files, r.Bytes, r.Corrected, r.Skipped, r.Warnings, r.Errors)
+		got := fmt.Sprintf("status=%s exit=%d moved=%d bytes=%d to_ssd=%d skipped=%d warnings=%d errors=%d",
+			r.Result, r.ExitCode, r.Files, r.Bytes, r.ToSSD, r.Skipped, r.Warnings, r.Errors)
 		if r.Result != tc.result || !strings.Contains(lines[1], " "+got+" ") || r.Kind != runlog.KindNight ||
 			r.Command != "daemon" || !slices.Equal(r.Pools, []string{"tiertest-scrub"}) || r.Ended.Before(r.Started) {
 			t.Errorf("%s: history %+v\nhook %s", tc.name, r, lines[1])

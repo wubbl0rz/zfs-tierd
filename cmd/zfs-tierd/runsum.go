@@ -53,7 +53,7 @@ func (s *runSum) add(row dsRow) {
 	}
 	s.run.Files += row.Files
 	s.run.Bytes += row.Bytes
-	s.run.Corrected += row.Correct
+	s.run.ToSSD += row.ToSSD
 	s.run.Skipped += row.Skipped
 	if row.Status == "stopped" {
 		s.cut = true
@@ -144,15 +144,15 @@ func (s *runSum) vars(hook string, run runlog.Run) map[string]string {
 		return v
 	}
 	for k, x := range map[string]string{
-		"STATUS":          run.Result,
-		"EXIT_CODE":       strconv.Itoa(run.ExitCode),
-		"MOVED_FILES":     strconv.Itoa(run.Files),
-		"MOVED_BYTES":     strconv.FormatUint(run.Bytes, 10),
-		"CORRECTED_FILES": strconv.Itoa(run.Corrected),
-		"SKIPPED_FILES":   strconv.Itoa(run.Skipped),
-		"WARNINGS":        strconv.Itoa(run.Warnings),
-		"ERRORS":          strconv.Itoa(run.Errors),
-		"DURATION":        strconv.Itoa(int(run.Duration().Seconds())),
+		"STATUS":        run.Result,
+		"EXIT_CODE":     strconv.Itoa(run.ExitCode),
+		"MOVED_FILES":   strconv.Itoa(run.Files),
+		"MOVED_BYTES":   strconv.FormatUint(run.Bytes, 10),
+		"TO_SSD_FILES":  strconv.Itoa(run.ToSSD),
+		"SKIPPED_FILES": strconv.Itoa(run.Skipped),
+		"WARNINGS":      strconv.Itoa(run.Warnings),
+		"ERRORS":        strconv.Itoa(run.Errors),
+		"DURATION":      strconv.Itoa(int(run.Duration().Seconds())),
 	} {
 		v[k] = x
 	}

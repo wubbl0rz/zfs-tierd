@@ -59,9 +59,9 @@ type Run struct {
 	ExitCode int       `json:"exit_code"`
 	Files    int       `json:"moved_files"`
 	Bytes    uint64    `json:"moved_bytes"`
-	// Corrected counts the files brought back to the SSD.
-	Corrected int `json:"corrected_files"`
-	Skipped   int `json:"skipped"`
+	// ToSSD counts the files brought back to the SSD.
+	ToSSD   int `json:"to_ssd_files"`
+	Skipped int `json:"skipped"`
 	// Warnings and Errors count the WARN and ERROR lines the run logged;
 	// a failed run has at least one error.
 	Warnings int `json:"warnings"`

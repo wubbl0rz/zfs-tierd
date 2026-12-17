@@ -217,7 +217,7 @@ func TestDryDocRows(t *testing.T) {
 	sel := &mover.Selection{Skipped: map[mover.Reason]*mover.Tally{
 		mover.SkipYoung: {Files: 101, Bytes: 5 << 20}, mover.SkipInMetadata: {Files: 2}, mover.SkipPinned: {},
 	}}
-	d.add(dsRow{Name: "tank/data", Status: "ready", Numbers: true, Files: 3, Bytes: 3 << 20, Correct: 1, Skipped: 103,
+	d.add(dsRow{Name: "tank/data", Status: "ready", Numbers: true, Files: 3, Bytes: 3 << 20, ToSSD: 1, Skipped: 103,
 		Filesystems: 2, SkippedMembers: []mover.SkippedMember{{Name: "tank/data/x", Status: "unmounted", Reason: "not mounted", Fix: "zfs mount tank/data/x"}},
 		Outcomes: []mover.FileOutcome{
 			{Rel: "b", Size: 10, SSD: 10, Action: mover.ActSkip, Reason: mover.SkipYoung.Word()},
@@ -241,7 +241,7 @@ func TestDryDocRows(t *testing.T) {
 		"datasets.0.detail":                   nil,
 		"datasets.0.move_files":               3.0,
 		"datasets.0.move_bytes":               3.0 * (1 << 20),
-		"datasets.0.correct_files":            1.0,
+		"datasets.0.to_ssd_files":             1.0,
 		"datasets.0.skipped_files":            103.0,
 		"datasets.0.skipped.0.reason":         "younger_than_min_age",
 		"datasets.0.skipped.0.files":          101.0,
@@ -272,7 +272,7 @@ func TestDryDocRows(t *testing.T) {
 		"datasets.3.status":                   "disabled",
 		"total.move_files":                    3.0,
 		"total.move_bytes":                    3.0 * (1 << 20),
-		"total.correct_files":                 1.0,
+		"total.to_ssd_files":                  1.0,
 		"total.skipped_files":                 103.0,
 	})
 	if n := len(jsonAt(t, m, "datasets.0.skipped").([]any)); n != 2 {
@@ -385,19 +385,19 @@ func TestJSONFieldNames(t *testing.T) {
 			pools.emergency_runs.started pools.emergency_runs.ended pools.emergency_runs.fill_before_percent
 			pools.emergency_runs.fill_after_percent pools.emergency_runs.moved_bytes pools.emergency_runs.outcome
 			emergency_days last_run last_run.kind last_run.pools last_run.started last_run.ended last_run.duration_seconds
-			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.corrected_files
+			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.to_ssd_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
 			daemon.running daemon.pid daemon.fix daemon.config_invalid_since run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
 			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
-			runs.exit_code runs.moved_files runs.moved_bytes runs.corrected_files runs.skipped runs.warnings runs.errors`},
+			runs.exit_code runs.moved_files runs.moved_bytes runs.to_ssd_files runs.skipped runs.warnings runs.errors`},
 		{dryDoc{}, `version time min_age_override_seconds datasets datasets.dataset datasets.status datasets.detail
-			datasets.move_files datasets.move_bytes datasets.correct_files datasets.skipped_files datasets.skipped
+			datasets.move_files datasets.move_bytes datasets.to_ssd_files datasets.skipped_files datasets.skipped
 			datasets.skipped.reason datasets.skipped.files datasets.skipped.ssd_bytes datasets.filesystems
 			datasets.skipped_members datasets.skipped_members.name datasets.skipped_members.status
 			datasets.skipped_members.detail datasets.skipped_members.fix datasets.files datasets.files.path
 			datasets.files.action datasets.files.reason datasets.files.size_bytes datasets.files.ssd_bytes
-			total total.move_files total.move_bytes total.correct_files total.skipped_files`},
+			total total.move_files total.move_bytes total.to_ssd_files total.skipped_files`},
 		{datasetDoc{}, `version time config_path config_exists datasets datasets.dataset datasets.enabled
 			datasets.ssd_value_bytes datasets.min_age_seconds datasets.min_size_bytes datasets.max_size_bytes
 			datasets.pinned datasets.snapshot_shared datasets.filesystems datasets.reason datasets.fixes pool_findings

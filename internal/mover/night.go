@@ -272,7 +272,7 @@ func (e *Env) CorrectPending(ctx context.Context, d config.Dataset, configured [
 		res.Stopped = "unfinished"
 	}
 	e.Log.Info("correction of the unfinished night done", "dataset", d.Name,
-		slog.Group("corrected", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
+		slog.Group("to_ssd", "files", res.Corrected.Files, "bytes", ui.Bytes(res.Corrected.Bytes)),
 		"finished", finished)
 	return res, nil
 }

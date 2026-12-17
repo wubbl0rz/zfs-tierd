@@ -1290,7 +1290,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 		"members", len(p.Members),
 		"already_on_hdd", s.OnHDD.Files,
 		slog.Group("move", "files", len(s.Move), "bytes", ui.Bytes(Bytes(s.Move)), "whole", whole, "partial", partial),
-		slog.Group("correct", "files", len(s.Correct), "bytes", ui.Bytes(Bytes(s.Correct))),
+		slog.Group("to_ssd", "files", len(s.Correct), "bytes", ui.Bytes(Bytes(s.Correct))),
 		slog.Group("skipped", skipped...),
 		slog.Group("kept_shared", shared...),
 		slog.Group("durations", "inventory", p.InventoryTime.Round(time.Millisecond), "scan", p.ScanTime.Round(time.Millisecond)),

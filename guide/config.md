@@ -301,7 +301,7 @@ Only `after`:
 - `ZFS_TIERD_EXIT_CODE`: `0` or `1`, run-once's exit status unless
   stopped;
 - `ZFS_TIERD_MOVED_FILES`, `ZFS_TIERD_MOVED_BYTES`: moved to the HDDs;
-- `ZFS_TIERD_CORRECTED_FILES`: brought back to the SSD;
+- `ZFS_TIERD_TO_SSD_FILES`: brought back to the SSD;
 - `ZFS_TIERD_SKIPPED_FILES`: files skipped;
 - `ZFS_TIERD_WARNINGS`, `ZFS_TIERD_ERRORS`: WARN and ERROR lines of
   the run; a failed run has at least one error;
