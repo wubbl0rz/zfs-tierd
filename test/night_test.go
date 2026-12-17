@@ -142,11 +142,11 @@ func TestCrashCorrectionPass(t *testing.T) {
 		t.Errorf("pending: %v", pend)
 	}
 	done := r.must(t, "correction of the unfinished night done")
-	if done.num("corrected.files") != 2 || done["finished"] != true {
+	if done.num("to_ssd.files") != 2 || done["finished"] != true {
 		t.Errorf("correction pass: %v", done)
 	}
 	// The pass came first: the plan finds nothing left to correct.
-	if p := r.must(t, "plan"); p.num("correct.files") != 0 {
+	if p := r.must(t, "plan"); p.num("to_ssd.files") != 0 {
 		t.Errorf("plan after the pass: %v", p)
 	}
 	for _, f := range []string{"db/pinned.tmp", "new.bin"} {
@@ -212,7 +212,7 @@ func TestWindowBlocksFollowFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = runOnce(t, config(t, ds, "    rules:\n      min_age: 1h\n"))
-	if p := r.must(t, "plan"); p.num("correct.files") != 0 {
+	if p := r.must(t, "plan"); p.num("to_ssd.files") != 0 {
 		t.Errorf("young file pulled back: %v", p)
 	}
 	if n := hddBytes(t, ds, mp+"/renamed.bin"); n != oldHDD {

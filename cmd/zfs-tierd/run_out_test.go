@@ -31,9 +31,9 @@ func TestReportDryRun(t *testing.T) {
 	r.add(dsRow{Name: "tiertest/enc", Status: "locked"})
 	r.finish(0)
 	want := "" +
-		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      3      1.50G        -        2            3  ready\n" +
-		"tiertest/enc       -          -        -        -            -  locked\n" +
+		"DATASET        FILES       SIZE  TO SSD  SKIPPED  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      3      1.50G       -        2            3  ready\n" +
+		"tiertest/enc       -          -       -        -            -  locked\n" +
 		"\n" +
 		"would move 3 files, 1.50G\n"
 	if buf.String() != want {
@@ -66,15 +66,15 @@ func TestReportRunOnce(t *testing.T) {
 	var buf bytes.Buffer
 	r := newReport(ui.New(&buf, &buf, false, false, false), testCfg, true)
 	r.add(dsRow{Name: "tiertest/data", Status: "done", Numbers: true, Files: 3, Bytes: 1536 * mib,
-		Correct: 1, Skipped: 2, Windows: 41, Duration: 124 * time.Second, Filesystems: 1})
+		ToSSD: 1, Skipped: 2, Windows: 41, Duration: 124 * time.Second, Filesystems: 1})
 	r.add(dsRow{Name: "tiertest/enc", Status: "locked"})
 	r.finish(124 * time.Second)
 	want := "" +
-		"DATASET        FILES       SIZE  CORRECT  SKIPPED  WINDOWS  DURATION  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      3      1.50G        1        2       41  2m04s               1  done\n" +
-		"tiertest/enc       -          -        -        -        -  -                   -  locked\n" +
+		"DATASET        FILES       SIZE  TO SSD  SKIPPED  WINDOWS  DURATION  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      3      1.50G       1        2       41  2m04s               1  done\n" +
+		"tiertest/enc       -          -       -        -        -  -                   -  locked\n" +
 		"\n" +
-		"moved 3 files, 1.50G in 2m04s, corrected 1 file\n"
+		"moved 3 files, 1.50G in 2m04s, 1 file back to the SSD\n"
 	if buf.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
 	}
@@ -83,7 +83,7 @@ func TestReportRunOnce(t *testing.T) {
 func TestReportVerbose(t *testing.T) {
 	var buf bytes.Buffer
 	r := newReport(ui.New(&buf, &buf, false, false, true), testCfg, false)
-	r.add(dsRow{Name: "tiertest/data", Status: "ready", Numbers: true, Files: 1, Bytes: 4 * mib, Correct: 1, Skipped: 1, Filesystems: 2,
+	r.add(dsRow{Name: "tiertest/data", Status: "ready", Numbers: true, Files: 1, Bytes: 4 * mib, ToSSD: 1, Skipped: 1, Filesystems: 2,
 		SkippedMembers: []mover.SkippedMember{{Name: "tiertest/data/locked", Reason: "locked"}},
 		Outcomes: []mover.FileOutcome{
 			{Rel: "z/skip.bin", Size: 12 * mib, SSD: 12 * mib, Action: mover.ActSkip, Reason: "pinned"},
@@ -102,11 +102,11 @@ func TestReportVerbose(t *testing.T) {
 		"correct  inbox/scan.pdf              2M       -  window\n" +
 		"skip     z/skip.bin                 12M     12M  pinned\n" +
 		"\n" +
-		"DATASET        FILES       SIZE  CORRECT  SKIPPED  FILESYSTEMS  STATUS\n" +
-		"tiertest/data      1         4M        1        1            2  ready\n" +
-		"tiertest/enc       -          -        -        -            -  locked\n" +
+		"DATASET        FILES       SIZE  TO SSD  SKIPPED  FILESYSTEMS  STATUS\n" +
+		"tiertest/data      1         4M       1        1            2  ready\n" +
+		"tiertest/enc       -          -       -        -            -  locked\n" +
 		"\n" +
-		"would move 1 file, 4M, correct 1 file\n"
+		"would move 1 file, 4M to the HDDs, 1 file back to the SSD\n"
 	if buf.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", buf.String(), want)
 	}
@@ -114,17 +114,17 @@ func TestReportVerbose(t *testing.T) {
 
 func TestSummary(t *testing.T) {
 	for _, tc := range []struct {
-		run            bool
-		files, correct int
-		want           string
+		run          bool
+		files, toSSD int
+		want         string
 	}{
 		{false, 0, 0, "nothing to move"},
-		{false, 0, 2, "nothing to move, would correct 2 files"},
+		{false, 0, 2, "nothing to move, would bring 2 files back to the SSD"},
 		{true, 0, 0, "nothing to move"},
-		{true, 0, 1, "nothing to move, corrected 1 file"},
+		{true, 0, 1, "nothing to move, 1 file back to the SSD"},
 		{true, 1, 0, "moved 1 file, 1M in 41s"},
 	} {
-		r := &report{run: tc.run, files: tc.files, correct: tc.correct, bytes: uint64(tc.files) * mib}
+		r := &report{run: tc.run, files: tc.files, toSSD: tc.toSSD, bytes: uint64(tc.files) * mib}
 		if got := r.summary(41 * time.Second); got != tc.want {
 			t.Errorf("%+v: %q", tc, got)
 		}

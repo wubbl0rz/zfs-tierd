@@ -62,7 +62,7 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 `run-once --dry-run` plans every enabled dataset and shows what a run
 would do now: per dataset the files and bytes to move to the HDDs, to
-correct back to the SSD, and skipped. A line below the table groups the
+bring back to the SSD, and skipped. A line below the table groups the
 skipped files by reason, e.g. `skipped: 101 young, 2 in metadata`;
 `-v` lists every file with its reason. It takes as long as a night's
 planning (`zdb` inventory).
@@ -117,7 +117,7 @@ signal), stdout stays empty; the exit status is the same as without
       "detail": null,
       "move_files": 3,
       "move_bytes": 3221225472,
-      "correct_files": 0,
+      "to_ssd_files": 0,
       "skipped_files": 103,
       "skipped": [
         {"reason": "younger_than_min_age", "files": 101, "ssd_bytes": 529530880},
@@ -133,7 +133,7 @@ signal), stdout stays empty; the exit status is the same as without
       "detail": "pool DEGRADED",
       "move_files": 0,
       "move_bytes": 0,
-      "correct_files": 0,
+      "to_ssd_files": 0,
       "skipped_files": 0,
       "skipped": [],
       "filesystems": 0,
@@ -141,15 +141,15 @@ signal), stdout stays empty; the exit status is the same as without
       "files": []
     }
   ],
-  "total": {"move_files": 3, "move_bytes": 3221225472, "correct_files": 0, "skipped_files": 103}
+  "total": {"move_files": 3, "move_bytes": 3221225472, "to_ssd_files": 0, "skipped_files": 103}
 }
 ```
 
 - `min_age_override_seconds`: `--min-age`, `null` without.
 - `datasets[]`, in config order: `status` is `ready` (files to move or
-  correct), `ok` (nothing to do), `disabled`, `failed`, `stopped`, or
-  why it is skipped (`skipped`, `unmounted`, `locked`, `readonly`, ...);
-  `detail` the reason in words (not stable), or `null`.
+  to bring back to the SSD), `ok` (nothing to do), `disabled`, `failed`,
+  `stopped`, or why it is skipped (`skipped`, `unmounted`, `locked`,
+  `readonly`, ...); `detail` the reason in words (not stable), or `null`.
 - `skipped[]`: per reason key (table above) the files and their bytes
   on the SSD, most files first.
 - `skipped_members[]`: tree members left out: `name`, `status`,

@@ -190,7 +190,7 @@ func TestTreeChildWritesCorrected(t *testing.T) {
 		t.Fatalf("run-once: %s", r.raw)
 	}
 	done := r.must(t, "mover done")
-	if done.num("windows.count") < 5 || done.num("corrected.files") == 0 {
+	if done.num("windows.count") < 5 || done.num("to_ssd.files") == 0 {
 		t.Fatalf("expected several windows and corrections: %v", done)
 	}
 	bad := 0
@@ -204,7 +204,7 @@ func TestTreeChildWritesCorrected(t *testing.T) {
 		t.Errorf("big.bin: %s", pl)
 	}
 	t.Logf("%d files written into the child, %d windows, %d corrected, %d misplaced", n.Load(),
-		done.num("windows.count"), done.num("corrected.files"), bad)
+		done.num("windows.count"), done.num("to_ssd.files"), bad)
 }
 
 // A configured dataset inside another configured dataset's tree: check

@@ -78,7 +78,7 @@ type runDoc struct {
 	ExitCode        int      `json:"exit_code"`
 	MovedFiles      int      `json:"moved_files"`
 	MovedBytes      uint64   `json:"moved_bytes"`
-	CorrectedFiles  int      `json:"corrected_files"`
+	ToSSDFiles      int      `json:"to_ssd_files"`
 	Skipped         int      `json:"skipped"`
 	Warnings        int      `json:"warnings"`
 	Errors          int      `json:"errors"`
@@ -211,6 +211,6 @@ func (ps poolStatus) doc() poolDoc {
 func runDocOf(r runlog.Run) runDoc {
 	return runDoc{Kind: r.Kind, Pools: nonNil(r.Pools), Started: jsonTime(r.Started), Ended: jsonTime(r.Ended),
 		DurationSeconds: jsonSeconds(r.Duration()), Result: r.Result, ExitCode: r.ExitCode,
-		MovedFiles: r.Files, MovedBytes: r.Bytes, CorrectedFiles: r.Corrected, Skipped: r.Skipped,
+		MovedFiles: r.Files, MovedBytes: r.Bytes, ToSSDFiles: r.ToSSD, Skipped: r.Skipped,
 		Warnings: r.Warnings, Errors: r.Errors}
 }
