@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"zfs-tierd/internal/runlog"
 )
 
 // script writes an executable shell script into a new temp dir.
@@ -226,5 +229,37 @@ func TestCounter(t *testing.T) {
 	log.Error("e")
 	if w, e := c.Counts(); w != 2 || e != 1 {
 		t.Errorf("counts %d %d", w, e)
+	}
+}
+
+// The messages of warnings and errors, each once: scoped by the
+// dataset or pool (also from With), the error and the fix apart.
+func TestCounterProblems(t *testing.T) {
+	c := NewCounter(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	log := slog.New(c)
+	log.Info("info")
+	log.Warn("open window", "dataset", "tank/data", "fix", "zfs-tierd recover")
+	log.Warn("open window", "dataset", "tank/data", "fix", "zfs-tierd recover")
+	log.With("pool", "tank").Error("cannot read", "err", errors.New("boom"))
+	log.Warn("plain")
+	for range runlog.MaxProblems {
+		log.Warn("more")
+		log.Warn("other")
+	}
+	want := []runlog.Problem{
+		{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"},
+		{Level: "error", Message: "tank: cannot read", Err: "boom"},
+		{Level: "warn", Message: "plain"},
+		{Level: "warn", Message: "more"},
+		{Level: "warn", Message: "other"},
+	}
+	if got := c.Problems(); !slices.Equal(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+	for i := range runlog.MaxProblems {
+		log.Warn("w" + strconv.Itoa(i))
+	}
+	if n := len(c.Problems()); n != runlog.MaxProblems {
+		t.Errorf("%d problems kept, want %d", n, runlog.MaxProblems)
 	}
 }

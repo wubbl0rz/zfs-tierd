@@ -17,8 +17,9 @@ change to the pool or the config. It reads no files; it checks:
 - OpenZFS (2.4.1 or newer) and the `zfs rewrite` flags it supports;
 - the pool: health, the special vdev's redundancy, vdev layout, open
   windows, an unfinished night;
-- the SSDs: fill (`SSD FILL`, in percent of the data limit like
-  `status` and `emergency.start_at`), wear and projected life, fill
+- the SSDs: fill (`SSD FILL`, used of the data limit with the percent,
+  `101M of 2.91G (3%)`, like `status`; `emergency.start_at` takes the
+  same percent), wear and projected life, fill
   trend, frequent emergency runs;
 - every configured dataset tree: `special_small_blocks` against
   `ssd_value` and recordsize, keys, mounts, snapshots, clones, zvols,
@@ -112,6 +113,8 @@ signal), stdout stays empty; the exit status is the same as without
       "type": "pool",
       "special": "mirror",
       "fill_percent": 41.7,
+      "ssd_used_bytes": 44023414784,
+      "data_limit_bytes": 105553116266,
       "special_small_blocks_bytes": null,
       "filesystems": null,
       "status": "warning"
@@ -121,6 +124,8 @@ signal), stdout stays empty; the exit status is the same as without
       "type": "dataset",
       "special": null,
       "fill_percent": null,
+      "ssd_used_bytes": null,
+      "data_limit_bytes": null,
       "special_small_blocks_bytes": 1048576,
       "filesystems": 3,
       "status": "ok"
@@ -160,7 +165,8 @@ signal), stdout stays empty; the exit status is the same as without
 - `files_scanned`: true with `--full`.
 - `rows[]`: the table: `name`, `type` (`pool`, `dataset`), `special`
   (the special vdev types, `none` without one), `fill_percent` (of the
-  data limit), `special_small_blocks_bytes`, `filesystems` of a
+  data limit), `ssd_used_bytes`, `data_limit_bytes` (`null` for a
+  dataset), `special_small_blocks_bytes`, `filesystems` of a
   dataset's tree, `status` (`ok`, `warning`, `error`, `disabled`).
 - `findings[]`: every finding, also those only the log shows (INFO):
   `level` (`info`, `warn`, `error`), `scope` (the pool or dataset,

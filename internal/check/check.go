@@ -56,12 +56,13 @@ type Row struct {
 	Name    string
 	Type    string // "pool" or "dataset"
 	Special string // pool: special vdev type(s), "none" if missing
-	Fill    string // pool: special vdev fill, e.g. "12%"
+	Fill    string // pool: special vdev fill, e.g. "101M of 2.91G (3%)"
 	SSB     string // dataset: special_small_blocks, e.g. "1M"
-	// FillPct and SSBBytes are Fill and SSB as numbers (--json), nil if
-	// unknown.
-	FillPct  *float64
-	SSBBytes *uint64
+	// FillPct, FillUsed, FillLimit and SSBBytes are Fill and SSB as
+	// numbers (--json), nil if unknown.
+	FillPct             *float64
+	FillUsed, FillLimit *uint64
+	SSBBytes            *uint64
 	// Filesystems is the number of filesystems in the dataset's tree, 0
 	// if unknown.
 	Filesystems int
@@ -564,8 +565,8 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	pi.space = mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam))
 	if pi.space.DataLimit() > 0 {
 		// Of the data limit, like status and emergency.start_at.
-		fill := emergency.FillPct(pi.space)
-		row.Fill, row.FillPct = fmt.Sprintf("%.0f%%", fill), &fill
+		fill, used, limit := emergency.FillPct(pi.space), pi.space.Alloc, pi.space.DataLimit()
+		row.Fill, row.FillPct, row.FillUsed, row.FillLimit = ui.Fill(used, limit), &fill, &used, &limit
 	}
 	checkFill(pool, pi.space, r)
 

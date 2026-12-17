@@ -36,3 +36,12 @@ func Prop(n uint64) string {
 	}
 	return Bytes(n)
 }
+
+// Fill writes used of size with the percentage: "101M of 2.91G (3%)".
+// A size of 0 is "-".
+func Fill(used, size uint64) string {
+	if size == 0 {
+		return "-"
+	}
+	return Bytes(used) + " of " + Bytes(size) + " (" + strconv.FormatFloat(float64(used)*100/float64(size), 'f', 0, 64) + "%)"
+}

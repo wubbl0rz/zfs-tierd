@@ -133,10 +133,11 @@ func TestConfigJSON(t *testing.T) {
 // The check report as a document: header, rows in numbers, every
 // finding with level, scope and fixes, the counts.
 func TestCheckDoc(t *testing.T) {
-	p, c, fill, ssb := true, false, 41.66, uint64(1<<20)
+	p, c, fill, ssb, used, limit := true, false, 41.66, uint64(1<<20), uint64(41<<30), uint64(100<<30)
 	r := &check.Report{Userland: "2.4.4", Kmod: "2.4.4", RewriteP: &p, RewriteC: &c,
 		Rows: []check.Row{
-			{Name: "tank", Type: "pool", Special: "mirror", Fill: "42%", FillPct: &fill, Status: "warning"},
+			{Name: "tank", Type: "pool", Special: "mirror", Fill: "41G of 100G (42%)", FillPct: &fill, FillUsed: &used,
+				FillLimit: &limit, Status: "warning"},
 			{Name: "tank/data", Type: "dataset", SSB: "1M", SSBBytes: &ssb, Filesystems: 3, Status: "error"},
 		},
 		Findings: []check.Finding{
@@ -162,11 +163,15 @@ func TestCheckDoc(t *testing.T) {
 		"rows.0.type":                       "pool",
 		"rows.0.special":                    "mirror",
 		"rows.0.fill_percent":               41.7,
+		"rows.0.ssd_used_bytes":             float64(41 << 30),
+		"rows.0.data_limit_bytes":           float64(100 << 30),
 		"rows.0.special_small_blocks_bytes": nil,
 		"rows.0.filesystems":                nil,
 		"rows.0.status":                     "warning",
 		"rows.1.special":                    nil,
 		"rows.1.fill_percent":               nil,
+		"rows.1.ssd_used_bytes":             nil,
+		"rows.1.data_limit_bytes":           nil,
 		"rows.1.special_small_blocks_bytes": float64(1 << 20),
 		"rows.1.filesystems":                3.0,
 		"rows.1.status":                     "error",
