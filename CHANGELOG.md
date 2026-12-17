@@ -27,6 +27,9 @@
   `back_to_ssd` is `to_ssd`.
   Runs recorded before show no count of files back to the SSD.
 
+- `zfs-tierd --help` lists the commands in groups: Set up, Day to day,
+  Other.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

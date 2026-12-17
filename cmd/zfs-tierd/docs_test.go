@@ -88,9 +88,14 @@ func synopsisBlock(usage []string) string {
 // overviewBlock lists the commands and global flags for guide/README.md.
 func overviewBlock() string {
 	var b strings.Builder
-	b.WriteString("## Commands\n\n")
-	for _, c := range commands {
-		fmt.Fprintf(&b, "- [`%s`](%s.md): %s\n", c.name, c.name, c.short)
+	b.WriteString("## Commands\n")
+	for _, g := range groups {
+		b.WriteString("\n### " + g + "\n\n")
+		for _, c := range commands {
+			if c.group == g {
+				fmt.Fprintf(&b, "- [`%s`](%s.md): %s\n", c.name, c.name, c.short)
+			}
+		}
 	}
 	b.WriteString("\n## Global flags\n\nThey go before or after the command.\n\n")
 	mdFlags(&b, globalFlags)
@@ -361,11 +366,12 @@ func manLink(dest string) (man, url string) {
 	return "", dest
 }
 
-// Every --help is short: at most 24 lines for zfs-tierd --help and 20
+// Every --help is short: at most 48 lines for zfs-tierd --help and 24
 // for a command, of at most 80 columns, placeholders in upper case, 1–3
 // examples per command.
 func TestHelpShape(t *testing.T) {
-	texts := map[string]string{"zfs-tierd --help": usageText()}
+	const general = "zfs-tierd --help"
+	texts := map[string]string{general: usageText()}
 	for _, c := range allCommands() {
 		texts["zfs-tierd "+c.fullName()+" --help"] = c.helpText()
 		if n := len(c.examples); n < 1 || n > 3 {
@@ -375,7 +381,11 @@ func TestHelpShape(t *testing.T) {
 	placeholder := regexp.MustCompile(`<[a-z|]+>|\[[a-z]+[ .]`)
 	for name, text := range texts {
 		lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-		if limit := 24; len(lines) > limit {
+		limit := 24
+		if name == general {
+			limit = 48
+		}
+		if len(lines) > limit {
 			t.Errorf("%s: %d lines, want at most %d:\n%s", name, len(lines), limit, text)
 		}
 		for _, l := range lines {
@@ -388,6 +398,25 @@ func TestHelpShape(t *testing.T) {
 		}
 		if m := placeholder.FindString(text); m != "" {
 			t.Errorf("%s: placeholder %q, write it in upper case (PATH, DATASET)", name, m)
+		}
+	}
+}
+
+// Every command is in a group of the general help, so a new one is
+// listed; subcommands are not.
+func TestCommandGroups(t *testing.T) {
+	for _, c := range allCommands() {
+		switch {
+		case c.parent == nil && !slices.Contains(groups, c.group):
+			t.Errorf("%s: group %q, want one of %q", c.name, c.group, groups)
+		case c.parent != nil && c.group != "":
+			t.Errorf("%s: subcommand with group %q", c.fullName(), c.group)
+		}
+	}
+	u := usageText()
+	for _, c := range commands {
+		if !strings.Contains(u, "\n  "+c.name+" ") {
+			t.Errorf("zfs-tierd --help does not list %s:\n%s", c.name, u)
 		}
 	}
 }

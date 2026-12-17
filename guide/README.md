@@ -35,14 +35,22 @@ imports the pool (not in a container).
 <!-- BEGIN GENERATED commands: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Commands
 
+### Set up
+
 - [`dataset`](dataset.md): show, add or remove the datasets to tier
 - [`config`](config.md): show the global options, edit the config, get or set options
 - [`check`](check.md): check pools and datasets, print the fixes
+
+### Day to day
+
 - [`status`](status.md): show the SSD fill, the last run and the daemon
-- [`daemon`](daemon.md): run the mover every night (systemd service)
+- [`explain`](explain.md): say why files are on the SSD or the HDDs
 - [`run-once`](run-once.md): run the nightly mover now (all datasets, by the rules)
 - [`move`](move.md): move paths or a dataset now, ignoring the schedule and min_age
-- [`explain`](explain.md): say why files are on the SSD or the HDDs
+
+### Other
+
+- [`daemon`](daemon.md): run the mover every night (systemd service)
 - [`recover`](recover.md): close windows left open by a crash
 - [`completion`](completion.md): print a shell completion script
 - [`help`](help.md): show this help, a command's help or the guide pages
@@ -130,7 +138,7 @@ writable by others; otherwise every command refuses them
 
 [zfs-tierd dataset](dataset.md), [zfs-tierd config](config.md),
 [zfs-tierd check](check.md), [zfs-tierd status](status.md),
-[zfs-tierd daemon](daemon.md),
-[zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
+[zfs-tierd explain](explain.md), [zfs-tierd run-once](run-once.md),
+[zfs-tierd move](move.md), [zfs-tierd daemon](daemon.md),
 [zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
 [zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).
