@@ -239,7 +239,7 @@ func TestStatusConfigInvalid(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	statusShortWith(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)), &buf, statusCfg(t), src, now)
-	if w := "tank: SSD 30%, no run yet, next Thu 17 Dec 02:00, config invalid\n"; buf.String() != w {
+	if w := "tank: SSD 30%, HDDs 20%, no run yet, next Thu 17 Dec 02:00, config invalid\n"; buf.String() != w {
 		t.Errorf("short: %q, want %q", buf.String(), w)
 	}
 	buf.Reset()

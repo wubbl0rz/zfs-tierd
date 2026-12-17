@@ -44,31 +44,31 @@ func TestStatusShort(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := fakeSources()
-	src.special = func(_ context.Context, pool string) (mover.Special, error) {
+	src.space = func(_ context.Context, pool string) (poolSpace, error) {
 		if pool == "fast" {
-			return mover.Special{Size: 100 * gib, Alloc: 62 * gib}, nil
+			return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 62 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 		}
-		return mover.Special{Size: 100 * gib, Alloc: 30 * gib}, nil
+		return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 	}
 	src.systemd = func(context.Context) (map[string]string, error) {
 		return parseShow([]byte("LoadState=loaded\nActiveState=active\nStatusText=idle, next run 02:00\n")), nil
 	}
 	got, logs, code := runShort(t, cfg, src, now)
-	want := "tank: SSD 30%, last run ok 41G, next Thu 17 Dec 02:00\n" +
-		"fast: SSD 62%, last run ok 41G, next Thu 17 Dec 02:00\n"
+	want := "tank: SSD 30%, HDDs 20%, last run ok 41G, next Thu 17 Dec 02:00\n" +
+		"fast: SSD 62%, HDDs 20%, last run ok 41G, next Thu 17 Dec 02:00\n"
 	if code != 0 || got != want || logs != "" {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s\nlogs:\n%s", code, got, want, logs)
 	}
 
 	// Inside the window, and with a run in progress.
 	in := time.Date(2026, 12, 17, 3, 0, 0, 0, time.UTC)
-	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, last run ok 41G, in the schedule until 06:00\n"+
-		"fast: SSD 62%, last run ok 41G, in the schedule until 06:00\n" {
+	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, HDDs 20%, last run ok 41G, in the schedule until 06:00\n"+
+		"fast: SSD 62%, HDDs 20%, last run ok 41G, in the schedule until 06:00\n" {
 		t.Errorf("in the schedule:\n%s", got)
 	}
 	src.holder = func(p string) (int, bool) { return 42, p == src.lockPath }
-	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, last run ok 41G, run in progress\n"+
-		"fast: SSD 62%, last run ok 41G, run in progress\n" {
+	if got, _, _ := runShort(t, cfg, src, in); got != "tank: SSD 30%, HDDs 20%, last run ok 41G, run in progress\n"+
+		"fast: SSD 62%, HDDs 20%, last run ok 41G, run in progress\n" {
 		t.Errorf("run in progress:\n%s", got)
 	}
 }
@@ -95,11 +95,11 @@ func TestStatusShortTrouble(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := fakeSources()
-	src.special = func(_ context.Context, pool string) (mover.Special, error) {
+	src.space = func(_ context.Context, pool string) (poolSpace, error) {
 		if pool == "fast" {
-			return mover.Special{Size: 100 * gib, Alloc: 97 * gib}, nil
+			return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 97 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 		}
-		return mover.Special{Size: 100 * gib, Alloc: 30 * gib}, nil
+		return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 	}
 	src.systemd = func(context.Context) (map[string]string, error) {
 		return parseShow([]byte("LoadState=loaded\nActiveState=failed\nStatusText=\n")), nil
@@ -112,8 +112,8 @@ func TestStatusShortTrouble(t *testing.T) {
 		return nil, nil
 	}
 	got, _, code := runShort(t, cfg, src, now)
-	want := "tank: SSD 30%, last run failed, daemon failed, open window\n" +
-		"fast: SSD 97%, full, last run failed, daemon failed, correction marker\n"
+	want := "tank: SSD 30%, HDDs 20%, last run failed, daemon failed, open window\n" +
+		"fast: SSD 97%, full, HDDs 20%, last run failed, daemon failed, correction marker\n"
 	if code != 0 || got != want {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s", code, got, want)
 	}
@@ -127,18 +127,18 @@ func TestStatusShortUnreadableState(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := fakeSources()
-	src.special = func(_ context.Context, pool string) (mover.Special, error) {
+	src.space = func(_ context.Context, pool string) (poolSpace, error) {
 		if pool == "fast" {
-			return mover.Special{}, nil
+			return poolSpace{ssd: mover.Special{}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 		}
-		return mover.Special{Size: 100 * gib, Alloc: 30 * gib}, nil
+		return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 	}
 	src.systemd = func(context.Context) (map[string]string, error) {
 		return parseShow([]byte("LoadState=loaded\nActiveState=inactive\nStatusText=\n")), nil
 	}
 	got, logs, code := runShort(t, cfg, src, now)
-	want := "tank: SSD 30%, no run yet, daemon not running, state unreadable\n" +
-		"fast: no SSD, no run yet, daemon not running, state unreadable\n"
+	want := "tank: SSD 30%, HDDs 20%, no run yet, daemon not running, state unreadable\n" +
+		"fast: no SSD, HDDs 20%, no run yet, daemon not running, state unreadable\n"
 	if code != 1 || got != want || !strings.Contains(logs, `msg="cannot read the state"`) {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s\nlogs:\n%s", code, got, want, logs)
 	}

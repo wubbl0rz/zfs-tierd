@@ -43,7 +43,7 @@ imports the pool (not in a container).
 
 ### Day to day
 
-- [`status`](status.md): show the SSD fill, the last run and the daemon
+- [`status`](status.md): show SSD and HDD fill, data per dataset, runs, problems, daemon
 - [`explain`](explain.md): say why files are on the SSD or the HDDs
 - [`run-once`](run-once.md): run the nightly mover now (all datasets, by the rules)
 - [`move`](move.md): move paths or a dataset now, ignoring the schedule and min_age
@@ -108,8 +108,8 @@ systemctl enable --now zfs-tierd
   default (`zfs-tierd --help` shows it); `--config PATH`.
 - The state directory (`--state-dir DIR`), next to the binary by
   default: `pool-health.json`, `night-POOL.jsonl`, `open-files.json`,
-  `keep.json`, `emergency.json`, `runs.jsonl`. `--config` alone does
-  not move it.
+  `keep.json`, `emergency.json`, `runs.jsonl`, `problems.json`.
+  `--config` alone does not move it.
 - `/run/zfs-tierd.lock` (mover) and `/run/zfs-tierd-daemon.lock`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
 

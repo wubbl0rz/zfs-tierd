@@ -667,6 +667,10 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		row.Status = "skipped: SSD full"
 	}
 	summaryOf(ctx).add(row)
+	if r.target == nil {
+		ssd, hdd := placedAfter(p.Selection.SSDBytes, p.Selection.HDDBytes, res.Moved.Bytes, res.Corrected.Bytes)
+		summaryOf(ctx).place(d.Name, ssd, hdd)
+	}
 	if errors.Is(err, mover.ErrCloseWindow) {
 		showProgress(out, "")
 		log.Error(abortMsg(err), "dataset", d.Name, "err", err)
@@ -692,6 +696,16 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	}
 	r.rep.add(row)
 	return false
+}
+
+// placedAfter is where the data of a dataset is after a run: the
+// plan's bytes on the SSD and the HDDs with moved bytes gone to the
+// HDDs and back bytes to the SSD.
+func placedAfter(ssd, hdd, moved, back uint64) (uint64, uint64) {
+	moved = min(moved, ssd)
+	ssd, hdd = ssd-moved, hdd+moved
+	back = min(back, hdd)
+	return ssd + back, hdd - back
 }
 
 // finish logs "run finished" with the run's result and totals (from the

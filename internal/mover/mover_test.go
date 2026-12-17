@@ -365,3 +365,23 @@ func TestSelectUnrewritable(t *testing.T) {
 		t.Errorf("text %q", txt)
 	}
 }
+
+// SSDBytes and HDDBytes count every file, moved or skipped: a file the
+// inventory left out as all on the HDDs by its size, one inside block
+// pointers on the SSD.
+func TestSelectPlacedBytes(t *testing.T) {
+	files := map[uint64]fileSpec{
+		1: {paths: []string{"a"}, size: 2 * M, ext: []zfs.Extent{ssd(0, 2*M)}},
+		2: {paths: []string{"b"}, size: 3 * M, ext: []zfs.Extent{hdd(0, M), ssd(M, 2*M)}},
+		3: {paths: []string{"young"}, size: M, mtime: now, ext: []zfs.Extent{ssd(0, M)}},
+		4: {paths: []string{"done"}, size: 5 * M, noInv: true},
+		5: {paths: []string{"tiny"}, size: 60, embedded: true},
+	}
+	in := input(config.Rules{MinAge: config.Duration(time.Hour)}, nil, files)
+	i, _ := in.Tree.Index(4)
+	in.HDDOnly.set(i)
+	s := Select(in)
+	if s.SSDBytes != 5*M+60 || s.HDDBytes != 6*M {
+		t.Errorf("SSD %d, HDD %d; want %d, %d", s.SSDBytes, s.HDDBytes, 5*M+60, 6*M)
+	}
+}

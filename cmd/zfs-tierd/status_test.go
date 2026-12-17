@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -33,12 +34,13 @@ func statusCfg(t *testing.T) *config.Config {
 	return cfg
 }
 
-// fakeSources: tank's SSD 100 GiB with 30 GiB used (no reserve), no
-// systemd, no locks held, no windows or markers.
+// fakeSources: tank's SSD 100 GiB with 30 GiB used (no reserve), its
+// HDDs 1000 GiB with 200 GiB used, no systemd, no locks held, no
+// windows or markers.
 func fakeSources() statusSources {
 	return statusSources{
-		special: func(context.Context, string) (mover.Special, error) {
-			return mover.Special{Size: 100 * gib, Alloc: 30 * gib}, nil
+		space: func(context.Context, string) (poolSpace, error) {
+			return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
 		},
 		windows:  func(context.Context) ([]zfs.OpenWindow, error) { return nil, nil },
 		markers:  func(context.Context, string) ([]zfs.Marked, error) { return nil, nil },
@@ -70,13 +72,17 @@ func TestStatusFresh(t *testing.T) {
 		return parseShow([]byte("LoadState=not-found\nActiveState=inactive\nStatusText=\n")), nil
 	}
 	got, code := runStatus(t, statusCfg(t), src, 0, now)
-	want := `POOL  SSD FILL         WRITES/DAY            ROOM        SSD FULL  EMERGENCY RUNS (7D)
-tank  30% of 100G  after 2 nights  after 2 nights  after 3 nights  none
+	want := `POOL  SSD FILL           HDD FILL             WRITES/DAY  ROOM  SSD FULL  EMERGENCY RUNS (7D)
+tank  30G of 100G (30%)  200G of 1000G (20%)           -     -         -  none
+forecast:  needs nightly runs
+
+DATASET      ON SSD    ON HDD
+tank/data         -         -
+tank/old   disabled  disabled
 
 last run:  no run recorded yet
 daemon:    not running, no zfs-tierd.service
 schedule:  02:00-06:00, next Wed 16 Dec 02:00
-datasets:  2 (1 disabled)
 `
 	if code != 0 || got != want {
 		t.Errorf("code %d, got:\n%s\nwant:\n%s", code, got, want)
@@ -126,13 +132,16 @@ func TestStatusRuns(t *testing.T) {
 		return []zfs.Marked{{Dataset: "tank/data/child"}}, nil
 	}
 	got, code := runStatus(t, cfg, src, 7, now)
-	want := `POOL  SSD FILL     WRITES/DAY      ROOM     SSD FULL  EMERGENCY RUNS (7D)
-tank  30% of 100G       15.0G  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 done
+	want := `POOL  SSD FILL           HDD FILL             WRITES/DAY      ROOM     SSD FULL  EMERGENCY RUNS (7D)
+tank  30G of 100G (30%)  200G of 1000G (20%)       15.0G  3.3 days  in ~10 days  1, last Tue 15 Dec 10:00 done
+
+DATASET      ON SSD    ON HDD
+tank/data         -         -
+tank/old   disabled  disabled
 
 last run:           emergency tank, Tue 15 Dec 10:00, 1m30s: partial, moved 1234 files (40G), 12 skipped, 1 error
 daemon:             active: idle, next run 02:00
 schedule:           02:00-06:00, next Wed 16 Dec 02:00
-datasets:           2 (1 disabled)
 open window:        tank/data
   zfs-tierd recover
 correction marker:  tank/data/child
@@ -162,7 +171,10 @@ func TestStatusLog(t *testing.T) {
 		t.Errorf("code %d", code)
 	}
 	for _, want := range []string{
-		`level=INFO msg="SSD fill" pool=tank fill="30% of 100G" writes_per_day="after 2 nights" room="after 2 nights" ssd_full="after 3 nights" emergency_runs=0 emergency_days=1`,
+		`level=INFO msg="SSD fill" pool=tank fill="30G of 100G (30%)" hdd_fill="200G of 1000G (20%)" emergency_runs=0 emergency_days=1`,
+		`level=INFO msg=forecast forecast="needs nightly runs"`,
+		`level=INFO msg=dataset dataset=tank/data enabled=yes` + "\n",
+		`level=INFO msg=dataset dataset=tank/old enabled=no` + "\n",
 		`level=INFO msg="last run" kind=night started="2026-12-15 02:00:00+00:00" duration=59m0s result=ok moved_files=2 moved=2K skipped=0 errors=0`,
 		`level=INFO msg=daemon daemon="not running" schedule=02:00-06:00 datasets=2 disabled=1 schedule_end="2026-12-15 06:00+00:00" run_pid=42`,
 		`level=INFO msg=run kind=night`,
@@ -181,7 +193,7 @@ func TestStatusUnreadableState(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, code := runStatus(t, cfg, fakeSources(), 0, now)
-	if code != 1 || !strings.Contains(got, "level=ERROR msg=\"cannot read the state\"") || !strings.Contains(got, "30% of 100G") {
+	if code != 1 || !strings.Contains(got, "level=ERROR msg=\"cannot read the state\"") || !strings.Contains(got, "30G of 100G (30%)") {
 		t.Errorf("code %d:\n%s", code, got)
 	}
 }
@@ -219,8 +231,8 @@ func TestStatusDaysFlag(t *testing.T) {
 	}
 }
 
-// The forecast cells say in words what they wait for: no bare "-"
-// while nightly runs are missing.
+// The forecast cells: "-" while nightly runs are missing
+// (forecastText), else a value or words.
 func TestStatusForecastWords(t *testing.T) {
 	day := 24 * time.Hour
 	for _, c := range []struct {
@@ -229,12 +241,12 @@ func TestStatusForecastWords(t *testing.T) {
 		tr                 emergency.Trend
 		writes, room, full string
 	}{
-		{"no run yet", false, emergency.Trend{}, "after 2 nights", "after 2 nights", "after 3 nights"},
-		{"one night", true, emergency.Trend{Nights: 1, Room: 50 * gib}, "after 1 night", "after 1 night", "after 2 nights"},
+		{"no run yet", false, emergency.Trend{}, "-", "-", "-"},
+		{"one night", true, emergency.Trend{Nights: 1, Room: 50 * gib}, "-", "-", "-"},
 		{"two nights", true, emergency.Trend{Nights: 2, Room: 50 * gib, Span: day, WriteSpan: 20 * time.Hour,
-			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "after 1 night"},
+			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "-"},
 		{"three runs in one day", true, emergency.Trend{Nights: 3, Room: 50 * gib, Span: 12 * time.Hour, WriteSpan: 8 * time.Hour,
-			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "after 2 nights"},
+			PerDay: 10 * gib, RoomDays: 5}, "10G", "5.0 days", "-"},
 		{"not growing", true, emergency.Trend{Nights: 3, Room: 50 * gib, Span: 2 * day, WriteSpan: 40 * time.Hour},
 			"none", "-", "not growing"},
 		{"growing", true, emergency.Trend{Nights: 4, Room: 50 * gib, Span: 3 * day, WriteSpan: 60 * time.Hour,
@@ -359,5 +371,176 @@ func TestStatusKeptUnreadable(t *testing.T) {
 	if code != 0 || strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, `level=WARN msg="`+mover.KeepUnreadableMsg+`"`) ||
 		strings.Contains(got, "kept on SSD") {
 		t.Errorf("code %d:\n%s", code, got)
+	}
+}
+
+// The data of each dataset from the last run that planned it, in
+// config order: a later run without the dataset (or recorded before
+// runs kept it) leaves the numbers as they were; a disabled dataset
+// says so; -v adds the run's start.
+func TestStatusDatasets(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	cfg, err := config.Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/data\n  - name: tank/old\n    enabled: false\n  - name: tank/vm\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.StateDir = t.TempDir()
+	night := now.Add(-10 * time.Hour)
+	for _, r := range []runlog.Run{
+		{Kind: runlog.KindNight, Started: night, Ended: night.Add(time.Hour), Result: runlog.ResultOK,
+			Placed: []runlog.Placed{{Dataset: "tank/data", SSD: 95 << 20, HDD: 800 << 20}, {Dataset: "tank/old", SSD: 1, HDD: 1}}},
+		{Kind: runlog.KindManual, Started: now.Add(-time.Hour), Ended: now.Add(-time.Hour), Result: runlog.ResultOK},
+	} {
+		if err := runlog.Append(cfg.StateDir, r, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := runStatus(t, cfg, fakeSources(), 0, now)
+	want := "\nDATASET      ON SSD    ON HDD\ntank/data       95M      800M\ntank/old   disabled  disabled\ntank/vm           -         -\n\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("want %q in:\n%s", want, got)
+	}
+	got, _ = runStatusV(t, cfg, fakeSources(), 0, true, now)
+	want = "\nDATASET      ON SSD    ON HDD  STARTED\ntank/data       95M      800M  Tue 15 Dec 02:00\n" +
+		"tank/old   disabled  disabled  -\ntank/vm           -         -  -\n\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("-v: want %q in:\n%s", want, got)
+	}
+	var out bytes.Buffer
+	statusJSONWith(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), &out, cfg, fakeSources(), 0, now)
+	var doc struct {
+		Placement []map[string]any `json:"placement"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if p := doc.Placement; len(p) != 3 || p[0]["dataset"] != "tank/data" || p[0]["enabled"] != true ||
+		p[0]["ssd_bytes"] != float64(95<<20) || p[0]["hdd_bytes"] != float64(800<<20) ||
+		p[0]["run_started"] != "2026-12-15T02:00:00Z" || p[1]["dataset"] != "tank/old" || p[1]["enabled"] != false ||
+		p[1]["ssd_bytes"] != nil || p[1]["run_started"] != nil || p[2]["enabled"] != true || p[2]["ssd_bytes"] != nil {
+		t.Errorf("placement %v", p)
+	}
+}
+
+// The problems of the last run: one is shown with its own fix (or
+// status -v), several are counted with status -v as the fix, which
+// lists every message with its fix; none is no line.
+func TestStatusProblems(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	run := time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC)
+	one := runlog.Problems{Kind: runlog.KindNight, Started: run, Warnings: 1,
+		List: []runlog.Problem{{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"}}}
+	two := runlog.Problems{Kind: runlog.KindDryRun, Started: run, Warnings: 2, Errors: 1,
+		List: []runlog.Problem{{Level: "error", Message: "tank: cannot read", Err: "boom"},
+			{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"}}}
+	oneErr := runlog.Problems{Kind: runlog.KindManual, Started: run, Errors: 1,
+		List: []runlog.Problem{{Level: "error", Message: "tank/x: cannot be planned", Err: "no such dataset"}}}
+	for _, c := range []struct {
+		name    string
+		p       *runlog.Problems
+		verbose bool
+		want    string
+	}{
+		{"none", &runlog.Problems{Kind: runlog.KindNight, Started: run}, false,
+			"last run:  no run recorded yet\ndaemon:"},
+		{"one", &one, false,
+			"last run:  no run recorded yet\nproblems:  tank/data: open window, run of Thu 17 Dec 02:00\n  zfs-tierd recover\ndaemon:"},
+		{"one -v", &one, true,
+			"problems:  tank/data: open window, run of Thu 17 Dec 02:00\n  zfs-tierd recover\ndaemon:"},
+		{"several", &two, false,
+			"last run:  no run recorded yet\nproblems:  1 error, 2 warnings, dry run of Thu 17 Dec 02:00\n  zfs-tierd status -v\ndaemon:"},
+		{"several -v", &two, true,
+			"problems:  1 error, 2 warnings, dry run of Thu 17 Dec 02:00\n           tank: cannot read: boom\n" +
+				"           tank/data: open window\n             zfs-tierd recover\ndaemon:"},
+		{"one error", &oneErr, false,
+			"problems:  tank/x: cannot be planned, run of Thu 17 Dec 02:00\n  zfs-tierd status -v\ndaemon:"},
+		{"one error -v", &oneErr, true,
+			"problems:  tank/x: cannot be planned, run of Thu 17 Dec 02:00\n           tank/x: cannot be planned: no such dataset\ndaemon:"},
+	} {
+		cfg := statusCfg(t)
+		if err := runlog.SaveProblems(cfg.StateDir, *c.p); err != nil {
+			t.Fatal(err)
+		}
+		got, code := runStatusV(t, cfg, fakeSources(), 0, c.verbose, now)
+		if code != 0 || !strings.Contains(got, c.want) {
+			t.Errorf("%s: code %d, want %q in:\n%s", c.name, code, c.want, got)
+		}
+		var out bytes.Buffer
+		statusShortWith(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), &out, cfg, fakeSources(), now)
+		short := map[string]string{"none": "no run yet, daemon", "one": "no run yet, 1 warning, daemon",
+			"several": "no run yet, 1 error, 2 warnings, daemon", "one error": "no run yet, 1 error, daemon"}[strings.TrimSuffix(c.name, " -v")]
+		if !strings.Contains(out.String(), short) {
+			t.Errorf("%s: short %q lacks %q", c.name, out.String(), short)
+		}
+	}
+	// No record: no line, and null in --json.
+	got, _ := runStatus(t, statusCfg(t), fakeSources(), 0, now)
+	if strings.Contains(got, "problems") {
+		t.Errorf("no record:\n%s", got)
+	}
+	cfg := statusCfg(t)
+	if err := runlog.SaveProblems(cfg.StateDir, two); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	statusJSONWith(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), &out, cfg, fakeSources(), 0, now)
+	want := `"problems":{"kind":"dry-run","started":"2026-12-17T02:00:00Z","warnings":2,"errors":1,` +
+		`"messages":[{"level":"error","message":"tank: cannot read","error":"boom","fix":null},` +
+		`{"level":"warn","message":"tank/data: open window","error":null,"fix":"zfs-tierd recover"}]}`
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("json lacks %s:\n%s", want, &out)
+	}
+}
+
+// The forecast line: the nightly run after which each column is known,
+// columns known together in one group; without the daemon only that
+// nightly runs are needed; nothing when all are known.
+func TestStatusForecastLine(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	sched := statusCfg(t).Schedule
+	day := 24 * time.Hour
+	for _, c := range []struct {
+		name string
+		has  bool
+		tr   emergency.Trend
+		up   bool
+		want string
+	}{
+		{"no run yet", false, emergency.Trend{}, true,
+			"WRITES/DAY and ROOM from Thu 17 Dec 02:00, SSD FULL from Fri 18 Dec 02:00"},
+		{"no daemon", false, emergency.Trend{}, false, "needs nightly runs"},
+		{"one night", true, emergency.Trend{Nights: 1, Room: 50 * gib}, true,
+			"WRITES/DAY and ROOM from Wed 16 Dec 02:00, SSD FULL from Thu 17 Dec 02:00"},
+		{"two nights", true, emergency.Trend{Nights: 2, Room: 50 * gib, Span: day, WriteSpan: 20 * time.Hour, PerDay: gib}, true,
+			"SSD FULL from Wed 16 Dec 02:00"},
+		{"three in a day", true, emergency.Trend{Nights: 1, Room: 50 * gib, Span: time.Hour}, true,
+			"WRITES/DAY and ROOM from Wed 16 Dec 02:00, SSD FULL from Thu 17 Dec 02:00"},
+		{"full", true, emergency.Trend{Nights: 1}, true, "WRITES/DAY from Wed 16 Dec 02:00"},
+		{"known", true, emergency.Trend{Nights: 3, Room: 50 * gib, Span: 2 * day, WriteSpan: 40 * time.Hour}, true, ""},
+	} {
+		si := &statusInfo{now: now, sched: sched, firstNight: sched.NextStart(now), daemon: daemonState{running: c.up},
+			pools: []poolStatus{{pool: "tank", sp: mover.Special{Size: gib}, trend: c.tr, hasTrend: c.has}}}
+		if got := si.forecastText(); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	// Inside the schedule tonight's run counts until it is recorded.
+	in := time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
+	src := fakeSources()
+	src.systemd = func(context.Context) (map[string]string, error) {
+		return parseShow([]byte("LoadState=loaded\nActiveState=active\nStatusText=moving\n")), nil
+	}
+	cfg := statusCfg(t)
+	got, _ := runStatus(t, cfg, src, 0, in)
+	if want := "\nforecast:  WRITES/DAY and ROOM from Thu 17 Dec 02:00, SSD FULL from Fri 18 Dec 02:00\n"; !strings.Contains(got, want) {
+		t.Errorf("in the schedule: want %q in:\n%s", want, got)
+	}
+	r := runlog.Run{Kind: runlog.KindNight, Started: in.Add(-time.Hour), Ended: in.Add(-time.Minute), Result: runlog.ResultOK}
+	if err := runlog.Append(cfg.StateDir, r, in); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = runStatus(t, cfg, src, 0, in)
+	if want := "\nforecast:  WRITES/DAY and ROOM from Fri 18 Dec 02:00, SSD FULL from Sat 19 Dec 02:00\n"; !strings.Contains(got, want) {
+		t.Errorf("after tonight's run: want %q in:\n%s", want, got)
 	}
 }

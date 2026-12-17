@@ -16,7 +16,7 @@ func TestPrintCheck(t *testing.T) {
 	r := &check.Report{
 		Userland: "2.4.4", Kmod: "2.4.4", RewriteP: &useP,
 		Rows: []check.Row{
-			{Name: "tiertest", Type: "pool", Special: "mirror", Fill: "0%", Status: "ok"},
+			{Name: "tiertest", Type: "pool", Special: "mirror", Fill: "2.04M of 2.91G (0%)", Status: "ok"},
 			{Name: "tiertest/data", Type: "dataset", SSB: "512K", Filesystems: 2, Status: "warning"},
 			{Name: "tiertest/enc", Type: "dataset", SSB: "1M", Status: "warning"},
 		},
@@ -33,10 +33,10 @@ func TestPrintCheck(t *testing.T) {
 	printCheck(ui.New(&buf, &buf, false, false, false), r)
 	want := `OpenZFS 2.4.4, zfs rewrite -P
 
-NAME           TYPE     SPECIAL  SSD FILL  SMALL BLOCKS  FILESYSTEMS  STATUS
-tiertest       pool     mirror   0%        -                       -  ok
-tiertest/data  dataset  -        -         512K                    2  warning
-tiertest/enc   dataset  -        -         1M                      -  warning
+NAME           TYPE     SPECIAL  SSD FILL             SMALL BLOCKS  FILESYSTEMS  STATUS
+tiertest       pool     mirror   2.04M of 2.91G (0%)  -                       -  ok
+tiertest/data  dataset  -        -                    512K                    2  warning
+tiertest/enc   dataset  -        -                    1M                      -  warning
 
 tiertest: note: in a RAIDZ pool the special vdev can never be removed again
 tiertest/data: special_small_blocks is 512K, config says 1M

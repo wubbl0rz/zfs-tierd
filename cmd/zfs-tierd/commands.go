@@ -52,7 +52,7 @@ var (
 	flagTo      = flagSpec{name: "to", arg: "ssd|hdd", desc: "where to move the files (required)", values: "ssd hdd"}
 	flagDataset = flagSpec{name: "dataset", arg: "DATASET", desc: "move a whole filesystem instead of paths", values: "dataset"}
 	flagYes     = flagSpec{name: "yes", desc: "do not ask"}
-	flagDryRun  = flagSpec{name: "dry-run", desc: "show what would move, change nothing"}
+	flagDryRun  = flagSpec{name: "dry-run", desc: "show what would move, change nothing in ZFS"}
 	flagMinAge  = flagSpec{name: "min-age", arg: "DURATION",
 		desc: "min_age of every dataset, this run only (e.g. 2h, 7d, 0)", values: "0 1h 2h 24h 7d"}
 	flagEmergency = flagSpec{name: "emergency", desc: "emergency run: oldest files of pools above stop_at"}
@@ -274,9 +274,11 @@ errors.`,
 	{
 		name:  "status",
 		group: groupDaily,
-		short: "show the SSD fill, the last run and the daemon",
-		long: `Show per pool the SSD fill and when it fills up, the last run, the
-emergency runs, the daemon and the schedule. Change nothing.`,
+		short: "show SSD and HDD fill, data per dataset, runs, problems, daemon",
+		long: `Show per pool the SSD and HDD fill and when the SSD fills up, per
+dataset its data on the SSD and the HDDs, the last run and its
+problems, the emergency runs, the daemon and the schedule. Change
+nothing.`,
 		examples: []string{
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",
@@ -303,7 +305,8 @@ up its files by reason. Take no lock and change nothing.`,
 		short: "run the nightly mover now (all datasets, by the rules)",
 		long: `Move files from the SSD to the HDDs now, until the schedule ends.
 Outside the schedule do nothing without --now. Close crashed windows first.
-With --dry-run, show what a run would move: take no lock, change nothing.`,
+With --dry-run, show what a run would move: take no lock, change nothing
+in ZFS.`,
 		examples: []string{
 			"zfs-tierd run-once --now",
 			"zfs-tierd run-once --now --min-age 2h   # make room on the SSD now",
