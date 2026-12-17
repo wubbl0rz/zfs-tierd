@@ -216,7 +216,7 @@ func TestSelectRecordsSkips(t *testing.T) {
 	}
 	p := &Plan{Selection: s}
 	got := p.Outcomes()
-	if len(got) != 4 || got[0].Action != ActMove || got[1].Action != ActCorrect || got[1].Reason != "pinned" {
+	if len(got) != 4 || got[0].Action != ActMove || got[1].Action != ActToSSD || got[1].Reason != "pinned" {
 		t.Fatalf("outcomes %+v", got)
 	}
 }
@@ -480,5 +480,18 @@ func TestFailedCorrectionNotCounted(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("bad.bin listed %d times: %+v", n, res.Files)
+	}
+}
+
+// TestActionWord: files back to the SSD read "to ssd" in the tables of a
+// dry run and of a run alike.
+func TestActionWord(t *testing.T) {
+	for a, want := range map[Action]string{
+		ActMove: "move", ActMoved: "moved", ActSkip: "skip", ActFailed: "failed",
+		ActToSSD: "to ssd", ActCorrected: "to ssd",
+	} {
+		if got := a.Word(); got != want {
+			t.Errorf("%s.Word() = %q, want %q", a, got, want)
+		}
 	}
 }

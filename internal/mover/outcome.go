@@ -1,16 +1,25 @@
 package mover
 
-// Action says what happens (dry run) or happened (run) to a file.
+// Action says what happens (dry run) or happened (run) to a file. The
+// value is the key of --json; Word is the word of the tables.
 type Action string
 
 const (
 	ActMove      Action = "move"
-	ActCorrect   Action = "correct"
+	ActToSSD     Action = "to_ssd" // back to the SSD (dry run)
 	ActSkip      Action = "skip"
 	ActMoved     Action = "moved"
-	ActCorrected Action = "corrected"
+	ActCorrected Action = "corrected" // back to the SSD (run); only in tables, as "to ssd"
 	ActFailed    Action = "failed"
 )
+
+// Word returns the action as the tables show it.
+func (a Action) Word() string {
+	if a == ActToSSD || a == ActCorrected {
+		return "to ssd"
+	}
+	return string(a)
+}
 
 // One-word reasons of a file outcome beyond the skip reasons.
 const (
@@ -97,7 +106,7 @@ func correctOutcome(c *Candidate, a Action) FileOutcome {
 		// move --to ssd: a move, rewritten like a correction.
 		o.Reason, o.SSD = "", c.Bytes
 		switch a {
-		case ActCorrect:
+		case ActToSSD:
 			o.Action = ActMove
 		case ActCorrected:
 			o.Action = ActMoved

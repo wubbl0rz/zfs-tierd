@@ -75,7 +75,7 @@ type explainFileDoc struct {
 	SharedBytes      uint64   `json:"shared_bytes"`
 	SharedReason     *string  `json:"shared_reason"`
 	SharedWith       *string  `json:"shared_with"`
-	BackToSSDBytes   uint64   `json:"back_to_ssd_bytes"`
+	ToSSDBytes       uint64   `json:"to_ssd_bytes"`
 	NewWrites        *string  `json:"new_writes"`
 	NewWritesReason  *string  `json:"new_writes_reason"`
 }
@@ -95,8 +95,8 @@ type explainDirDoc struct {
 	MoveFiles        int          `json:"move_files"`
 	MoveBytes        uint64       `json:"move_bytes"`
 	NextRun          jsonTime     `json:"next_run"`
-	BackToSSDFiles   int          `json:"back_to_ssd_files"`
-	BackToSSDBytes   uint64       `json:"back_to_ssd_bytes"`
+	ToSSDFiles       int          `json:"to_ssd_files"`
+	ToSSDBytes       uint64       `json:"to_ssd_bytes"`
 	Stays            []stayDoc    `json:"stays"`
 	NewWrites        *string      `json:"new_writes"`
 	NewWritesReason  *string      `json:"new_writes_reason"`
@@ -144,7 +144,7 @@ func fileDocOf(arg string, d config.Dataset, v verdictOf, nw newWrites) explainF
 	doc := explainFileDoc{Path: arg, Kind: "file", Dataset: d.Name, Member: e.Member.Name, SizeBytes: e.File.Size,
 		SSDBytes: e.SSD, HDDBytes: e.HDD, RemovedVdevBytes: e.Unknown, Changed: jsonTime(e.File.Ctime),
 		Action: actionKey(e.Action), Reason: optString(string(e.Reason)), NextRun: v.next, MovesAt: jsonTime(v.at),
-		Pinned: optString(e.Pinned), BackToSSDBytes: e.Back}
+		Pinned: optString(e.Pinned), ToSSDBytes: e.ToSSD}
 	if e.Action == mover.ActMove {
 		doc.MoveBytes, doc.Partial = e.Move, e.Partial
 	}
@@ -162,7 +162,7 @@ func dirDocOf(arg string, it mover.TargetItem, d config.Dataset, s *dirSum, nw n
 	doc := explainDirDoc{Path: arg, Kind: "directory", Dataset: d.Name, Member: it.Member, Filesystems: len(s.members),
 		Files: s.files, SizeBytes: s.size, SSDBytes: s.ssd, HDDBytes: s.hdd, RemovedVdevBytes: s.unknown,
 		MoveFiles: s.move.Files, MoveBytes: s.move.Bytes, NextRun: jsonTime(next),
-		BackToSSDFiles: s.back.Files, BackToSSDBytes: s.back.Bytes, Stays: []stayDoc{}, FileList: []dirFileDoc{}}
+		ToSSDFiles: s.toSSD.Files, ToSSDBytes: s.toSSD.Bytes, Stays: []stayDoc{}, FileList: []dirFileDoc{}}
 	for _, k := range s.stayOrder() {
 		g := s.stays[k]
 		doc.Stays = append(doc.Stays, stayDoc{Reason: g.reason, Files: g.files, SSDBytes: g.bytes,

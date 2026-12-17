@@ -38,9 +38,9 @@ type Explained struct {
 	Reason  Reason
 	Move    uint64
 	Partial bool
-	// Back are the HDD bytes of a pinned file the correction run brings
+	// ToSSD are the HDD bytes of a pinned file the correction run brings
 	// back to the SSD.
-	Back uint64
+	ToSSD uint64
 	// Pinned is the first pattern that pins the file, "" if none.
 	Pinned string
 	// Kept is the keep entry covering the file, nil if none.
@@ -208,7 +208,7 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 				x.Action, x.Reason = ActSkip, r
 			}
 			if c := corrects[k]; c != nil {
-				x.Back = c.Bytes
+				x.ToSSD = c.Bytes
 			}
 			for _, p := range p.Dataset.Rules.Pinned {
 				if matchAny([]string{p}, m.Fold, m.patternPaths(f.Paths)) {

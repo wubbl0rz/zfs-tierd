@@ -1515,7 +1515,7 @@ func (p *Plan) Outcomes() []FileOutcome {
 		out = append(out, moveOutcome(&s.Move[i], ActMove))
 	}
 	for i := range s.Correct {
-		out = append(out, correctOutcome(&s.Correct[i], ActCorrect))
+		out = append(out, correctOutcome(&s.Correct[i], ActToSSD))
 	}
 	return append(out, s.SkippedFiles...)
 }

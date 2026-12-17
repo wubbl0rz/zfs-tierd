@@ -223,6 +223,7 @@ func TestDryDocRows(t *testing.T) {
 			{Rel: "b", Size: 10, SSD: 10, Action: mover.ActSkip, Reason: mover.SkipYoung.Word()},
 			{Rel: "a", Size: 1 << 20, SSD: 1 << 20, Action: mover.ActMove, Reason: mover.WhyPartial},
 			{Rel: "c", Size: 1, SSD: 1, Action: mover.ActMove},
+			{Rel: "d", Size: 1, Action: mover.ActToSSD, Reason: "pinned"},
 		}}, sel, "")
 	d.add(dsRow{Name: "tank/vm", Status: "skipped: pool DEGRADED"}, nil, "")
 	d.add(dsRow{Name: "tank/enc", Status: "locked"}, nil, "locked")
@@ -257,10 +258,13 @@ func TestDryDocRows(t *testing.T) {
 		"datasets.0.files.0.reason":           "partial",
 		"datasets.0.files.1.path":             "c",
 		"datasets.0.files.1.reason":           nil,
-		"datasets.0.files.2.path":             "b",
-		"datasets.0.files.2.action":           "skip",
-		"datasets.0.files.2.reason":           "younger_than_min_age",
-		"datasets.0.files.2.size_bytes":       10.0,
+		"datasets.0.files.2.path":             "d",
+		"datasets.0.files.2.action":           "to_ssd",
+		"datasets.0.files.2.reason":           "pinned",
+		"datasets.0.files.3.path":             "b",
+		"datasets.0.files.3.action":           "skip",
+		"datasets.0.files.3.reason":           "younger_than_min_age",
+		"datasets.0.files.3.size_bytes":       10.0,
 		"datasets.1.status":                   "skipped",
 		"datasets.1.detail":                   "pool DEGRADED",
 		"datasets.1.move_files":               0.0,
@@ -417,9 +421,9 @@ func TestJSONFieldNames(t *testing.T) {
 		{explainOutsideDoc{}, `path kind reason detail dataset fix`},
 		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed action
 			reason move_bytes partial next_run moves_at pinned kept_path kept_until shared_bytes shared_reason
-			shared_with back_to_ssd_bytes new_writes new_writes_reason`},
+			shared_with to_ssd_bytes new_writes new_writes_reason`},
 		{explainDirDoc{}, `path kind dataset member filesystems files size_bytes ssd_bytes hdd_bytes removed_vdev_bytes
-			move_files move_bytes next_run back_to_ssd_files back_to_ssd_bytes stays stays.reason stays.files
+			move_files move_bytes next_run to_ssd_files to_ssd_bytes stays stays.reason stays.files
 			stays.ssd_bytes stays.first_moves_at stays.last_moves_at new_writes new_writes_reason file_list
 			file_list.path file_list.ssd_bytes file_list.hdd_bytes file_list.action file_list.reason file_list.moves_at`},
 	} {

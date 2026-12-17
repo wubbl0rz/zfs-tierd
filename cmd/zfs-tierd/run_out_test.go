@@ -87,7 +87,7 @@ func TestReportVerbose(t *testing.T) {
 		SkippedMembers: []mover.SkippedMember{{Name: "tiertest/data/locked", Reason: "locked"}},
 		Outcomes: []mover.FileOutcome{
 			{Rel: "z/skip.bin", Size: 12 * mib, SSD: 12 * mib, Action: mover.ActSkip, Reason: "pinned"},
-			{Rel: "inbox/scan.pdf", Size: 2 * mib, Action: mover.ActCorrect, Reason: "window"},
+			{Rel: "inbox/scan.pdf", Size: 2 * mib, Action: mover.ActToSSD, Reason: "window"},
 			{Rel: "docs/report.pdf", Size: 4 * mib, SSD: 4 * mib, Action: mover.ActMove},
 			{Rel: "tiertest/data/away:x.bin", Size: mib, SSD: mib, Action: mover.ActMove},
 		}})
@@ -96,11 +96,11 @@ func TestReportVerbose(t *testing.T) {
 	want := "" +
 		"tiertest/data\n" +
 		"member tiertest/data/locked skipped: locked\n" +
-		"ACTION   FILE                      SIZE  ON SSD  REASON\n" +
-		"move     docs/report.pdf             4M      4M  -\n" +
-		"move     tiertest/data/away:x.bin    1M      1M  -\n" +
-		"correct  inbox/scan.pdf              2M       -  window\n" +
-		"skip     z/skip.bin                 12M     12M  pinned\n" +
+		"ACTION  FILE                      SIZE  ON SSD  REASON\n" +
+		"move    docs/report.pdf             4M      4M  -\n" +
+		"move    tiertest/data/away:x.bin    1M      1M  -\n" +
+		"to ssd  inbox/scan.pdf              2M       -  window\n" +
+		"skip    z/skip.bin                 12M     12M  pinned\n" +
 		"\n" +
 		"DATASET        FILES       SIZE  TO SSD  SKIPPED  FILESYSTEMS  STATUS\n" +
 		"tiertest/data      1         4M       1        1            2  ready\n" +
