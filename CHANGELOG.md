@@ -10,10 +10,11 @@
   in `status --json` and the run history are `to_ssd_files`; the after
   hook's `ZFS_TIERD_CORRECTED_FILES` is `ZFS_TIERD_TO_SSD_FILES`; the
   log groups `correct` (plan) and `corrected` (mover done) are
-  `to_ssd`; the file action `correct` of `run-once --dry-run -v` is
-  `to ssd`, `to_ssd` in `--json`. `explain --json`'s
-  `back_to_ssd_files` and `back_to_ssd_bytes` are `to_ssd_files` and
-  `to_ssd_bytes`, its log attribute and group `back_to_ssd` is `to_ssd`.
+  `to_ssd`; the file action `correct` of `run-once --dry-run -v` (and
+  `corrected` of `run-once -v`) is `to ssd`, `to_ssd` in `--json`.
+  `explain --json`'s `back_to_ssd_files` and `back_to_ssd_bytes` are
+  `to_ssd_files` and `to_ssd_bytes`, its log attribute and group
+  `back_to_ssd` is `to_ssd`.
   Runs recorded before show no count of files back to the SSD.
 
 ## 0.1.0-beta.1 - 2026-12-16

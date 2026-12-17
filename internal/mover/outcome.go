@@ -9,13 +9,13 @@ const (
 	ActToSSD     Action = "to_ssd" // back to the SSD (dry run)
 	ActSkip      Action = "skip"
 	ActMoved     Action = "moved"
-	ActCorrected Action = "corrected"
+	ActCorrected Action = "corrected" // back to the SSD (run); only in tables, as "to ssd"
 	ActFailed    Action = "failed"
 )
 
 // Word returns the action as the tables show it.
 func (a Action) Word() string {
-	if a == ActToSSD {
+	if a == ActToSSD || a == ActCorrected {
 		return "to ssd"
 	}
 	return string(a)
