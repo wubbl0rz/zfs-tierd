@@ -50,8 +50,8 @@ type statusInfo struct {
 	// (the current one inside the schedule).
 	firstNight         time.Time
 	datasets, disabled int
-	// placed are the enabled datasets with their data from the last run
-	// that planned them.
+	// placed are the datasets in config order, the enabled ones with
+	// their data from the last run that planned them.
 	placed []datasetPlaced
 	// problems are the warnings and errors of the last run (nil: none
 	// recorded).
@@ -80,9 +80,10 @@ type poolStatus struct {
 // datasetPlaced is an enabled dataset and where its data was after the
 // last run that planned it (placed nil: no run did).
 type datasetPlaced struct {
-	name   string
-	placed *runlog.Placed
-	at     time.Time
+	name    string
+	enabled bool
+	placed  *runlog.Placed
+	at      time.Time
 }
 
 // poolSpace is what status reads of a pool's vdevs.
@@ -283,12 +284,10 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	for _, d := range cfg.Datasets {
 		si.datasets++
-		if !d.IsEnabled() {
+		dp := datasetPlaced{name: d.Name, enabled: d.IsEnabled()}
+		if !dp.enabled {
 			si.disabled++
-			continue
-		}
-		dp := datasetPlaced{name: d.Name}
-		if p, r := runlog.PlacedOf(runs, d.Name); p != nil {
+		} else if p, r := runlog.PlacedOf(runs, d.Name); p != nil {
 			dp.placed, dp.at = p, r.Started
 		}
 		si.placed = append(si.placed, dp)
@@ -580,19 +579,29 @@ func (si *statusInfo) scheduleText() string {
 	return fmt.Sprintf("%s, next %s", si.schedule, ui.WhenAt(si.nextWindow, si.now))
 }
 
-// problemsFix is the fix of several problems of the last run.
-const problemsFix = "zfs-tierd check"
+// problemsFix lists every problem of the last run with its fix.
+const problemsFix = "zfs-tierd status -v"
+
+// oneProblem: the last run had exactly one problem, with its message.
+func (si *statusInfo) oneProblem() bool {
+	p := si.problems
+	return p.Warnings+p.Errors == 1 && len(p.List) == 1
+}
 
 // problemsText is the problems line, "1 warning, run of Thu 17 Dec
-// 02:00"; with exactly one problem its message without the error (-v
-// lists it). fix is the line below; "" if the last run had none.
+// 02:00"; with exactly one problem its message without the error. fix
+// is the line below: that problem's own fix, else problemsFix ("" if
+// no message was kept). text is "" if the last run had none.
 func (si *statusInfo) problemsText() (text, fix string) {
 	p := si.problems
 	if p == nil || p.None() {
 		return "", ""
 	}
-	text, fix = problemCounts(p), problemsFix
-	if p.Warnings+p.Errors == 1 && len(p.List) == 1 {
+	text = problemCounts(p)
+	if len(p.List) > 0 {
+		fix = problemsFix
+	}
+	if si.oneProblem() {
 		text = p.List[0].Message
 		if p.List[0].Fix != "" {
 			fix = p.List[0].Fix
@@ -620,6 +629,9 @@ func problemCounts(p *runlog.Problems) string {
 // cells are the ON SSD and ON HDD cells of a dataset, "-" if no run
 // planned it.
 func (dp datasetPlaced) cells() (ssd, hdd string) {
+	if !dp.enabled {
+		return "disabled", "disabled"
+	}
 	if dp.placed == nil {
 		return "-", "-"
 	}
@@ -679,12 +691,24 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	kv := [][2]string{{"last run", last}}
 	if p, pfix := si.problemsText(); p != "" {
 		kv = append(kv, [2]string{"problems", p})
-		if l := si.problems.List; si.verbose && (len(l) > 1 || len(l) == 1 && l[0].Err != "") {
+		switch l := si.problems.List; {
+		case !si.verbose:
+			if pfix != "" {
+				kv = append(kv, [2]string{fixKey, pfix})
+			}
+		case si.oneProblem() && l[0].Err == "":
+			if l[0].Fix != "" {
+				kv = append(kv, [2]string{fixKey, l[0].Fix})
+			}
+		default:
+			// Every message with its own fix below it.
 			for _, m := range l {
 				kv = append(kv, [2]string{"", m.Text()})
+				if m.Fix != "" {
+					kv = append(kv, [2]string{"", "  " + m.Fix})
+				}
 			}
 		}
-		kv = append(kv, [2]string{fixKey, pfix})
 	}
 	kv = append(kv, [2]string{"daemon", run})
 	if fix != "" {
@@ -792,7 +816,7 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		log.Info(forecastMsg, "forecast", f)
 	}
 	for _, dp := range si.placed {
-		attrs := []any{"dataset", dp.name}
+		attrs := []any{"dataset", dp.name, "enabled", ui.YesNo(dp.enabled)}
 		if p := dp.placed; p != nil {
 			attrs = append(attrs, "on_ssd", ui.Bytes(p.SSD), "on_hdd", ui.Bytes(p.HDD), "run_started", dp.at.Format(logx.Minute))
 		}

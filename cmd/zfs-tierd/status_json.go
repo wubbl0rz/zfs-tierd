@@ -101,10 +101,12 @@ type daemonDoc struct {
 	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
 }
 
-// placedDoc is an enabled dataset with where its data was after the
-// last run that planned it; null bytes and run_started if none did.
+// placedDoc is a dataset with where its data was after the last run
+// that planned it; null bytes and run_started if none did or it is
+// disabled.
 type placedDoc struct {
 	Dataset    string   `json:"dataset"`
+	Enabled    bool     `json:"enabled"`
 	SSDBytes   *uint64  `json:"ssd_bytes"`
 	HDDBytes   *uint64  `json:"hdd_bytes"`
 	RunStarted jsonTime `json:"run_started"`
@@ -165,7 +167,7 @@ func (si *statusInfo) doc() statusDoc {
 		Pools: []poolDoc{}, OpenWindows: nonNil(si.windows), Markers: nonNil(si.markers),
 		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}, Placement: []placedDoc{}}
 	for _, dp := range si.placed {
-		pd := placedDoc{Dataset: dp.name}
+		pd := placedDoc{Dataset: dp.name, Enabled: dp.enabled}
 		if p := dp.placed; p != nil {
 			pd.SSDBytes, pd.HDDBytes, pd.RunStarted = &p.SSD, &p.HDD, jsonTime(dp.at)
 		}

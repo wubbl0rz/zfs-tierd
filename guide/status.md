@@ -16,8 +16,8 @@ directory; it runs no `zdb` and reads no files of the datasets.
 
 - one row per pool: the SSD fill against its data limit, the HDD fill,
   the forecast and the emergency runs (see below);
-- one row per enabled dataset: its data on the SSD and on the HDDs
-  after the last run (see [Data per dataset](#data-per-dataset));
+- one row per dataset: its data on the SSD and on the HDDs after the
+  last run (see [Data per dataset](#data-per-dataset));
 - the last run: kind, start, duration, result, moved files and bytes,
   skipped files, errors;
 - the warnings and errors of the last run, if any (see
@@ -71,27 +71,34 @@ report the same trend.
 ## Data per dataset
 
 ```
-DATASET        ON SSD  ON HDD
-tiertest/data     95M    800M
+DATASET            ON SSD    ON HDD
+tiertest/data         95M      800M
+tiertest/archive  disabled  disabled
 ```
 
-Where the data of each enabled dataset is: what the last run that
-planned it found, less what it moved. Status runs no `zdb`, so these
-are the numbers of that run, not of now. `-`: no run has planned the
-dataset yet. `-v` adds the run's start (`STARTED`).
+Where the data of each dataset is, in config order: what the last run
+that planned it found, less what it moved. Status runs no `zdb`, so
+these are the numbers of that run, not of now. `-`: no run has planned
+the dataset yet; `disabled`: the dataset is disabled in the config.
+`-v` adds the run's start (`STARTED`).
 
 ## Problems
 
 ```
 problems:  1 error, 2 warnings, run of Thu 17 Dec 02:00
-  zfs-tierd check
+  zfs-tierd status -v
 ```
 
 The warnings and errors the last run logged: the nightly run,
-`run-once` or `run-once --dry-run`, whichever came last. With exactly
-one, the line shows it, with its own fix if it has one. `-v` lists
-every message with its error. A run without warnings or errors shows no line. The
-log of the run has the details: `journalctl -u zfs-tierd` for the
+`run-once` or `run-once --dry-run`, whichever came last. A run without
+warnings or errors shows no line.
+
+- One problem: the line shows its message; below it the problem's own
+  fix, or `zfs-tierd status -v` if it has none.
+- Several: the counts, with `zfs-tierd status -v` below.
+- `-v` lists every message with its error, each with its fix below it.
+
+The log of the run has the details: `journalctl -u zfs-tierd` for the
 daemon.
 
 ## Daemon
@@ -223,9 +230,17 @@ signal), stdout stays empty; the exit status is the same as without
   "placement": [
     {
       "dataset": "tank/data",
+      "enabled": true,
       "ssd_bytes": 99614720,
       "hdd_bytes": 838860800,
       "run_started": "2026-12-16T02:00:00+01:00"
+    },
+    {
+      "dataset": "tank/old",
+      "enabled": false,
+      "ssd_bytes": null,
+      "hdd_bytes": null,
+      "run_started": null
     }
   ],
   "problems": {
@@ -276,9 +291,10 @@ signal), stdout stays empty; the exit status is the same as without
 - `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
   (datasets), `unfinished_nights` (pools).
-- `placement[]`: every enabled dataset with `ssd_bytes` and `hdd_bytes`
-  after the last run that planned it, and that run's `run_started`;
-  all three `null` if no run did.
+- `placement[]`: every dataset in config order with `enabled`,
+  `ssd_bytes` and `hdd_bytes` after the last run that planned it, and
+  that run's `run_started`; all three `null` if no run did or the
+  dataset is disabled.
 - `problems` (`null` if none recorded): the last run's `kind` (`night`,
   `emergency`, `manual`, `dry-run`), `started`, the counts `warnings`
   and `errors`, and `messages[]` with `level` (`warn`, `error`),

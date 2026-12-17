@@ -38,7 +38,7 @@ windows and warns.
 - `--now`: start even outside the schedule
 - `--min-age DURATION`: min_age of every dataset, this run only (e.g. 2h, 7d, 0)
 - `--emergency`: emergency run: oldest files of pools above stop_at
-- `--dry-run`: show what would move, change nothing
+- `--dry-run`: show what would move, change nothing in ZFS
 - `-v, --verbose`: list every file or path
 - `--json`: print one JSON document for scripts
 
@@ -85,8 +85,10 @@ planning (`zdb` inventory).
 | `budget` | `emergency_budget` | emergency run: enough was moved to reach `stop_at` |
 | `indirect`, `unparseable`, `link unreadable` | `indirect_vdev`, `zdb_unparseable`, `link_unreadable` | rare; see the log |
 
-- It changes nothing and takes no lock: it may run while the daemon
-  moves files; datasets of a running run are left out.
+- It changes nothing in ZFS and takes no lock: it may run while the
+  daemon moves files; datasets of a running run are left out. Its
+  warnings and errors go to `problems.json` in the state directory,
+  for [status](status.md).
 - It ignores the schedule; `--now` changes nothing.
 - It logs the same warnings as a night, `check`'s findings included.
 - Files of up to about 112 bytes may be stored inside the metadata on
