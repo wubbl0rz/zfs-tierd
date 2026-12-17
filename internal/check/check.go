@@ -338,6 +338,61 @@ func Run(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) *Repor
 	return r
 }
 
+// Preflight returns the warnings and errors of Run the runs do not log
+// in their own words, for the enabled datasets of cfg and their pools:
+// rewrite_flags against the kernel module, the special vdevs' state and
+// fill, pool errors that do not stop the run, the feature
+// physical_rewrite, recordsize and special_small_blocks against
+// ssd_value. The runs log them once per run (most users never run check
+// after setup). It asks only zpool and zfs (no zdb, no file scan) and
+// leaves what it cannot read to the run.
+func Preflight(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) []Finding {
+	vs, err := c.Usable(ctx)
+	if err != nil {
+		return nil
+	}
+	r := &Report{kmod: vs.Kmod}
+	caps := checkRewrite(cfg, r)
+	st, _ := health.Load(health.Path(cfg.StateDir))
+	done := map[string]bool{}
+	for _, d := range cfg.Datasets {
+		if !d.IsEnabled() {
+			continue
+		}
+		if pool := d.Pool(); !done[pool] {
+			done[pool] = true
+			preflightPool(ctx, c, cfg, env, caps, pool, st.Baseline(pool), r)
+		}
+		props, err := c.DatasetProps(ctx, d.Name, DatasetPropNames...)
+		if err != nil || props["type"].Value != "filesystem" || !datasetValues(d, props, &Row{}, r) {
+			continue
+		}
+		if t, err := c.DatasetTree(ctx, d.Name); err == nil {
+			r.Findings = append(r.Findings, TreeRecordsize(d, t.Filesystems)...)
+		}
+	}
+	return slices.DeleteFunc(r.Findings, func(f Finding) bool { return f.Level < slog.LevelWarn })
+}
+
+// preflightPool adds the pool findings of Preflight for pool.
+func preflightPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
+	caps rewrite.Capabilities, pool string, base *zfs.PoolHealth, r *Report) {
+	h, err := c.PoolHealth(ctx, pool)
+	if err != nil {
+		return
+	}
+	if health.Gate(h, base).Reason == "" { // else the run's skip says so
+		healthErrors(pool, h, base, r)
+	}
+	vs, err := c.PoolVdevs(ctx, pool)
+	if err != nil || !zfs.HasSpecial(vs) {
+		return
+	}
+	specialState(pool, vs, r)
+	checkFill(pool, mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam)), r)
+	checkPhysical(ctx, c, cfg, caps, pool, r)
+}
+
 // checkOtherPoolWindows reports open windows on pools that are not in the
 // config as errors: e.g. a configured pool imported under another name
 // after a crash. Its writes go to the HDDs and only recover --all closes
@@ -514,6 +569,14 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	}
 	checkFill(pool, pi.space, r)
 
+	pi.physical = checkPhysical(ctx, c, cfg, caps, pool, r)
+	pi.ok = true
+	return pi
+}
+
+// checkPhysical checks the pool feature physical_rewrite and reports
+// whether zfs rewrite uses -P on pool.
+func checkPhysical(ctx context.Context, c *zfs.Client, cfg *config.Config, caps rewrite.Capabilities, pool string, r *Report) bool {
 	state, known, err := c.PoolFeature(ctx, pool, "physical_rewrite")
 	switch {
 	case err != nil:
@@ -528,11 +591,11 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		f := r.add(lvl, pool, "feature physical_rewrite disabled: moves enlarge incremental sends")
 		f.Fix = []string{fmt.Sprintf("zpool set feature@physical_rewrite=enabled %s   # irreversible: older ZFS cannot import", shell.Quote(pool))}
 	default:
-		pi.physical = caps.Physical && cfg.RewriteFlags.Physical != "off"
-		r.add(slog.LevelInfo, pool, "feature physical_rewrite ok", "state", state, "use_P", pi.physical)
+		physical := caps.Physical && cfg.RewriteFlags.Physical != "off"
+		r.add(slog.LevelInfo, pool, "feature physical_rewrite ok", "state", state, "use_P", physical)
+		return physical
 	}
-	pi.ok = true
-	return pi
+	return false
 }
 
 // checkBclone notes block-cloned data on the pool (the same text as the
@@ -601,21 +664,29 @@ func checkHealth(ctx context.Context, c *zfs.Client, pool string, base *zfs.Pool
 		f := r.add(slog.LevelWarn, pool, "pool has a checkpoint: skipped until it is discarded", "reason", zfs.CheckpointExists)
 		f.Fix = health.Fix(pool, health.Verdict{Reason: zfs.CheckpointExists})
 	}
-	if errs := h.ErrorList(); len(errs) > 0 {
-		msg := "pool has errors (" + strings.Join(errs, ", ") + ")"
-		fix := []string{"zpool status -v " + shell.Quote(pool)}
-		if v := health.Gate(&zfs.PoolHealth{State: "ONLINE", GUID: h.GUID, DataErrors: h.DataErrors, Vdevs: h.Vdevs}, base); v.Reason != "" {
-			msg += ", up since the last run (" + strings.Join(v.Details, ", ") + "): skipped"
-			fix = health.Fix(pool, v)
-		} else {
-			fix = append(fix, fmt.Sprintf("zpool clear %s   # after fixing the cause", shell.Quote(pool)))
-		}
-		f := r.add(slog.LevelWarn, pool, msg, "errors", strings.Join(errs, ","))
-		f.Fix = fix
-	}
+	healthErrors(pool, h, base, r)
 	if h.Problem() == "" && h.Errors() == 0 {
 		r.add(slog.LevelInfo, pool, "pool health ok")
 	}
+}
+
+// healthErrors warns about the error counters of pool above zero: a skip
+// if they went up since the last run (base).
+func healthErrors(pool string, h, base *zfs.PoolHealth, r *Report) {
+	errs := h.ErrorList()
+	if len(errs) == 0 {
+		return
+	}
+	msg := "pool has errors (" + strings.Join(errs, ", ") + ")"
+	fix := []string{"zpool status -v " + shell.Quote(pool)}
+	if v := health.Gate(&zfs.PoolHealth{State: "ONLINE", GUID: h.GUID, DataErrors: h.DataErrors, Vdevs: h.Vdevs}, base); v.Reason != "" {
+		msg += ", up since the last run (" + strings.Join(v.Details, ", ") + "): skipped"
+		fix = health.Fix(pool, v)
+	} else {
+		fix = append(fix, fmt.Sprintf("zpool clear %s   # after fixing the cause", shell.Quote(pool)))
+	}
+	f := r.add(slog.LevelWarn, pool, msg, "errors", strings.Join(errs, ","))
+	f.Fix = fix
 }
 
 // LayoutLevel is the level of the vdev layout findings that do not stop
@@ -627,6 +698,7 @@ const LayoutLevel = slog.LevelWarn
 // remove needs no RAIDZ vdev and the same ashift on all top-level vdevs
 // (zpool-remove.8).
 func checkLayout(pool string, vs []zfs.TopVdev, r *Report) {
+	specialState(pool, vs, r)
 	raidz := false
 	var data, special []uint64 // distinct ashifts
 	low := map[uint64][]string{}
@@ -634,14 +706,6 @@ func checkLayout(pool string, vs []zfs.TopVdev, r *Report) {
 	for _, v := range vs {
 		if v.Class == "normal" && strings.HasPrefix(v.Type, "raidz") {
 			raidz = true
-		}
-		if v.Class == "special" {
-			// Redundancy: SpecialAdvice.
-			if v.State != "ONLINE" {
-				r.add(slog.LevelError, pool,
-					fmt.Sprintf("special vdev %s is %s: if it fails, the WHOLE POOL is lost", v.Name, v.State),
-					"vdev", v.Name, "state", v.State)
-			}
 		}
 		if v.Ashift == 0 || (v.Class != "normal" && v.Class != "special") {
 			continue
@@ -669,6 +733,18 @@ func checkLayout(pool string, vs []zfs.TopVdev, r *Report) {
 	for _, a := range lowOrder {
 		r.add(LayoutLevel, pool, fmt.Sprintf("ashift %d on %s: slow on 4K disks",
 			a, strings.Join(low[a], ", ")), "ashift", a, "vdevs", strings.Join(low[a], ","))
+	}
+}
+
+// specialState reports the special vdevs that are not ONLINE
+// (redundancy: SpecialAdvice).
+func specialState(pool string, vs []zfs.TopVdev, r *Report) {
+	for _, v := range vs {
+		if v.Class == "special" && v.State != "ONLINE" {
+			r.add(slog.LevelError, pool,
+				fmt.Sprintf("special vdev %s is %s: if it fails, the WHOLE POOL is lost", v.Name, v.State),
+				"vdev", v.Name, "state", v.State)
+		}
 	}
 }
 
@@ -1147,7 +1223,14 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 		f.Short = "readonly=on"
 		usable = false
 	}
+	return datasetValues(d, props, row, r) && usable
+}
 
+// datasetValues adds the findings of the recordsize and
+// special_small_blocks of d against its ssd_value. It returns false if
+// they cannot be read.
+func datasetValues(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Report) bool {
+	name := d.Name
 	rs, err1 := strconv.ParseUint(props["recordsize"].Value, 10, 64)
 	ssb, err2 := strconv.ParseUint(props[zfs.PropSpecialSmallBlocks].Value, 10, 64)
 	if err2 == nil {
@@ -1177,7 +1260,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 			ui.Prop(rs)), "recordsize", ui.Prop(rs))
 		f.Note = true
 	}
-	return usable
+	return true
 }
 
 // recordsizeFindings warns if recordsize rs of the tree member name of

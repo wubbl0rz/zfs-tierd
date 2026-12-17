@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
@@ -172,6 +173,9 @@ func TestSelfTestBeforeCorrections(t *testing.T) {
 			f.On("zpool status -j --json-int", testdata(t, "zpool-status-scrub-paused.json"))
 			f.On(zfstest.ReceivedCmd, "")
 			f.On("zfs version", testdata(t, "zfs-version.txt"))
+			// The daemon's preflight (logAdvice).
+			f.On("zpool get -H -o value feature@physical_rewrite tiertest-scrub", "active\n")
+			f.Fail("zfs get -j -p "+strings.Join(check.DatasetPropNames, ",")+" tiertest-scrub/data", "")
 			cfg := markerCfg(t)
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))

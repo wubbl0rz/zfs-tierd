@@ -491,15 +491,18 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 	return code
 }
 
-// adviceEnv is the environment of the special vdev advisor in the runs;
-// tests replace it.
-var adviceEnv = func() check.Env { return check.Env{Disks: check.SystemEnv().Disks} }
+// adviceEnv is the environment of the special vdev advisor and the
+// preflight in the runs; tests replace it.
+var adviceEnv = func() check.Env {
+	return check.Env{Disks: check.SystemEnv().Disks, ModuleParam: moduleParam}
+}
 
-// logAdvice logs what check reports about the special vdevs of the pools
-// of cfg (redundancy, SSD wear, power-loss protection, fill trend,
-// emergency runs), once per run: most users never run check after setup,
-// the log of the nightly run is what they see. Errors are logged as
-// warnings: they are no failure of the run.
+// logAdvice logs what check reports and the run does not log itself,
+// once per run: most users never run check after setup, the log of the
+// nightly run is what they see. The special vdev advice (redundancy, SSD
+// wear, power-loss protection, fill trend, emergency runs) is logged at
+// most as a warning: it is no failure of the run. The rest
+// (check.Preflight) keeps the level of check.
 func logAdvice(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config) {
 	env := adviceEnv()
 	for _, pool := range emergencyPools(cfg) {
@@ -511,14 +514,35 @@ func logAdvice(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 			continue
 		}
 		for _, f := range check.SpecialAdvice(ctx, c, pool, vs, env, cfg) {
-			attrs := f.Attrs
-			if !slices.Contains(attrs, any("pool")) {
-				attrs = append([]any{"pool", pool}, attrs...)
-			}
-			for _, fx := range f.Fix {
-				attrs = append(attrs, "fix", fx)
-			}
-			log.Log(ctx, min(f.Level, slog.LevelWarn), f.Msg, attrs...)
+			logFinding(ctx, log, f, min(f.Level, slog.LevelWarn))
 		}
 	}
+	for _, f := range check.Preflight(ctx, c, cfg, env) {
+		logFinding(ctx, log, f, f.Level)
+	}
+}
+
+// logFinding logs a finding of check at level, with its scope as pool or
+// dataset and its fix.
+func logFinding(ctx context.Context, log *slog.Logger, f check.Finding, level slog.Level) {
+	attrs := f.Attrs
+	if key := scopeKey(f.Scope); key != "" && !slices.Contains(attrs, any(key)) {
+		attrs = append([]any{key, f.Scope}, attrs...)
+	}
+	for _, fx := range f.Fix {
+		attrs = append(attrs, "fix", fx)
+	}
+	log.Log(ctx, level, f.Msg, attrs...)
+}
+
+// scopeKey is the log attribute of a finding's scope: "pool",
+// "dataset" or "" (global).
+func scopeKey(scope string) string {
+	switch {
+	case scope == "":
+		return ""
+	case zfs.PoolOf(scope) == scope:
+		return "pool"
+	}
+	return "dataset"
 }

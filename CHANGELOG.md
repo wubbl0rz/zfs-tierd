@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `run-once` (also with `--dry-run`) and the daemon's nightly run log
+  what only `check` reported before, with its fix: `special_small_blocks`
+  or recordsize against `ssd_value`, a special vdev not ONLINE, the SSD
+  at its data limit, pool errors that do not stop the run, the feature
+  `physical_rewrite` and `rewrite_flags` the kernel module lacks.
+
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with
   what the screen shows. `dataset --json`: the configured datasets with
