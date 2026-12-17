@@ -65,7 +65,7 @@ func TestCommandHelp(t *testing.T) {
 			t.Errorf("run-once help lacks %q:\n%s", want, h)
 		}
 	}
-	if h := findCommand("dataset").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd dataset\n"+
+	if h := findCommand("dataset").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd dataset [FLAGS]\n"+
 		"       zfs-tierd dataset add [FLAGS] DATASET ...\n       zfs-tierd dataset remove DATASET ...\n\n") ||
 		!strings.Contains(h, "\nSubcommands:\n  add     add datasets, create the config if missing\n") ||
 		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
@@ -75,7 +75,7 @@ func TestCommandHelp(t *testing.T) {
 		!strings.HasSuffix(h, "More: zfs-tierd help --guide\n") {
 		t.Errorf("dataset remove help:\n%s", h)
 	}
-	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config\n"+
+	if h := findCommand("config").helpText(); !strings.HasPrefix(h, "Usage: zfs-tierd config [FLAGS]\n"+
 		"       zfs-tierd config edit\n       zfs-tierd config get [DATASET] KEY\n       zfs-tierd config set [DATASET] KEY VALUE ...\n\n") ||
 		!strings.Contains(h, "\nSubcommands:\n  edit  ") {
 		t.Errorf("config help:\n%s", h)
@@ -176,7 +176,11 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"move", "--to", "hdd", "--yes", "--dry-run", "/a"}, "zfs-tierd: --yes and --dry-run exclude each other: drop one", "move"},
 		{[]string{"run-once", "--json"}, "zfs-tierd: --json needs --dry-run: zfs-tierd run-once --dry-run --json", "run-once"},
 		{[]string{"run-once", "--dry-run", "--emergency", "--json"}, "zfs-tierd: --json and --emergency exclude each other: drop one", "run-once"},
-		{[]string{"check", "--json"}, "zfs-tierd: flag --json is not valid for check", "check"},
+		{[]string{"dataset", "add", "--json", "a/b"}, "zfs-tierd: flag --json is not valid for dataset add", "dataset add"},
+		{[]string{"--json", "dataset", "remove", "a/b"}, "zfs-tierd: flag --json is not valid for dataset remove", "dataset remove"},
+		{[]string{"config", "edit", "--json"}, "zfs-tierd: flag --json is not valid for config edit", "config edit"},
+		{[]string{"config", "get", "--json", "schedule"}, "zfs-tierd: flag --json is not valid for config get", "config get"},
+		{[]string{"config", "set", "--json", "schedule", "01:00-05:00"}, "zfs-tierd: flag --json is not valid for config set", "config set"},
 		{[]string{"move", "--json", "--to", "hdd", "/a"}, "zfs-tierd: flag --json is not valid for move", "move"},
 	} {
 		_, code, done, out, errs := parse(tc.args...)
@@ -210,6 +214,9 @@ func TestValidInvocations(t *testing.T) {
 		{[]string{"--yes", "dataset", "add", "a/b"}, "dataset add", "a/b"},
 		{[]string{"dataset"}, "dataset", ""},
 		{[]string{"config"}, "config", ""},
+		{[]string{"dataset", "--json"}, "dataset", ""},
+		{[]string{"--json", "config"}, "config", ""},
+		{[]string{"check", "--full", "--json"}, "check", ""},
 		{[]string{"run-once", "--dry-run", "--verbose", "--log-format", "json"}, "run-once", ""},
 		{[]string{"run-once", "--dry-run", "--now", "--emergency", "--min-age", "0"}, "run-once", ""},
 		{[]string{"config", "set", "batch.max_seconds", "9"}, "config set", "batch.max_seconds 9"},

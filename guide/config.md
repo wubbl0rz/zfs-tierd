@@ -4,7 +4,7 @@
 ## Synopsis
 
 ```
-zfs-tierd config
+zfs-tierd config [FLAGS]
 zfs-tierd config edit
 zfs-tierd config get [DATASET] KEY
 zfs-tierd config set [DATASET] KEY VALUE ...
@@ -30,7 +30,9 @@ The options are described under Options below.
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
 
-No flags of its own.
+`config`:
+
+- `--json`: print one JSON document for scripts
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -46,6 +48,59 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 It does not look at ZFS. Without a config it says `no config yet: PATH`
 with `zfs-tierd dataset` below. With `--log-format text` or `json` each
 item is a log record.
+
+## JSON
+
+`config --json` prints the overview as one JSON document on stdout, for
+scripts; `config edit`, `get` and `set` have no `--json`. The values
+are those in effect, defaults included. Sizes are bytes, times RFC 3339 with the offset, durations seconds,
+percentages numbers; a value that is not known is `null`, an empty
+list `[]`. The document is one line; shown indented here. Logs
+(warnings and errors only) go to stderr. `version` is 1; it changes only
+when a field is renamed, removed or changes its meaning. When the
+command stops before it has an answer (the config cannot be read, a
+signal), stdout stays empty; the exit status is the same as without
+`--json`.
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-16T21:04:00+01:00",
+  "path": "/etc/zfs-tierd/config.yaml",
+  "exists": true,
+  "schedule": "02:00-06:00",
+  "batch": {
+    "max_bytes": 536870912,
+    "max_seconds": 5,
+    "max_open_ratio": 0.5
+  },
+  "emergency": {
+    "enabled": true,
+    "start_at_percent": 90,
+    "stop_at_percent": 75,
+    "min_age_seconds": 3600,
+    "cooldown_seconds": 7200
+  },
+  "rewrite_flags": {
+    "physical": "auto",
+    "skip_cloned": "auto"
+  },
+  "hooks": {
+    "before": null,
+    "after": "/usr/local/sbin/zfs-tierd-ntfy",
+    "timeout_seconds": 60
+  },
+  "datasets": ["tank/data", "tank/media"]
+}
+```
+
+- `path`; `exists` false without a config: then every option is
+  `null` and `datasets` is `[]`.
+- `schedule`; `batch`, `emergency`, `rewrite_flags`, `hooks`: the
+  options of the same name (see [Options](#options)), `emergency` also
+  when it is off; `hooks.before` and `hooks.after` are `null` if not set.
+- `datasets`: the names in config order, `[]` if tiering is off. Their
+  rules: [dataset --json](dataset.md#json).
 
 ## Editing the config
 
@@ -269,6 +324,7 @@ exec systemd-run --quiet --collect \
 
 ```
 zfs-tierd config
+zfs-tierd config --json | jq '.emergency'
 zfs-tierd config edit
 EDITOR=vim zfs-tierd config edit
 zfs-tierd config get schedule

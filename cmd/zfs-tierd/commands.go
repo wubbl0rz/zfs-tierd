@@ -163,6 +163,7 @@ the config. Give a DATASET by name or by its mountpoint.`,
 			"zfs-tierd dataset",
 			"zfs-tierd dataset add tank/data",
 		},
+		flags: []flagSpec{flagJSON},
 		subs: []command{
 			{
 				name: "add", args: "DATASET ...", nargs: -1, minArgs: 1, values: "dataset",
@@ -199,6 +200,7 @@ datasets with zfs-tierd dataset.`,
 			"zfs-tierd config",
 			"zfs-tierd config set schedule 01:00-05:00",
 		},
+		flags: []flagSpec{flagJSON},
 		subs: []command{
 			{
 				name:  "edit",
@@ -251,7 +253,7 @@ errors.`,
 			"zfs-tierd check",
 			"zfs-tierd check --full   # also find files the mover can never move",
 		},
-		flags: []flagSpec{flagFull},
+		flags: []flagSpec{flagFull, flagJSON},
 	},
 	{
 		name:  "status",

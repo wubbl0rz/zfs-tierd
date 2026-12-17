@@ -209,8 +209,19 @@ func TestHealthy(t *testing.T) {
 		{Name: "tiertest", Type: "pool", Special: "mirror", Fill: "2%", Status: "ok"},
 		{Name: "tiertest/data", Type: "dataset", SSB: "1M", Filesystems: 1, Status: "ok"},
 	}
-	if !slices.Equal(r.Rows, want) {
-		t.Errorf("rows:\n got %+v\nwant %+v", r.Rows, want)
+	// The numbers of --json, then the cells.
+	rows := slices.Clone(r.Rows)
+	if p := rows[0].FillPct; p == nil || *p < 1.5 || *p >= 2.5 {
+		t.Errorf("pool fill %v, want 2", p)
+	}
+	if b := rows[1].SSBBytes; b == nil || *b != 1<<20 {
+		t.Errorf("special_small_blocks %v, want 1M", b)
+	}
+	for i := range rows {
+		rows[i].FillPct, rows[i].SSBBytes = nil, nil
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows:\n got %+v\nwant %+v", rows, want)
 	}
 }
 

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
@@ -25,8 +27,8 @@ var datasetMountInfo = scan.MountInfo
 
 // cmdDataset shows the configured datasets with their rules, the pool
 // findings and the datasets that can be added. It writes nothing and
-// never asks.
-func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, path string) int {
+// never asks. With jsonOut, the overview is one JSON document on it.
+func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, path string, jsonOut io.Writer) int {
 	f, ok := openConfigFile(log, path)
 	if !ok {
 		return 1
@@ -42,6 +44,9 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	sc, code, ok := scanPools(ctx, log, out, c)
 	if !ok {
 		return code
+	}
+	if jsonOut != nil {
+		return writeDoc(log, jsonOut, datasetDocOf(f.path, cfg, sc, f.configured, time.Now()))
 	}
 	if out == nil {
 		logDatasets(ctx, log, f.path, cfg, sc)

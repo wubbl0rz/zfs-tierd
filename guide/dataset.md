@@ -4,7 +4,7 @@
 ## Synopsis
 
 ```
-zfs-tierd dataset
+zfs-tierd dataset [FLAGS]
 zfs-tierd dataset add [FLAGS] DATASET ...
 zfs-tierd dataset remove DATASET ...
 ```
@@ -27,6 +27,10 @@ Change the rules of a dataset with
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
+
+`dataset`:
+
+- `--json`: print one JSON document for scripts
 
 `dataset add`:
 
@@ -57,6 +61,101 @@ a local 0 opts it out.
 Without a config the overview says `no config yet: PATH` with
 `zfs-tierd dataset add DATASET` below and lists what can be added. With `--log-format text` or `json` each item is a log
 record.
+
+## JSON
+
+`dataset --json` prints the overview as one JSON document on stdout,
+for scripts; `dataset add` and `remove` have no `--json`. Sizes are bytes, times RFC 3339 with the offset, durations seconds,
+percentages numbers; a value that is not known is `null`, an empty
+list `[]`. The document is one line; shown indented here. Logs
+(warnings and errors only) go to stderr. `version` is 1; it changes only
+when a field is renamed, removed or changes its meaning. When the
+command stops before it has an answer (the config cannot be read, a
+signal), stdout stays empty; the exit status is the same as without
+`--json`.
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-16T21:04:00+01:00",
+  "config_path": "/etc/zfs-tierd/config.yaml",
+  "config_exists": true,
+  "datasets": [
+    {
+      "dataset": "tank/media",
+      "enabled": true,
+      "ssd_value_bytes": 16777216,
+      "min_age_seconds": 604800,
+      "min_size_bytes": 0,
+      "max_size_bytes": 0,
+      "pinned": [],
+      "snapshot_shared": "move",
+      "filesystems": 1,
+      "reason": null,
+      "fixes": []
+    },
+    {
+      "dataset": "tank/gone",
+      "enabled": true,
+      "ssd_value_bytes": 16777216,
+      "min_age_seconds": 86400,
+      "min_size_bytes": 0,
+      "max_size_bytes": 0,
+      "pinned": [],
+      "snapshot_shared": "move",
+      "filesystems": 0,
+      "reason": "no such dataset",
+      "fixes": []
+    }
+  ],
+  "pool_findings": [
+    {
+      "level": "warn",
+      "scope": "tank",
+      "message": "ashift 9 on sdb, mirror-1: slow on 4K disks",
+      "note": false,
+      "fixes": []
+    }
+  ],
+  "can_be_added": [
+    {
+      "dataset": "tank/data",
+      "status": "ready",
+      "filesystems": 3,
+      "reason": null,
+      "fixes": []
+    },
+    {
+      "dataset": "tank/vm",
+      "status": "needs_special_small_blocks",
+      "filesystems": 2,
+      "reason": "special_small_blocks not set",
+      "fixes": ["zfs-tierd dataset add tank/vm"]
+    },
+    {
+      "dataset": "tank/enc",
+      "status": "not_ready",
+      "filesystems": 1,
+      "reason": "locked",
+      "fixes": ["zfs mount -l tank/enc"]
+    }
+  ]
+}
+```
+
+- `config_path`; `config_exists` false without a config, then
+  `datasets` is `[]`.
+- `datasets[]`: the rows of the table in config order: `dataset`,
+  `enabled`, `ssd_value_bytes`, `min_age_seconds`, `min_size_bytes`,
+  `max_size_bytes` (0: no limit), `pinned`, `snapshot_shared`;
+  `filesystems` of its tree, 0 if it is no tree root: `reason` then
+  holds the TREE cell and `fixes` its commands.
+- `pool_findings[]`: the pool findings, as in
+  [check --json](check.md#json).
+- `can_be_added[]`: CAN BE ADDED in its order: `dataset`, `status`
+  (`ready`, `needs_special_small_blocks`: `dataset add` sets it,
+  `not_ready`), `filesystems` of its tree, `reason` (`null` if ready)
+  and `fixes`.
 
 ## DATASET arguments
 
@@ -122,6 +221,7 @@ writes still go to the SSD. Undo the SSD setting with the printed
 
 ```
 zfs-tierd dataset
+zfs-tierd dataset --json | jq -r '.can_be_added[] | select(.status == "ready") | .dataset'
 zfs-tierd dataset add tank/data
 zfs-tierd dataset add --yes tank/vm   # also set special_small_blocks
 zfs-tierd dataset add /tank/media   # by its mountpoint

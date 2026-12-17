@@ -58,6 +58,10 @@ type Row struct {
 	Special string // pool: special vdev type(s), "none" if missing
 	Fill    string // pool: special vdev fill, e.g. "12%"
 	SSB     string // dataset: special_small_blocks, e.g. "1M"
+	// FillPct and SSBBytes are Fill and SSB as numbers (--json), nil if
+	// unknown.
+	FillPct  *float64
+	SSBBytes *uint64
 	// Filesystems is the number of filesystems in the dataset's tree, 0
 	// if unknown.
 	Filesystems int
@@ -505,7 +509,8 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	pi.space = mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam))
 	if pi.space.DataLimit() > 0 {
 		// Of the data limit, like status and emergency.start_at.
-		row.Fill = fmt.Sprintf("%.0f%%", emergency.FillPct(pi.space))
+		fill := emergency.FillPct(pi.space)
+		row.Fill, row.FillPct = fmt.Sprintf("%.0f%%", fill), &fill
 	}
 	checkFill(pool, pi.space, r)
 
@@ -1146,7 +1151,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 	rs, err1 := strconv.ParseUint(props["recordsize"].Value, 10, 64)
 	ssb, err2 := strconv.ParseUint(props[zfs.PropSpecialSmallBlocks].Value, 10, 64)
 	if err2 == nil {
-		row.SSB = ui.Prop(ssb)
+		row.SSB, row.SSBBytes = ui.Prop(ssb), &ssb
 	}
 	if err1 != nil || err2 != nil {
 		f := r.add(slog.LevelError, name, fmt.Sprintf("unexpected recordsize %q or special_small_blocks %q",

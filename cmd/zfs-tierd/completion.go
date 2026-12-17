@@ -222,7 +222,7 @@ func zshCase(c *command, global string, tabs int) string {
 		fmt.Fprintf(&b, "%s\t_arguments \\\n%s%s%s\t%s\n%s\t;;\n", in, reindent(global), reindent(zshSpecs(c.flags)), in, zshArgs(c), in)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "%s\t_arguments -C \\\n%s%s\t'1:subcommand:->sub' \\\n%s\t'*::argument:->subargs'\n", in, reindent(global), in, in)
+	fmt.Fprintf(&b, "%s\t_arguments -C \\\n%s%s%s\t'1:subcommand:->sub' \\\n%s\t'*::argument:->subargs'\n", in, reindent(global), reindent(zshSpecs(c.flags)), in, in)
 	fmt.Fprintf(&b, "%s\tcase $state in\n%s\tsub)\n%s\t\tlocal -a subs\n%s\t\tsubs=(\n", in, in, in, in)
 	for _, s := range c.subs {
 		fmt.Fprintf(&b, "%s\t\t\t'%s:%s'\n", in, s.name, zshQuote(s.short))
@@ -351,8 +351,13 @@ complete -c zfs-tierd -f
 		if c.parent != nil {
 			cond = "__zfs_tierd_seen " + c.parent.name + "; and " + cond
 		}
+		flagCond := cond
+		if len(c.subs) > 0 {
+			// The parent's flags only without a subcommand.
+			flagCond += "; and not __zfs_tierd_seen " + c.subNames()
+		}
 		for _, f := range c.flags {
-			fishFlag(&b, f, cond)
+			fishFlag(&b, f, flagCond)
 		}
 		switch {
 		case len(c.subs) > 0:

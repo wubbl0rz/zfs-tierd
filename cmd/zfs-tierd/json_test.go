@@ -398,6 +398,20 @@ func TestJSONFieldNames(t *testing.T) {
 			datasets.skipped_members.detail datasets.skipped_members.fix datasets.files datasets.files.path
 			datasets.files.action datasets.files.reason datasets.files.size_bytes datasets.files.ssd_bytes
 			total total.move_files total.move_bytes total.correct_files total.skipped_files`},
+		{datasetDoc{}, `version time config_path config_exists datasets datasets.dataset datasets.enabled
+			datasets.ssd_value_bytes datasets.min_age_seconds datasets.min_size_bytes datasets.max_size_bytes
+			datasets.pinned datasets.snapshot_shared datasets.filesystems datasets.reason datasets.fixes pool_findings
+			pool_findings.level pool_findings.scope pool_findings.message pool_findings.note pool_findings.fixes
+			can_be_added can_be_added.dataset can_be_added.status can_be_added.filesystems can_be_added.reason
+			can_be_added.fixes`},
+		{configDoc{}, `version time path exists schedule batch batch.max_bytes batch.max_seconds batch.max_open_ratio
+			emergency emergency.enabled emergency.start_at_percent emergency.stop_at_percent emergency.min_age_seconds
+			emergency.cooldown_seconds rewrite_flags rewrite_flags.physical rewrite_flags.skip_cloned hooks hooks.before
+			hooks.after hooks.timeout_seconds datasets`},
+		{checkDoc{}, `version time zfs_version kmod_version rewrite_physical rewrite_skip_cloned files_scanned rows
+			rows.name rows.type rows.special rows.fill_percent rows.special_small_blocks_bytes rows.filesystems
+			rows.status findings findings.level findings.scope findings.message findings.note findings.fixes errors
+			warnings`},
 		{explainDoc{}, `version time paths`},
 		{explainErrorDoc{}, `path kind`},
 		{explainOutsideDoc{}, `path kind reason detail dataset fix`},

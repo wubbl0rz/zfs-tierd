@@ -59,7 +59,7 @@ type opts struct {
 	to, dataset string
 	yes, dryRun bool
 	guide       bool // help --guide
-	json        bool // status, explain, run-once --dry-run
+	json        bool // dataset, config, check, status, explain, run-once --dry-run
 	days        int  // status --days
 	short       bool // status --short
 }
@@ -219,15 +219,19 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	if needsZFS(o.cmd.fullName()) && !zfsReady(ctx, log, c) {
 		return 1
 	}
+	var jsonOut io.Writer
+	if o.json {
+		jsonOut = os.Stdout
+	}
 	switch o.cmd.fullName() {
 	case "dataset":
-		return cmdDataset(ctx, log, out, c, o.config)
+		return cmdDataset(ctx, log, out, c, o.config, jsonOut)
 	case "dataset add":
 		return cmdDatasetAdd(ctx, log, out, c, o.config, o.yes, o.args)
 	case "dataset remove":
 		return cmdDatasetRemove(ctx, log, out, c, o.config, o.args)
 	case "config":
-		return cmdConfig(log, out, o.config)
+		return cmdConfig(log, out, o.config, jsonOut)
 	case "config edit":
 		return cmdConfigEdit(ctx, log, out, o.config)
 	case "config set":
@@ -241,7 +245,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		if !ok {
 			return 1
 		}
-		return cmdCheck(ctx, log, out, c, cfg, o.full, o.lock)
+		return cmdCheck(ctx, log, out, c, cfg, o.full, o.lock, jsonOut)
 	case "status":
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
@@ -276,10 +280,6 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		}
 		return cmdRunOnce(ctx, log, out, c, o.config, o.stateDir, o.lock, o.now, o.minAge)
 	case "explain":
-		var jsonOut io.Writer
-		if o.json {
-			jsonOut = os.Stdout
-		}
 		return cmdExplain(ctx, log, out, c, o.config, o.stateDir, o.lock, o.verbose, o.args, jsonOut)
 	case "move":
 		return cmdMove(ctx, log, out, c, o.config, o.stateDir, o.lock,
@@ -586,14 +586,30 @@ func runActive(log *slog.Logger, lockPath string) (int, bool) {
 	return pid, held
 }
 
+// checkEnv is what check looks at besides ZFS; replaced in tests.
+var checkEnv = check.SystemEnv
+
 // cmdCheck verifies the prerequisites. Exit 1 on errors. full
-// adds the file scan (check --full).
-func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, full bool, lockPath string) int {
-	env := check.SystemEnv()
+// adds the file scan (check --full). With jsonOut, the report is one
+// JSON document on it, none if a signal cut the check short.
+func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, full bool, lockPath string, jsonOut io.Writer) int {
+	env := checkEnv()
 	env.ScanFiles = full
 	env.Running = func() (int, bool) { return runActive(log, lockPath) }
 	r := check.Run(ctx, c, cfg, env)
 	r.Findings = append(r.Findings, hookFindings(cfg)...)
+	if jsonOut != nil {
+		if ctx.Err() != nil {
+			return 1
+		}
+		if code := writeDoc(log, jsonOut, checkDocOf(r, time.Now())); code != 0 {
+			return code
+		}
+		if r.Errors() > 0 {
+			return 1
+		}
+		return 0
+	}
 	if out != nil {
 		printCheck(out, r)
 		if r.Errors() > 0 {

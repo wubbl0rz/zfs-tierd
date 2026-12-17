@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `dataset`, `config` and `check` take `--json`, like `status`,
+  `explain` and `run-once --dry-run`: one JSON document on stdout with
+  what the screen shows. `dataset --json`: the configured datasets with
+  their rules and tree, the pool findings and the datasets that can be
+  added; `config --json`: the options in effect, defaults included;
+  `check --json` (also with `--full`): the table, every finding with
+  level, scope, message and fixes, and the counts, with the exit status
+  of `check`. `dataset add`/`remove` and `config edit`/`get`/`set` have
+  no `--json`. See the JSON section of each guide page.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

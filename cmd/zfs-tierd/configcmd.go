@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
@@ -73,11 +74,15 @@ func aborted(log *slog.Logger, out *ui.Out) int {
 
 // cmdConfig shows the path and the global options of the config with
 // their effective values, and points to the dataset command. It writes
-// nothing, never asks and does not look at ZFS.
-func cmdConfig(log *slog.Logger, out *ui.Out, path string) int {
+// nothing, never asks and does not look at ZFS. With jsonOut, the
+// overview is one JSON document on it.
+func cmdConfig(log *slog.Logger, out *ui.Out, path string, jsonOut io.Writer) int {
 	f, ok := openConfigFile(log, path)
 	if !ok {
 		return 1
+	}
+	if f.old == nil && jsonOut != nil {
+		return writeDoc(log, jsonOut, configDocOf(f.path, nil, time.Now()))
 	}
 	if f.old == nil {
 		if out != nil {
@@ -91,6 +96,9 @@ func cmdConfig(log *slog.Logger, out *ui.Out, path string) int {
 	if err != nil {
 		log.Error("invalid config", "path", f.path, "err", err, "fix", InvalidConfigFix)
 		return 1
+	}
+	if jsonOut != nil {
+		return writeDoc(log, jsonOut, configDocOf(f.path, cfg, time.Now()))
 	}
 	if out == nil {
 		logConfig(log, f.path, cfg)
