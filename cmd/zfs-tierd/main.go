@@ -62,6 +62,10 @@ type opts struct {
 	json        bool // dataset, config, check, status, explain, run-once --dry-run
 	days        int  // status --days
 	short       bool // status --short
+
+	// untilArg is move --until as given, until the time it names.
+	untilArg string
+	until    time.Time
 }
 
 func run(args []string) int {
@@ -283,7 +287,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdExplain(ctx, log, out, c, o.config, o.stateDir, o.lock, o.verbose, o.args, jsonOut)
 	case "move":
 		return cmdMove(ctx, log, out, c, o.config, o.stateDir, o.lock,
-			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
+			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun,
+				untilArg: o.untilArg, until: o.until})
 	}
 	return 2 // not reached: parseCLI knows only the commands above
 }
@@ -670,6 +675,7 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	fs.StringVar(&o.dataset, flagDataset.name, "", "")
 	fs.BoolVar(&o.yes, flagYes.name, false, "")
 	fs.BoolVar(&o.dryRun, flagDryRun.name, false, "")
+	fs.StringVar(&o.untilArg, flagUntil.name, "", "")
 	fs.BoolVar(&o.emergency, flagEmergency.name, false, "")
 	fs.BoolVar(&o.guide, flagGuide.name, false, "")
 	fs.BoolVar(&o.json, flagJSON.name, false, "")
@@ -769,8 +775,15 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 	case c.name == "run-once" && o.json && o.emergency:
 		return o, usageError(stderr, c, "--json and --emergency exclude each other: drop one"), true
 	case c.name == "move":
-		if msg := moveUsage(o.to, o.dataset, o.args, o.yes, o.dryRun); msg != "" {
+		if msg := moveUsage(o.to, o.dataset, o.args, o.yes, o.dryRun, flagSet(fs, flagUntil.name)); msg != "" {
 			return o, usageError(stderr, c, msg), true
+		}
+		if flagSet(fs, flagUntil.name) {
+			t, err := parseUntil(o.untilArg, time.Now())
+			if err != nil {
+				return o, usageError(stderr, c, err.Error()), true
+			}
+			o.until = t
 		}
 	}
 	if flagSet(fs, flagMinAge.name) {

@@ -41,6 +41,9 @@ type moveArgs struct {
 	paths   []string
 	yes     bool
 	dryRun  bool
+	// until is --until as given ("" if not) and the time it names.
+	untilArg string
+	until    time.Time
 }
 
 // cmdMove moves files, directories or a whole tree member to the HDDs
@@ -264,6 +267,9 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 	if a.dataset != "" {
 		fix += " --dataset " + shell.Quote(a.dataset)
 	}
+	if a.untilArg != "" {
+		fix += " --until " + shell.Quote(a.untilArg)
+	}
 	for _, p := range a.paths {
 		fix += " " + shell.Quote(p)
 	}
@@ -305,7 +311,7 @@ func askStart(ctx context.Context, out *ui.Out, in io.Reader, question string) (
 func resolveTargets(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, a moveArgs) (*mover.Target, int) {
 	res := &mover.Resolver{ZFS: c, MountInfo: scan.MountInfo, Datasets: cfg.Datasets, To: a.to,
 		Warn: func(msg string, attrs ...any) { log.Warn(msg, attrs...) }}
-	t := &mover.Target{To: a.to}
+	t := &mover.Target{To: a.to, Until: a.until}
 	var errs []error
 	if a.dataset != "" {
 		it, err := res.Dataset(ctx, a.dataset)
@@ -518,13 +524,13 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		var held [][2]string // date, dataset
 		dates := map[string]bool{}
 		for _, pd := range plans {
-			age := time.Duration(pd.d.Rules.MinAge)
-			if age == 0 {
+			until, ok := keepUntil(t, pd.d, now)
+			if !ok {
 				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
 				continue
 			}
 			// The first window after the keep entry expires, as status shows it.
-			w := ui.WhenAt(movesAt(cfg.Schedule, now.Add(age), now), now)
+			w := ui.WhenAt(movesAt(cfg.Schedule, until, now), now)
 			dates[w] = true
 			held = append(held, [2]string{w, pd.d.Name})
 		}
@@ -640,22 +646,35 @@ func fillLines(plans []*planned, toSSD bool) []string {
 	return ls
 }
 
+// keepUntil is when the keep entries of a move to the SSD in dataset d
+// expire: --until, else now + min_age; ok false: no entry (min_age 0).
+func keepUntil(t *mover.Target, d config.Dataset, now time.Time) (until time.Time, ok bool) {
+	switch {
+	case !t.Until.IsZero():
+		return t.Until, true
+	case d.Rules.MinAge == 0:
+		return time.Time{}, false
+	}
+	return now.Add(time.Duration(d.Rules.MinAge)), true
+}
+
 // updateKeep writes the keep list after the move of dataset d: to
-// the SSD, one entry per target until now + the dataset's
-// min_age (min_age 0: none, warned in the overview); to the HDDs, the
+// the SSD, one entry per target until keepUntil (none: warned in
+// the overview); to the HDDs, the
 // entries of the targets go. Expired entries are dropped. A corrupt list
 // is replaced with a warning.
 func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.Dataset, now time.Time) {
 	var add, remove []mover.KeepEntry
+	until, keep := keepUntil(t, d, now)
 	for _, it := range t.Items {
 		if it.Dataset != d.Name {
 			continue
 		}
-		e := it.Keep(now.Add(time.Duration(d.Rules.MinAge)))
+		e := it.Keep(until)
 		switch {
 		case t.To == mover.ToHDD:
 			remove = append(remove, e)
-		case d.Rules.MinAge > 0:
+		case keep:
 			add = append(add, e)
 		}
 	}
@@ -677,8 +696,9 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 }
 
 // moveUsage checks the move flags (parseCLI): --to ssd|hdd, either
-// --dataset or paths, --yes and --dry-run not together.
-func moveUsage(to, dataset string, paths []string, yes, dry bool) string {
+// --dataset or paths, --yes and --dry-run not together, --until only
+// to the SSD.
+func moveUsage(to, dataset string, paths []string, yes, dry, until bool) string {
 	switch {
 	case to == "":
 		return "move needs --to ssd or --to hdd"
@@ -690,8 +710,28 @@ func moveUsage(to, dataset string, paths []string, yes, dry bool) string {
 		return "move needs files or directories, or --dataset DATASET for a whole filesystem"
 	case yes && dry:
 		return "--yes and --dry-run exclude each other: drop one"
+	case until && to != "ssd":
+		return "--until needs --to ssd: drop --until"
 	}
 	return ""
+}
+
+// parseUntil parses --until: a duration from now ("30d", like
+// min_age), a date (kept through that day, until the next local
+// midnight) or an RFC 3339 time. It must lie after now.
+func parseUntil(s string, now time.Time) (time.Time, error) {
+	var t time.Time
+	if d, err := config.ParseDuration(s); err == nil {
+		t = now.Add(time.Duration(d))
+	} else if day, err := time.ParseInLocation(time.DateOnly, s, time.Local); err == nil {
+		t = day.AddDate(0, 0, 1)
+	} else if t, err = time.Parse(time.RFC3339, s); err != nil {
+		return time.Time{}, fmt.Errorf("invalid value %q for --until %s (e.g. 30d, 2027-01-31)", s, flagUntil.arg)
+	}
+	if !t.After(now) {
+		return time.Time{}, fmt.Errorf("--until %s is not in the future: give a later date or a duration like 30d", s)
+	}
+	return t, nil
 }
 
 // logTargetError logs a target that cannot be used: the path first,

@@ -25,6 +25,7 @@ or to bring back a directory you will work on.
 
 - `--to ssd|hdd`: where to move the files (required)
 - `--dataset DATASET`: move a whole filesystem instead of paths
+- `--until DURATION|DATE`: keep on the SSD this long or until DATE, not min_age
 - `--yes`: do not ask
 - `--dry-run`: show what would move, change nothing
 - `-v, --verbose`: list every file or path
@@ -70,6 +71,20 @@ into it later. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
 An unreadable keep list is ignored: the nights may move the files back.
 
+`--until` sets when the entry expires instead of `min_age`, also with
+`min_age: 0`:
+
+- `--until 30d`: a duration from now, written like `min_age`.
+- `--until 2027-01-31`: a date; the files stay through that day, until
+  midnight at its end (local time).
+- `--until 2027-01-31T08:00:00+01:00`: an RFC 3339 time.
+
+It must lie in the future and works only with `--to ssd`. A new
+`move --to ssd` of a target already kept replaces its entry, also with
+an earlier time; without `--until` the new entry ends after `min_age`.
+For files that stay on the SSD for good, use `rules.pinned` (see
+[config](config.md)).
+
 What does not fit below the SSD's data limit or the quota is cut, with
 a warning; if nothing fits, move refuses (exit 1).
 
@@ -77,9 +92,10 @@ a warning; if nothing fits, move refuses (exit 1).
 
 ```
 zfs-tierd move --to hdd /tank/data/old-photos
-zfs-tierd move --to ssd --yes /tank/data/project
+zfs-tierd move --to ssd --until 30d /tank/data/project
 zfs-tierd move --to hdd --dataset tank/data/archive
-zfs-tierd move --to ssd --dry-run -v /tank/data/project
+zfs-tierd move --to ssd --yes /tank/data/project
+zfs-tierd move --to ssd --until 2027-01-31 --dry-run -v /tank/data/project
 ```
 
 ## What it changes
