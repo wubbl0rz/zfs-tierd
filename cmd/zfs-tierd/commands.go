@@ -424,7 +424,10 @@ func usageText() string {
 	for _, c := range commands {
 		w = max(w, len(c.name))
 	}
-	for _, g := range groups {
+	for i, g := range groups {
+		if i > 0 {
+			b.WriteString("\n")
+		}
 		b.WriteString(g + ":\n")
 		for _, c := range commands {
 			if c.group == g {

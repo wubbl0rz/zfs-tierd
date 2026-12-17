@@ -35,8 +35,8 @@ func TestGeneralHelp(t *testing.T) {
 	}
 	u := usageText()
 	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help, help --guide\n\nSet up:\n  dataset     ",
-		"\n  check       check pools and datasets, print the fixes\nDay to day:\n  status      ",
-		"\n  move        move paths or a dataset now, ignoring the schedule and min_age\nOther:\n  daemon      ",
+		"\n  check       check pools and datasets, print the fixes\n\nDay to day:\n  status      ",
+		"\n  move        move paths or a dataset now, ignoring the schedule and min_age\n\nOther:\n  daemon      ",
 		"  run-once    run the nightly mover now (all datasets, by the rules)", "--log-format FORMAT", "\n  help        show this help, a command's help or the guide pages\n\nFlags (before or after the command):\n",
 		"  --lock PATH           mover lock file (default: /run/zfs-tierd.lock)\n", "  --version             show the version of zfs-tierd and OpenZFS\n"} {
 		if !strings.Contains(u, want) {

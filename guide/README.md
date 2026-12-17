@@ -138,7 +138,7 @@ writable by others; otherwise every command refuses them
 
 [zfs-tierd dataset](dataset.md), [zfs-tierd config](config.md),
 [zfs-tierd check](check.md), [zfs-tierd status](status.md),
-[zfs-tierd daemon](daemon.md),
-[zfs-tierd run-once](run-once.md), [zfs-tierd move](move.md),
+[zfs-tierd explain](explain.md), [zfs-tierd run-once](run-once.md),
+[zfs-tierd move](move.md), [zfs-tierd daemon](daemon.md),
 [zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
 [zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).
