@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -230,5 +231,120 @@ func TestTargetErrorLine(t *testing.T) {
 		"  zfs-tierd move --to hdd --dataset tank/projects\n"
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}
+
+// --until: a duration from now, a date (kept through that day) or an
+// RFC 3339 time; a time not in the future, garbage and --to hdd are
+// usage errors. The question's fix repeats it.
+func TestMoveUntilFlag(t *testing.T) {
+	now := time.Date(2026, 12, 17, 15, 4, 0, 0, time.Local)
+	for in, want := range map[string]time.Time{
+		"30d":                       now.Add(30 * 24 * time.Hour),
+		"1d12h":                     now.Add(36 * time.Hour),
+		"2027-01-31":                time.Date(2027, 2, 1, 0, 0, 0, 0, time.Local),
+		"2026-12-17":                time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local),
+		"2027-01-31T08:30:00+01:00": time.Date(2027, 1, 31, 7, 30, 0, 0, time.UTC),
+	} {
+		if got, err := parseUntil(in, now); err != nil || !got.Equal(want) {
+			t.Errorf("%s: %s %v, want %s", in, got, err, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"0":          "--until 0 is not in the future: give a later date or a duration like 30d",
+		"2026-12-16": "--until 2026-12-16 is not in the future: give a later date or a duration like 30d",
+		"2026-12-16T15:04:00+00:00": "--until 2026-12-16T15:04:00+00:00 is not in the future: " +
+			"give a later date or a duration like 30d",
+		"never":      `invalid value "never" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
+		"31.01.2027": `invalid value "31.01.2027" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
+		"":           `invalid value "" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
+	} {
+		if _, err := parseUntil(in, now); err == nil || err.Error() != want {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+	o, code, done, _, errs := parse("move", "--to", "ssd", "--until", "7d", "/a")
+	if done || code != 0 || o.untilArg != "7d" || o.until.Before(time.Now().Add(7*24*time.Hour-time.Minute)) {
+		t.Errorf("ok: %+v code %d stderr %q", o, code, errs)
+	}
+	if o, _, done, _, _ := parse("move", "--to", "ssd", "/a"); done || !o.until.IsZero() {
+		t.Errorf("without --until: %+v", o)
+	}
+	for args, want := range map[string]string{
+		"move --to hdd --until 7d /a":         "--until needs --to ssd: drop --until",
+		"move --to ssd --until 1999-01-01 /a": "--until 1999-01-01 is not in the future",
+		"move --to ssd --until 3x /a":         `invalid value "3x" for --until DURATION|DATE`,
+		"run-once --until 7d":                 "flag --until is not valid for run-once",
+	} {
+		_, code, done, _, errs := parse(strings.Fields(args)...)
+		if !done || code != 2 || !strings.Contains(errs, "zfs-tierd: "+want) || !strings.Contains(errs, "Usage: zfs-tierd ") {
+			t.Errorf("%s: code %d done %v stderr %q", args, code, done, errs)
+		}
+	}
+	var logs bytes.Buffer
+	a := moveArgs{to: mover.ToSSD, paths: []string{"/tank/a"}, untilArg: "2027-01-31"}
+	if _, ok := mayAsk(slog.New(slog.NewTextHandler(&logs, nil)), nil, a, false); ok ||
+		!strings.Contains(logs.String(), `fix="zfs-tierd move --yes --to ssd --until 2027-01-31 /tank/a"`) {
+		t.Errorf("fix lacks --until: %s", logs.String())
+	}
+}
+
+// The keep entries of a move to the SSD expire at --until instead of
+// after min_age, also with min_age 0 (else no entry); a new move of the
+// same target replaces the entry, also with an earlier time. The
+// overview shows the first schedule after --until and no min_age 0
+// warning.
+func TestMoveUntilKeep(t *testing.T) {
+	now := time.Date(2026, 12, 17, 15, 0, 0, 0, time.Local)
+	sched, _ := config.ParseSchedule("02:00-06:00")
+	cfg := &config.Config{StateDir: t.TempDir(), Schedule: sched}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	item := mover.TargetItem{Arg: "/tank/d/proj", Dataset: "tank/d", Member: "tank/d", Ino: 10, Btime: 77, IsDir: true}
+	tg := &mover.Target{To: mover.ToSSD, Items: []mover.TargetItem{item}}
+	d := config.Dataset{Name: "tank/d"}
+	kept := func() []mover.KeepEntry {
+		t.Helper()
+		es, err := mover.LoadKeep(cfg.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return es
+	}
+
+	updateKeep(log, cfg, tg, d, now) // min_age 0, no --until: nothing
+	if es := kept(); len(es) != 0 {
+		t.Fatalf("min_age 0 kept: %+v", es)
+	}
+	tg.Until = now.Add(30 * 24 * time.Hour)
+	updateKeep(log, cfg, tg, d, now)
+	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) || es[0].Inode != 10 {
+		t.Fatalf("--until with min_age 0: %+v", es)
+	}
+	d.Rules.MinAge = config.Duration(7 * 24 * time.Hour)
+	tg.Until = now.Add(24 * time.Hour)
+	updateKeep(log, cfg, tg, d, now)
+	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) {
+		t.Fatalf("shorter --until does not replace the entry: %+v", es)
+	}
+	tg.Until = time.Time{}
+	updateKeep(log, cfg, tg, d, now)
+	if es := kept(); len(es) != 1 || !es[0].Until.Equal(now.Add(7*24*time.Hour)) {
+		t.Fatalf("without --until: %+v", es)
+	}
+
+	// The overview: until the first schedule after --until.
+	d.Rules.MinAge = 0
+	tg.Until = time.Now().Add(72 * time.Hour)
+	plans := []*planned{{d: d, p: &mover.Plan{Pool: "tank"}}}
+	var buf bytes.Buffer
+	before := ui.WhenAt(movesAt(sched, tg.Until, time.Now()), time.Now())
+	showOverview(log, ui.New(&buf, &buf, false, false, false), cfg, tg, plans)
+	after := ui.WhenAt(movesAt(sched, tg.Until, time.Now()), time.Now())
+	s := buf.String()
+	if !strings.HasSuffix(s, "\nkept on SSD until "+before+"\n") && !strings.HasSuffix(s, "\nkept on SSD until "+after+"\n") {
+		t.Errorf("overview with --until:\n%s", s)
+	}
+	if strings.Contains(s, "min_age") {
+		t.Errorf("overview warns about min_age 0 with --until:\n%s", s)
 	}
 }

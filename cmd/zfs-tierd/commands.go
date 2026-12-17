@@ -60,6 +60,7 @@ var (
 	flagGuide     = flagSpec{name: "guide", desc: "show the guide pages of all commands or of COMMAND"}
 	flagDays      = flagSpec{name: "days", arg: "N", desc: "list the runs and count the emergency runs of the last N days", values: "1 7 30"}
 	flagShort     = flagSpec{name: "short", desc: "one line per pool"}
+	flagUntil     = flagSpec{name: "until", arg: "DURATION|DATE", desc: "keep on the SSD this long or until DATE, not min_age", values: "7d 30d 90d"}
 	// flagRecoverInterval is an advanced knob (tests use short intervals).
 	flagRecoverInterval = flagSpec{name: "recover-interval", arg: "DURATION",
 		desc: "how often to close crashed windows (default: 5m)", values: "1m 5m 15m"}
@@ -326,10 +327,10 @@ in ZFS.`,
 now. Show an overview first and ask; without a terminal, pass --yes.`,
 		examples: []string{
 			"zfs-tierd move --to hdd /tank/data/old-photos",
-			"zfs-tierd move --to ssd --yes /tank/data/project",
+			"zfs-tierd move --to ssd --until 30d /tank/data/project",
 			"zfs-tierd move --to hdd --dataset tank/data/archive",
 		},
-		flags: []flagSpec{flagTo, flagDataset, flagYes, flagDryRun, flagVerbose},
+		flags: []flagSpec{flagTo, flagDataset, flagUntil, flagYes, flagDryRun, flagVerbose},
 	},
 	{
 		name:  "daemon",

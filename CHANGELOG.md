@@ -30,6 +30,9 @@
     `enabled`) and `problems`; `check --json` adds `ssd_used_bytes` and
     `data_limit_bytes` per pool row.
 
+- `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
+  until then instead of for `min_age`, also with `min_age: 0`.
+
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with
   what the screen shows. `dataset --json`: the configured datasets with
