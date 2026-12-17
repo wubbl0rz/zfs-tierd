@@ -21,7 +21,7 @@ func TestHelpGuideText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(text, "zfs-tierd dataset\n\nSYNOPSIS\n\n        zfs-tierd dataset\n") {
+	if !strings.HasPrefix(text, "zfs-tierd dataset\n\nSYNOPSIS\n\n        zfs-tierd dataset [FLAGS]\n") {
 		t.Errorf("guide does not start with the dataset page:\n%.200s", text)
 	}
 	last := -1

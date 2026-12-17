@@ -33,6 +33,7 @@ mover lock count as a run in progress, not a crash. The nightly log of
 ## Flags
 
 - `--full`: also scan every file (slow, like the nightly scan)
+- `--json`: print one JSON document for scripts
 
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
@@ -82,11 +83,96 @@ What some short findings mean, and what to do:
   emergency runs`: pin less, shorten `min_age`, lengthen the schedule,
   or add SSD space.
 
+## JSON
+
+`check --json` prints the report as one JSON document on stdout, for
+scripts, also with `--full`. Sizes are bytes, times RFC 3339 with the offset, durations seconds,
+percentages numbers; a value that is not known is `null`, an empty
+list `[]`. The document is one line; shown indented here. Logs
+(warnings and errors only) go to stderr. `version` is 1; it changes only
+when a field is renamed, removed or changes its meaning. When the
+command stops before it has an answer (the config cannot be read, a
+signal), stdout stays empty; the exit status is the same as without
+`--json`.
+
+```json
+{
+  "version": 1,
+  "time": "2026-12-16T21:04:00+01:00",
+  "zfs_version": "2.4.4",
+  "kmod_version": "2.4.4",
+  "rewrite_physical": true,
+  "rewrite_skip_cloned": false,
+  "files_scanned": false,
+  "rows": [
+    {
+      "name": "tank",
+      "type": "pool",
+      "special": "mirror",
+      "fill_percent": 41.7,
+      "special_small_blocks_bytes": null,
+      "filesystems": null,
+      "status": "warning"
+    },
+    {
+      "name": "tank/data",
+      "type": "dataset",
+      "special": null,
+      "fill_percent": null,
+      "special_small_blocks_bytes": 1048576,
+      "filesystems": 3,
+      "status": "ok"
+    }
+  ],
+  "findings": [
+    {
+      "level": "info",
+      "scope": "tank",
+      "message": "pool health ok",
+      "note": false,
+      "fixes": []
+    },
+    {
+      "level": "warn",
+      "scope": "tank",
+      "message": "feature physical_rewrite disabled: moves enlarge incremental sends",
+      "note": false,
+      "fixes": ["zpool set feature@physical_rewrite=enabled tank   # irreversible: older ZFS cannot import"]
+    },
+    {
+      "level": "info",
+      "scope": null,
+      "message": "files not scanned",
+      "note": false,
+      "fixes": ["zfs-tierd check --full"]
+    }
+  ],
+  "errors": 0,
+  "warnings": 1
+}
+```
+
+- `zfs_version`, `kmod_version`: OpenZFS userland and kernel module;
+  `rewrite_physical`, `rewrite_skip_cloned`: whether `zfs rewrite`
+  uses `-P` and `-C`.
+- `files_scanned`: true with `--full`.
+- `rows[]`: the table: `name`, `type` (`pool`, `dataset`), `special`
+  (the special vdev types, `none` without one), `fill_percent` (of the
+  data limit), `special_small_blocks_bytes`, `filesystems` of a
+  dataset's tree, `status` (`ok`, `warning`, `error`, `disabled`).
+- `findings[]`: every finding, also those only the log shows (INFO):
+  `level` (`info`, `warn`, `error`), `scope` (the pool or dataset,
+  `null` for the system), `message`, `note` (an info finding `check`
+  prints) and `fixes`, the commands.
+- `errors`, `warnings`: the counts of the summary line; the exit
+  status is 1 when `errors` is above 0.
+
 ## Examples
 
 ```
 zfs-tierd check
 zfs-tierd check --full   # also find files the mover can never move
+zfs-tierd check --json | jq -r '.findings[] | select(.level != "info") | .message'
 zfs-tierd --config /etc/zfs-tierd/config.yaml check
 ```
 

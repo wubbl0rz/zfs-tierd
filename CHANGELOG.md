@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `dataset`, `config` and `check` take `--json`, like `status`,
+  `explain` and `run-once --dry-run`: one JSON document on stdout with
+  what the screen shows. `dataset --json`: the configured datasets with
+  their rules and tree, the pool findings and the datasets that can be
+  added; `config --json`: the options in effect, defaults included;
+  `check --json` (also with `--full`): the table, every finding with
+  level, scope, message and fixes, and the counts, with the exit status
+  of `check`. `dataset add`/`remove` and `config edit`/`get`/`set` have
+  no `--json`. See the JSON section of each guide page.
+
 - `run-once` says where files go instead of "correct": `would move 300
   files, 1.2G to the HDDs, 2001 files back to the SSD`, `nothing to move,
   would bring 2001 files back to the SSD`, `moved …, 3 files back to the

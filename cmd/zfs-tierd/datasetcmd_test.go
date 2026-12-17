@@ -133,7 +133,7 @@ func TestDatasetOverviewLog(t *testing.T) {
 	path := writeConfigFile(t, existing, 0o600)
 	var e bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&e, nil))
-	if rc := cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, path); rc != 0 {
+	if rc := cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, path, nil); rc != 0 {
 		t.Fatalf("rc %d\n%s", rc, e.String())
 	}
 	for _, w := range []string{
@@ -156,7 +156,7 @@ func TestDatasetOverviewLog(t *testing.T) {
 	var n bytes.Buffer
 	log = slog.New(slog.NewJSONHandler(&n, nil))
 	c := filepath.Join(t.TempDir(), "c.yaml")
-	cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, c)
+	cmdDataset(context.Background(), log, nil, &zfs.Client{R: poolFake(t)}, c, nil)
 	if !strings.Contains(n.String(), `"msg":"no config yet: `+c+`","fix":"zfs-tierd dataset add DATASET"`) {
 		t.Errorf("no config:\n%s", n.String())
 	}

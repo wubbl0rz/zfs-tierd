@@ -103,8 +103,8 @@ func TestPrecheck(t *testing.T) {
 	cmds := [][]string{
 		{"status"}, {"status", "--short"}, {"status", "--json"},
 		{"run-once"}, {"run-once", "--dry-run"}, {"run-once", "--dry-run", "--json"}, {"run-once", "--emergency"},
-		{"explain", "/tank/a"}, {"explain", "--json", "/tank/a"}, {"check"},
-		{"dataset"}, {"dataset", "add", "tank/a"}, {"dataset", "remove", "tank/a"},
+		{"explain", "/tank/a"}, {"explain", "--json", "/tank/a"}, {"check"}, {"check", "--json"}, {"check", "--full", "--json"},
+		{"dataset"}, {"dataset", "--json"}, {"dataset", "add", "tank/a"}, {"dataset", "remove", "tank/a"},
 		{"move", "--to", "hdd", "/tank/a"}, {"recover"},
 	}
 	for _, tc := range zfsCases {
@@ -130,6 +130,11 @@ func TestPrecheckNotForConfig(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
 	if _, log, code := runPrechecked(t, "--config", cfg, "config"); code != 0 || strings.Contains(log, "not found") {
 		t.Errorf("config: code %d, log %q", code, log)
+	}
+	// config --json: the document, without ZFS too.
+	if stdout, log, code := runPrechecked(t, "--config", cfg, "config", "--json"); code != 0 || log != "" ||
+		!strings.HasPrefix(stdout, `{"version":1,`) || !strings.Contains(stdout, `"exists":false,`) {
+		t.Errorf("config --json: code %d, stdout %q, log %q", code, stdout, log)
 	}
 	for _, c := range []string{"config", "config edit", "config set", "config get"} {
 		if needsZFS(c) {

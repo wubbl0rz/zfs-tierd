@@ -97,8 +97,8 @@ func overviewBlock() string {
 	return b.String()
 }
 
-// flagsBlock lists the flags of the help for guide/COMMAND.md, those
-// of the subcommands under their names.
+// flagsBlock lists the flags of the help for guide/COMMAND.md; with
+// subcommands, those of each under its name.
 func (c *command) flagsBlock() string {
 	var b strings.Builder
 	b.WriteString("## Flags\n\n")
@@ -110,7 +110,7 @@ func (c *command) flagsBlock() string {
 		if n > 0 {
 			b.WriteString("\n")
 		}
-		if s.parent != nil {
+		if s.parent != nil || len(c.subs) > 0 {
 			fmt.Fprintf(&b, "`%s`:\n\n", s.fullName())
 		}
 		mdFlags(&b, s.flags)

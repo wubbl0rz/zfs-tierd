@@ -209,9 +209,9 @@ func runCmd(t *testing.T, f zfs.Runner, path string, cmd string, args ...string)
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--yes" })
 	switch cmd {
 	case "config":
-		rc = cmdConfig(log, out, path)
+		rc = cmdConfig(log, out, path, nil)
 	case "dataset":
-		rc = cmdDataset(context.Background(), log, out, c, path)
+		rc = cmdDataset(context.Background(), log, out, c, path, nil)
 	case "dataset add":
 		rc = cmdDatasetAdd(context.Background(), log, out, c, path, yes, args)
 	case "dataset remove":
@@ -320,7 +320,7 @@ func TestConfigOverviewLog(t *testing.T) {
 	var e bytes.Buffer
 	log := slog.New(slog.NewJSONHandler(&e, nil))
 	path := writeConfigFile(t, existing+"hooks:\n  before: /usr/local/sbin/pre\n  after: /usr/local/sbin/ntfy\n", 0o600)
-	if rc := cmdConfig(log, nil, path); rc != 0 {
+	if rc := cmdConfig(log, nil, path, nil); rc != 0 {
 		t.Fatalf("rc %d\n%s", rc, e.String())
 	}
 	for _, w := range []string{
@@ -340,7 +340,7 @@ func TestConfigOverviewLog(t *testing.T) {
 	var n bytes.Buffer
 	log = slog.New(slog.NewJSONHandler(&n, nil))
 	c := filepath.Join(t.TempDir(), "c.yaml")
-	cmdConfig(log, nil, c)
+	cmdConfig(log, nil, c, nil)
 	if !strings.Contains(n.String(), `"msg":"no config yet: `+c+`","fix":"zfs-tierd dataset"`) {
 		t.Errorf("no config:\n%s", n.String())
 	}
