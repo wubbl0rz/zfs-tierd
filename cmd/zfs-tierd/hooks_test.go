@@ -89,6 +89,7 @@ func TestRunSumResult(t *testing.T) {
 		if tc.cut {
 			summaryOf(ctx).add(dsRow{Status: "stopped"})
 		}
+		summaryOf(ctx).place("tiertest-scrub/data", 5, 7)
 		log.Warn("careful")
 		for range tc.errors {
 			log.Error("boom")
@@ -120,6 +121,15 @@ func TestRunSumResult(t *testing.T) {
 		if r.Result != tc.result || !strings.Contains(lines[1], " "+got+" ") || r.Kind != runlog.KindNight ||
 			r.Command != "daemon" || !slices.Equal(r.Pools, []string{"tiertest-scrub"}) || r.Ended.Before(r.Started) {
 			t.Errorf("%s: history %+v\nhook %s", tc.name, r, lines[1])
+		}
+		if want := []runlog.Placed{{Dataset: "tiertest-scrub/data", SSD: 5, HDD: 7}}; !slices.Equal(r.Placed, want) {
+			t.Errorf("%s: placed %+v, want %+v", tc.name, r.Placed, want)
+		}
+		// The same counts as the problems of the last run, with the messages.
+		p, err := runlog.LoadProblems(cfg.StateDir)
+		if err != nil || p == nil || p.Kind != runlog.KindNight || !p.Started.Equal(r.Started) || p.Warnings != r.Warnings ||
+			p.Errors != r.Errors || len(p.List) == 0 || p.List[0] != (runlog.Problem{Level: "warn", Message: "careful"}) {
+			t.Errorf("%s: problems %+v, err %v", tc.name, p, err)
 		}
 	}
 }
@@ -199,6 +209,9 @@ func TestRunSumWired(t *testing.T) {
 		if err != nil || !slices.Equal(got, []string{tc.run}) {
 			t.Errorf("%s: runs %q, err %v\n%s", name, got, err, &logs)
 		}
+		if p, err := runlog.LoadProblems(cfg.StateDir); err != nil || p == nil || p.Errors != 1 || len(p.List) == 0 {
+			t.Errorf("%s: problems %+v, err %v", name, p, err)
+		}
 	}
 }
 
@@ -243,5 +256,41 @@ func TestHookFindings(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), UnsafeAllowedMsg) {
 		t.Errorf("no warning:\n%s", &logs)
+	}
+}
+
+// The plan's numbers with what the run moved, never below zero.
+func TestPlacedAfter(t *testing.T) {
+	for _, c := range []struct{ ssd, hdd, moved, back, wantSSD, wantHDD uint64 }{
+		{100, 800, 0, 0, 100, 800},
+		{100, 800, 95, 0, 5, 895},
+		{100, 800, 0, 20, 120, 780},
+		{100, 800, 150, 2000, 900, 0},
+	} {
+		if s, h := placedAfter(c.ssd, c.hdd, c.moved, c.back); s != c.wantSSD || h != c.wantHDD {
+			t.Errorf("%+v: got %d %d", c, s, h)
+		}
+	}
+}
+
+// A dry run records its problems, a failed one at least one error; a
+// config without datasets records nothing.
+func TestRecordDryRun(t *testing.T) {
+	cfg := hookCfg(t, "/bin/true")
+	log, done := recordDryRun(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), cfg)
+	log.Warn("dataset skipped", "dataset", "tiertest-scrub/data")
+	done(1)
+	p, err := runlog.LoadProblems(cfg.StateDir)
+	want := []runlog.Problem{{Level: "warn", Message: "tiertest-scrub/data: dataset skipped"}}
+	if err != nil || p == nil || p.Kind != runlog.KindDryRun || p.Warnings != 1 || p.Errors != 1 || !slices.Equal(p.List, want) {
+		t.Errorf("problems %+v, err %v", p, err)
+	}
+	cfg.Datasets = nil
+	cfg.StateDir = t.TempDir()
+	log, done = recordDryRun(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), cfg)
+	log.Warn("no datasets")
+	done(0)
+	if p, err := runlog.LoadProblems(cfg.StateDir); p != nil || err != nil {
+		t.Errorf("off: problems %+v, err %v", p, err)
 	}
 }

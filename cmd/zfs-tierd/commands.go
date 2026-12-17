@@ -258,8 +258,10 @@ errors.`,
 	{
 		name:  "status",
 		short: "show the SSD fill, the last run and the daemon",
-		long: `Show per pool the SSD fill and when it fills up, the last run, the
-emergency runs, the daemon and the schedule. Change nothing.`,
+		long: `Show per pool the SSD and HDD fill and when the SSD fills up, per
+dataset its data on the SSD and the HDDs, the last run and its
+problems, the emergency runs, the daemon and the schedule. Change
+nothing.`,
 		examples: []string{
 			"zfs-tierd status",
 			"zfs-tierd status --days 7   # also list the runs of a week",

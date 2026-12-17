@@ -14,26 +14,28 @@ import (
 
 // statusDoc is the document of status --json (guide/status.md).
 type statusDoc struct {
-	Version          int       `json:"version"`
-	Time             jsonTime  `json:"time"`
-	Pools            []poolDoc `json:"pools"`
-	EmergencyDays    int       `json:"emergency_days"`
-	LastRun          *runDoc   `json:"last_run"`
-	Daemon           daemonDoc `json:"daemon"`
-	RunActive        bool      `json:"run_active"`
-	RunPID           *int      `json:"run_pid"`
-	Schedule         string    `json:"schedule"`
-	InSchedule       bool      `json:"in_schedule"`
-	ScheduleEnd      jsonTime  `json:"schedule_end"`
-	NextSchedule     jsonTime  `json:"next_schedule"`
-	Datasets         int       `json:"datasets"`
-	DisabledDatasets int       `json:"disabled_datasets"`
-	OpenWindows      []string  `json:"open_windows"`
-	Markers          []string  `json:"correction_markers"`
-	UnfinishedNights []string  `json:"unfinished_nights"`
-	KeptOnSSD        []keptDoc `json:"kept_on_ssd"`
-	Days             int       `json:"days"`
-	Runs             []runDoc  `json:"runs"`
+	Version          int          `json:"version"`
+	Time             jsonTime     `json:"time"`
+	Pools            []poolDoc    `json:"pools"`
+	EmergencyDays    int          `json:"emergency_days"`
+	LastRun          *runDoc      `json:"last_run"`
+	Daemon           daemonDoc    `json:"daemon"`
+	RunActive        bool         `json:"run_active"`
+	RunPID           *int         `json:"run_pid"`
+	Schedule         string       `json:"schedule"`
+	InSchedule       bool         `json:"in_schedule"`
+	ScheduleEnd      jsonTime     `json:"schedule_end"`
+	NextSchedule     jsonTime     `json:"next_schedule"`
+	Datasets         int          `json:"datasets"`
+	DisabledDatasets int          `json:"disabled_datasets"`
+	Placement        []placedDoc  `json:"placement"`
+	Problems         *problemsDoc `json:"problems"`
+	OpenWindows      []string     `json:"open_windows"`
+	Markers          []string     `json:"correction_markers"`
+	UnfinishedNights []string     `json:"unfinished_nights"`
+	KeptOnSSD        []keptDoc    `json:"kept_on_ssd"`
+	Days             int          `json:"days"`
+	Runs             []runDoc     `json:"runs"`
 }
 
 // poolDoc is one pool: the SSD fill and its forecast. The forecast
@@ -47,6 +49,9 @@ type poolDoc struct {
 	SSDUsedBytes       uint64         `json:"ssd_used_bytes"`
 	DataLimitBytes     uint64         `json:"data_limit_bytes"`
 	FillPercent        *float64       `json:"fill_percent"`
+	HDDSizeBytes       uint64         `json:"hdd_size_bytes"`
+	HDDUsedBytes       uint64         `json:"hdd_used_bytes"`
+	HDDFillPercent     *float64       `json:"hdd_fill_percent"`
 	WritesPerDayBytes  *int64         `json:"writes_per_day_bytes"`
 	WritesNightsNeeded int            `json:"writes_nights_needed"`
 	RoomBytes          *int64         `json:"room_bytes"`
@@ -96,6 +101,32 @@ type daemonDoc struct {
 	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
 }
 
+// placedDoc is an enabled dataset with where its data was after the
+// last run that planned it; null bytes and run_started if none did.
+type placedDoc struct {
+	Dataset    string   `json:"dataset"`
+	SSDBytes   *uint64  `json:"ssd_bytes"`
+	HDDBytes   *uint64  `json:"hdd_bytes"`
+	RunStarted jsonTime `json:"run_started"`
+}
+
+// problemsDoc are the warnings and errors of the last run.
+type problemsDoc struct {
+	Kind     string       `json:"kind"` // night, emergency, manual, dry-run
+	Started  jsonTime     `json:"started"`
+	Warnings int          `json:"warnings"`
+	Errors   int          `json:"errors"`
+	Messages []problemDoc `json:"messages"`
+}
+
+// problemDoc is one warning or error of the last run.
+type problemDoc struct {
+	Level   string  `json:"level"` // warn or error
+	Message string  `json:"message"`
+	Error   *string `json:"error"`
+	Fix     *string `json:"fix"`
+}
+
 // keptDoc is one path of the keep list.
 type keptDoc struct {
 	Path  string   `json:"path"`
@@ -132,7 +163,22 @@ func (si *statusInfo) doc() statusDoc {
 		Schedule: si.schedule, InSchedule: si.inWindow, NextSchedule: jsonTime(si.nextWindow),
 		Datasets: si.datasets, DisabledDatasets: si.disabled, RunActive: si.runActive, Days: si.days,
 		Pools: []poolDoc{}, OpenWindows: nonNil(si.windows), Markers: nonNil(si.markers),
-		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}}
+		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}, Placement: []placedDoc{}}
+	for _, dp := range si.placed {
+		pd := placedDoc{Dataset: dp.name}
+		if p := dp.placed; p != nil {
+			pd.SSDBytes, pd.HDDBytes, pd.RunStarted = &p.SSD, &p.HDD, jsonTime(dp.at)
+		}
+		d.Placement = append(d.Placement, pd)
+	}
+	if p := si.problems; p != nil {
+		d.Problems = &problemsDoc{Kind: p.Kind, Started: jsonTime(p.Started), Warnings: p.Warnings, Errors: p.Errors,
+			Messages: []problemDoc{}}
+		for _, m := range p.List {
+			d.Problems.Messages = append(d.Problems.Messages, problemDoc{Level: m.Level, Message: m.Message, Error: optString(m.Err),
+				Fix: optString(m.Fix)})
+		}
+	}
 	if si.inWindow {
 		d.ScheduleEnd = jsonTime(si.windowEnd)
 	}
@@ -177,6 +223,11 @@ func (ps poolStatus) doc() poolDoc {
 		d.Error = optString(ps.err.Error())
 	} else {
 		d.SSDSizeBytes, d.SSDUsedBytes, d.DataLimitBytes = ps.sp.Size, ps.sp.Alloc, ps.sp.DataLimit()
+		d.HDDSizeBytes, d.HDDUsedBytes = ps.hddSize, ps.hddUsed
+		if ps.hddSize > 0 {
+			p := jsonPct(float64(ps.hddUsed) * 100 / float64(ps.hddSize))
+			d.HDDFillPercent = &p
+		}
 		if d.HasSSD = ps.sp.Size > 0 && ps.sp.DataLimit() > 0; d.HasSSD {
 			p := jsonPct(emergency.FillPct(ps.sp))
 			d.FillPercent = &p

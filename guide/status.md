@@ -14,13 +14,16 @@ zfs-tierd status [FLAGS]
 layout (`zpool status`), a few properties (`zfs get`) and the state
 directory; it runs no `zdb` and reads no files of the datasets.
 
-- one row per pool: the SSD fill against its data limit, the forecast
-  and the emergency runs (see below);
+- one row per pool: the SSD fill against its data limit, the HDD fill,
+  the forecast and the emergency runs (see below);
+- one row per enabled dataset: its data on the SSD and on the HDDs
+  after the last run (see [Data per dataset](#data-per-dataset));
 - the last run: kind, start, duration, result, moved files and bytes,
   skipped files, errors;
+- the warnings and errors of the last run, if any (see
+  [Problems](#problems));
 - the daemon (`systemctl` state and status line, or the daemon lock
   without systemd), a run in progress, the schedule and its next start;
-- the number of configured datasets;
 - open windows, correction markers and unfinished nights, if any;
 - the paths kept on the SSD by `move --to ssd`, if any (see below).
 
@@ -37,8 +40,16 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 ## Columns
 
-- `SSD FILL`: the fill in percent of the data limit (the special vdev
-  less the share ZFS keeps for metadata).
+```
+POOL      SSD FILL            HDD FILL             WRITES/DAY  ROOM  SSD FULL  EMERGENCY RUNS (7D)
+tiertest  101M of 2.91G (3%)  800M of 7.75G (10%)           -     -         -  none
+forecast:  WRITES/DAY and ROOM from Fri 18 Dec 02:00, SSD FULL from Sat 19 Dec 02:00
+```
+
+- `SSD FILL`: used of the data limit (the special vdev less the share
+  ZFS keeps for metadata), in percent of it.
+- `HDD FILL`: used of the size of the normal vdevs, without raidz
+  parity.
 - `WRITES/DAY`: what stays on the SSD per day between two nightly runs.
 - `ROOM`: how many days of such writes fit after the last nightly run;
   under one day, emergency runs follow.
@@ -49,11 +60,39 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
   `--days N`, with the last one and its outcome.
 
 The samples are taken before and after every nightly run. Until there
-are enough, a cell says how many nightly runs are still missing
-(`after 2 nights`): `WRITES/DAY` and `ROOM` need two runs, `SSD FULL`
-three runs over two days. `WRITES/DAY` is `none` if nothing stays on
-the SSD between the runs; `ROOM` is then `-`. `check` and the nightly
-log report the same trend.
+are enough, a cell is `-`: `WRITES/DAY` and `ROOM` need two runs,
+`SSD FULL` three runs over two days. The `forecast` line below the
+table names the nightly run after which each column is known; without
+a running daemon it says `needs nightly runs`. It goes away once every
+value is known. `WRITES/DAY` is `none` if nothing stays on the SSD
+between the runs; `ROOM` is then `-`. `check` and the nightly log
+report the same trend.
+
+## Data per dataset
+
+```
+DATASET        ON SSD  ON HDD
+tiertest/data     95M    800M
+```
+
+Where the data of each enabled dataset is: what the last run that
+planned it found, less what it moved. Status runs no `zdb`, so these
+are the numbers of that run, not of now. `-`: no run has planned the
+dataset yet. `-v` adds the run's start (`STARTED`).
+
+## Problems
+
+```
+problems:  1 error, 2 warnings, run of Thu 17 Dec 02:00
+  zfs-tierd check
+```
+
+The warnings and errors the last run logged: the nightly run,
+`run-once` or `run-once --dry-run`, whichever came last. With exactly
+one, the line shows it, with its own fix if it has one. `-v` lists
+every message with its error. A run without warnings or errors shows no line. The
+log of the run has the details: `journalctl -u zfs-tierd` for the
+daemon.
 
 ## Daemon
 
@@ -90,13 +129,13 @@ it too.
 
 ```
 $ zfs-tierd status --short
-tank: SSD 62%, last run ok 41G, next Thu 17 Dec 02:00
-fast: SSD 97%, full, last run failed, daemon failed
+tank: SSD 62%, HDDs 41%, last run ok 41G, next Thu 17 Dec 02:00
+fast: SSD 97%, full, HDDs 80%, last run failed, 1 error, daemon failed
 ```
 
 One line per pool for MOTD, tmux or a status bar: the SSD fill in
-percent of the data limit, the last run's result and moved size, and
-the next schedule start. The same data and exit status as `status`, the same
+percent of the data limit, the HDD fill, the last run's result and
+moved size with its warnings and errors, and the next schedule start. The same data and exit status as `status`, the same
 lines in a pipe and on a terminal, in every `--log-format`.
 
 Trouble shows as words on the line:
@@ -135,6 +174,9 @@ signal), stdout stays empty; the exit status is the same as without
       "ssd_used_bytes": 32212254720,
       "data_limit_bytes": 107374182400,
       "fill_percent": 30,
+      "hdd_size_bytes": 1073741824000,
+      "hdd_used_bytes": 214748364800,
+      "hdd_fill_percent": 20,
       "writes_per_day_bytes": null,
       "writes_nights_needed": 2,
       "room_bytes": null,
@@ -178,6 +220,28 @@ signal), stdout stays empty; the exit status is the same as without
   "next_schedule": "2026-12-17T02:00:00+01:00",
   "datasets": 2,
   "disabled_datasets": 1,
+  "placement": [
+    {
+      "dataset": "tank/data",
+      "ssd_bytes": 99614720,
+      "hdd_bytes": 838860800,
+      "run_started": "2026-12-16T02:00:00+01:00"
+    }
+  ],
+  "problems": {
+    "kind": "night",
+    "started": "2026-12-16T02:00:00+01:00",
+    "warnings": 1,
+    "errors": 0,
+    "messages": [
+      {
+        "level": "warn",
+        "message": "tank/data: pool skipped tonight",
+        "error": "pool is resilvering",
+        "fix": null
+      }
+    ]
+  },
   "open_windows": [],
   "correction_markers": [],
   "unfinished_nights": [],
@@ -189,7 +253,8 @@ signal), stdout stays empty; the exit status is the same as without
 
 - `pools[]`: the row of each pool. `error` if its SSD cannot be read;
   `has_ssd` false without a special vdev. `fill_percent` of
-  `data_limit_bytes`. The forecast (`writes_per_day_bytes`,
+  `data_limit_bytes`; `hdd_fill_percent` of `hdd_size_bytes` (`null`
+  without normal vdevs). The forecast (`writes_per_day_bytes`,
   `room_bytes`, `room_days`, `full_in_days`) is `null` while
   `writes_nights_needed` or `full_nights_needed` is above 0, and
   `room_days`/`full_in_days` also when nothing grows; `full` is true when
@@ -211,6 +276,14 @@ signal), stdout stays empty; the exit status is the same as without
 - `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
   (datasets), `unfinished_nights` (pools).
+- `placement[]`: every enabled dataset with `ssd_bytes` and `hdd_bytes`
+  after the last run that planned it, and that run's `run_started`;
+  all three `null` if no run did.
+- `problems` (`null` if none recorded): the last run's `kind` (`night`,
+  `emergency`, `manual`, `dry-run`), `started`, the counts `warnings`
+  and `errors`, and `messages[]` with `level` (`warn`, `error`),
+  `message`, its `error` and `fix` (`null` if none), the first 20,
+  each once. Counts of 0 mean the run had none.
 - `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
   without `-v`.
 
@@ -236,7 +309,7 @@ one run; its after hook gets the same result and counts (see
 ```
 zfs-tierd status
 zfs-tierd status --days 7   # also list the runs of a week
-zfs-tierd status -v         # also list the paths moved to the SSD
+zfs-tierd status -v         # also list the problems and paths kept on SSD
 zfs-tierd status --short    # for MOTD, tmux or a status bar
 zfs-tierd status --log-format json
 zfs-tierd status --json | jq '.pools[].fill_percent'

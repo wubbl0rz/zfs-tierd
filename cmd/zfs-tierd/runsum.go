@@ -60,6 +60,13 @@ func (s *runSum) add(row dsRow) {
 	}
 }
 
+// place records where the data of dataset is after the run.
+func (s *runSum) place(dataset string, ssd, hdd uint64) {
+	if s != nil {
+		s.run.Placed = append(s.run.Placed, runlog.Placed{Dataset: dataset, SSD: ssd, HDD: hdd})
+	}
+}
+
 // markCut records that the window's end or a stop cut the run short.
 func (s *runSum) markCut() {
 	if s != nil {
@@ -104,6 +111,7 @@ func (s *runSum) end(ctx context.Context, code int) {
 	if err := runlog.Append(s.cfg.StateDir, run, run.Ended); err != nil {
 		s.log.Warn("cannot save the run history", "err", err)
 	}
+	saveProblems(s.log, s.cfg.StateDir, s.counter, run.Kind, run.Started, run.Warnings, run.Errors)
 	timeout := time.Duration(*s.cfg.Hooks.Timeout)
 	if ctx.Err() != nil {
 		timeout = min(timeout, stopHookTimeout)
@@ -157,4 +165,30 @@ func (s *runSum) vars(hook string, run runlog.Run) map[string]string {
 		v[k] = x
 	}
 	return v
+}
+
+// saveProblems replaces the recorded problems with the warnings and
+// errors counter saw in a run of kind; status shows them.
+func saveProblems(log *slog.Logger, stateDir string, counter hooks.Counter, kind string, started time.Time, warnings, errors int) {
+	p := runlog.Problems{Kind: kind, Started: started, Warnings: warnings, Errors: errors, List: counter.Problems()}
+	if err := runlog.SaveProblems(stateDir, p); err != nil {
+		log.Warn("cannot save the problems of the run", "err", err)
+	}
+}
+
+// recordDryRun makes log of run-once --dry-run count its warnings and
+// errors; done saves them as the problems of the last run, with the
+// exit code: a failed dry run has at least one error.
+func recordDryRun(log *slog.Logger, cfg *config.Config) (counted *slog.Logger, done func(code int)) {
+	if cfg.Off() {
+		return log, func(int) {}
+	}
+	c, start := hooks.NewCounter(log.Handler()), time.Now()
+	return slog.New(c), func(code int) {
+		w, e := c.Counts()
+		if code != 0 {
+			e = max(e, 1)
+		}
+		saveProblems(log, cfg.StateDir, c, runlog.KindDryRun, start, int(w), int(e))
+	}
 }

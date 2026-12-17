@@ -266,14 +266,10 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			if !ok {
 				return 1
 			}
-			if o.emergency {
-				return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
-			}
-			if o.json {
-				return cmdDryRunJSON(ctx, log, os.Stdout, c, cfg, o.lock, o.verbose, o.minAge)
-			}
-			overrideMinAge(log, out, cfg, o.minAge)
-			return cmdDryRun(ctx, log, out, c, cfg, o.lock)
+			log, done := recordDryRun(log, cfg)
+			code := dryRun(ctx, log, out, c, cfg, o)
+			done(code)
+			return code
 		}
 		if o.emergency {
 			return cmdRunOnceEmergency(ctx, log, out, c, o.config, o.stateDir, o.lock, o.minAge)
@@ -286,6 +282,18 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun})
 	}
 	return 2 // not reached: parseCLI knows only the commands above
+}
+
+// dryRun is run-once --dry-run with its flags o.
+func dryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, o opts) int {
+	if o.emergency {
+		return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
+	}
+	if o.json {
+		return cmdDryRunJSON(ctx, log, os.Stdout, c, cfg, o.lock, o.verbose, o.minAge)
+	}
+	overrideMinAge(log, out, cfg, o.minAge)
+	return cmdDryRun(ctx, log, out, c, cfg, o.lock)
 }
 
 // ignoreSIGPIPE keeps a write to a closed stdout or stderr (`| head`,

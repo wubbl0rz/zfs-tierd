@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- `status` answers how full the disks are, what is where and whether
+  the last run found problems:
+  - `SSD FILL` shows used of the data limit with the percent,
+    `101M of 2.91G (3%)`; the new column `HDD FILL` does the same for
+    the HDDs. `check`'s `SSD FILL` uses the same form.
+  - A table with the data of each enabled dataset on the SSD and the
+    HDDs (`ON SSD`, `ON HDD`), from the last run that planned it, less
+    what it moved; `-` until a run did. `-v` adds the run's start. It
+    replaces the `datasets:` line. Runs record these numbers from now
+    on; runs recorded before have none.
+  - `problems:` shows the warnings and errors of the last run (nightly
+    run, `run-once` or `run-once --dry-run`): one problem as its
+    message with its fix, several as counts with `zfs-tierd check`
+    below; `-v` lists every message. Runs and dry runs keep them in
+    `problems.json` in the state directory.
+  - The forecast cells show `-` instead of `after 2 nights`; a
+    `forecast:` line below the table says after which nightly run each
+    column is known, or `needs nightly runs` without a running daemon.
+  - `--short` adds `HDDs 10%` and the last run's warnings and errors
+    (`1 error, 2 warnings`).
+  - `--json` adds `hdd_size_bytes`, `hdd_used_bytes`,
+    `hdd_fill_percent` per pool, `placement[]` per dataset and
+    `problems`; `check --json` adds `ssd_used_bytes` and
+    `data_limit_bytes` per pool row.
+
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with
   what the screen shows. `dataset --json`: the configured datasets with

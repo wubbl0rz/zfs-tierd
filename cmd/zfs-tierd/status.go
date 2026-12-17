@@ -39,13 +39,23 @@ type statusInfo struct {
 	verbose bool
 	runs    []runlog.Run
 	// The daemon and the schedule.
-	daemon                  daemonState
-	runPID                  int
-	runActive               bool
-	schedule                string
-	inWindow                bool
-	windowEnd, nextWindow   time.Time
-	datasets, disabled      int
+	daemon                daemonState
+	runPID                int
+	runActive             bool
+	schedule              string
+	sched                 config.Schedule
+	inWindow              bool
+	windowEnd, nextWindow time.Time
+	// firstNight is the start of the first nightly run still to come
+	// (the current one inside the schedule).
+	firstNight         time.Time
+	datasets, disabled int
+	// placed are the enabled datasets with their data from the last run
+	// that planned them.
+	placed []datasetPlaced
+	// problems are the warnings and errors of the last run (nil: none
+	// recorded).
+	problems                *runlog.Problems
 	windows, markers, night []string
 	badNights               []string
 	// kept is the keep list of move --to ssd, unexpired entries, by
@@ -55,14 +65,30 @@ type statusInfo struct {
 	errs []error
 }
 
-// poolStatus is the SSD of one pool.
+// poolStatus is the SSD and the HDDs of one pool.
 type poolStatus struct {
-	pool      string
-	sp        mover.Special
-	err       error
-	trend     emergency.Trend
-	hasTrend  bool
-	emergency []emergency.Run // within emergencyDays, oldest first
+	pool string
+	sp   mover.Special
+	// hddUsed and hddSize are those of the normal vdevs.
+	hddUsed, hddSize uint64
+	err              error
+	trend            emergency.Trend
+	hasTrend         bool
+	emergency        []emergency.Run // within emergencyDays, oldest first
+}
+
+// datasetPlaced is an enabled dataset and where its data was after the
+// last run that planned it (placed nil: no run did).
+type datasetPlaced struct {
+	name   string
+	placed *runlog.Placed
+	at     time.Time
+}
+
+// poolSpace is what status reads of a pool's vdevs.
+type poolSpace struct {
+	ssd              mover.Special
+	hddUsed, hddSize uint64
 }
 
 // keptPath is one entry of the keep list: the path moved to the SSD by
@@ -89,7 +115,7 @@ type daemonState struct {
 
 // statusSources are the readers of status; tests replace them.
 type statusSources struct {
-	special func(ctx context.Context, pool string) (mover.Special, error)
+	space   func(ctx context.Context, pool string) (poolSpace, error)
 	windows func(ctx context.Context) ([]zfs.OpenWindow, error)
 	markers func(ctx context.Context, pool string) ([]zfs.Marked, error)
 	systemd func(ctx context.Context) (map[string]string, error)
@@ -141,7 +167,7 @@ func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 // statusSourcesFor are the readers of status on the system.
 func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSources {
 	return statusSources{
-		special:  func(ctx context.Context, pool string) (mover.Special, error) { return readSpecial(ctx, c, pool) },
+		space:    func(ctx context.Context, pool string) (poolSpace, error) { return readSpace(ctx, c, pool) },
 		windows:  c.OpenWindows,
 		markers:  c.Markers,
 		systemd:  systemctlShow,
@@ -149,6 +175,17 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		mark:     readConfigMark,
 		lockPath: lockPath,
 	}
+}
+
+// readSpace reads the SSD and the HDDs of pool from zpool status.
+func readSpace(ctx context.Context, c *zfs.Client, pool string) (poolSpace, error) {
+	vs, err := c.PoolVdevs(ctx, pool)
+	if err != nil {
+		return poolSpace{}, err
+	}
+	sp := poolSpace{ssd: mover.SpecialOf(vs, mover.ReservePct(moduleParam))}
+	sp.hddUsed, sp.hddSize = zfs.NormalSpace(vs)
+	return sp, nil
 }
 
 // statusWith is status with the readers src at now.
@@ -199,7 +236,9 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	for _, pool := range statusPools(cfg) {
 		ps := poolStatus{pool: pool}
-		ps.sp, ps.err = src.special(ctx, pool)
+		var sp poolSpace
+		sp, ps.err = src.space(ctx, pool)
+		ps.sp, ps.hddUsed, ps.hddSize = sp.ssd, sp.hddUsed, sp.hddSize
 		ps.trend, ps.hasTrend = st.Trend(pool)
 		ps.emergency = st.Recent(pool, now, time.Duration(si.emergencyDays)*24*time.Hour)
 		si.pools = append(si.pools, ps)
@@ -232,16 +271,30 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	si.runPID, si.runActive = src.holder(src.lockPath)
 
-	si.schedule = cfg.Schedule.String()
-	if _, end, inside := cfg.Schedule.Window(now); inside {
-		si.inWindow, si.windowEnd = true, end
-	}
+	si.schedule, si.sched = cfg.Schedule.String(), cfg.Schedule
 	si.nextWindow = cfg.Schedule.NextStart(now)
+	si.firstNight = si.nextWindow
+	if start, end, inside := cfg.Schedule.Window(now); inside {
+		si.inWindow, si.windowEnd = true, end
+		// Tonight's run counts unless it is over.
+		if si.last == nil || si.last.Kind != runlog.KindNight || si.last.Started.Before(start) {
+			si.firstNight = start
+		}
+	}
 	for _, d := range cfg.Datasets {
 		si.datasets++
 		if !d.IsEnabled() {
 			si.disabled++
+			continue
 		}
+		dp := datasetPlaced{name: d.Name}
+		if p, r := runlog.PlacedOf(runs, d.Name); p != nil {
+			dp.placed, dp.at = p, r.Started
+		}
+		si.placed = append(si.placed, dp)
+	}
+	if si.problems, err = runlog.LoadProblems(cfg.StateDir); err != nil {
+		si.errs = append(si.errs, err)
 	}
 
 	ws, err := src.windows(ctx)
@@ -286,23 +339,36 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	return si
 }
 
-// fillText is "12% of 1.80G" (the data limit), "no SSD" without a
-// special vdev.
+// fillText is "101M of 2.91G (3%)" of the data limit, "no SSD"
+// without a special vdev.
 func (ps poolStatus) fillText() string {
 	switch {
 	case ps.err != nil:
 		return "unknown"
-	case ps.sp.Size == 0 || ps.sp.DataLimit() == 0:
+	case ps.noSSD():
 		return "no SSD"
 	}
-	return fmt.Sprintf("%.0f%% of %s", emergency.FillPct(ps.sp), ui.Bytes(ps.sp.DataLimit()))
+	return ui.Fill(ps.sp.Alloc, ps.sp.DataLimit())
+}
+
+// noSSD: the pool has no special vdev.
+func (ps poolStatus) noSSD() bool {
+	return ps.err == nil && (ps.sp.Size == 0 || ps.sp.DataLimit() == 0)
+}
+
+// hddText is "800M of 7.75G (10%)" of the normal vdevs.
+func (ps poolStatus) hddText() string {
+	if ps.err != nil {
+		return "unknown"
+	}
+	return ui.Fill(ps.hddUsed, ps.hddSize)
 }
 
 // writesText, roomText and fullText are the forecast cells: a value,
-// or how many nightly runs it still needs ("after 2 nights").
+// or "-" while nightly runs are missing (forecastText).
 func (ps poolStatus) writesText() string {
-	if n := ps.writeNights(); n > 0 {
-		return nightsText(n)
+	if ps.writeNights() > 0 {
+		return "-"
 	}
 	if ps.trend.PerDay <= 0 {
 		return "none"
@@ -310,12 +376,12 @@ func (ps poolStatus) writesText() string {
 	return ui.Bytes(uint64(ps.trend.PerDay))
 }
 
-// roomText is "-" when nothing stays on the SSD by day: no days to
-// count, and WRITES/DAY already says "none".
+// roomText is also "-" when nothing stays on the SSD by day: no days
+// to count, and WRITES/DAY already says "none".
 func (ps poolStatus) roomText() string {
-	switch n := ps.writeNights(); {
-	case n > 0:
-		return nightsText(n)
+	switch {
+	case ps.writeNights() > 0:
+		return "-"
 	case ps.trend.Room <= 0:
 		return "none"
 	case ps.trend.PerDay <= 0:
@@ -325,11 +391,11 @@ func (ps poolStatus) roomText() string {
 }
 
 func (ps poolStatus) fullText() string {
-	switch n := ps.fullNights(); {
-	case ps.hasTrend && ps.trend.Room <= 0:
+	switch {
+	case ps.full():
 		return "full"
-	case n > 0:
-		return nightsText(n)
+	case ps.fullNights() > 0:
+		return "-"
 	case ps.trend.NightPerDay <= 0:
 		return "not growing"
 	}
@@ -360,8 +426,63 @@ func (ps poolStatus) fullNights() int {
 	return max(n, 0)
 }
 
-// nightsText is "after 2 nights".
-func nightsText(n int) string { return "after " + ui.Plural(n, "night") }
+// full: no room is left on the SSD after the last nightly run.
+func (ps poolStatus) full() bool { return ps.hasTrend && ps.trend.Room <= 0 }
+
+// forecastCols are the forecast columns, in table order.
+var forecastCols = []string{"WRITES/DAY", "ROOM", "SSD FULL"}
+
+// forecastText is the line below the pool table while a forecast cell
+// is "-": the nightly run after which each column is known, columns
+// known at the same time together; "" when all are known.
+func (si *statusInfo) forecastText() string {
+	need := make([]int, len(forecastCols))
+	for _, ps := range si.pools {
+		if ps.noSSD() {
+			continue
+		}
+		w, f := ps.writeNights(), ps.fullNights()
+		r := w
+		if ps.full() {
+			r, f = 0, 0
+		}
+		need[0], need[1], need[2] = max(need[0], w), max(need[1], r), max(need[2], f)
+	}
+	if slices.Max(need) == 0 {
+		return ""
+	}
+	if !si.daemonUp() {
+		return "needs nightly runs"
+	}
+	var parts []string
+	at := si.firstNight
+	for n := 1; n <= slices.Max(need); n++ {
+		var cols []string
+		for i, c := range forecastCols {
+			if need[i] == n {
+				cols = append(cols, c)
+			}
+		}
+		if len(cols) > 0 {
+			parts = append(parts, andList(cols)+" from "+ui.WhenAt(at, si.now))
+		}
+		at = si.sched.NextStart(at)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// andList is "A", "A and B", "A, B and C".
+func andList(s []string) string {
+	if len(s) < 2 {
+		return strings.Join(s, "")
+	}
+	return strings.Join(s[:len(s)-1], ", ") + " and " + s[len(s)-1]
+}
+
+// daemonUp: the daemon runs, so nightly runs will come.
+func (si *statusInfo) daemonUp() bool {
+	return si.daemon.running || si.daemon.unit && si.daemon.active == "active"
+}
 
 // daysText is "0.4 days", "12 days".
 func daysText(d float64) string {
@@ -459,13 +580,54 @@ func (si *statusInfo) scheduleText() string {
 	return fmt.Sprintf("%s, next %s", si.schedule, ui.WhenAt(si.nextWindow, si.now))
 }
 
-// datasetsText is "3" or "3 (1 disabled)".
-func (si *statusInfo) datasetsText() string {
-	if si.disabled == 0 {
-		return strconv.Itoa(si.datasets)
+// problemsFix is the fix of several problems of the last run.
+const problemsFix = "zfs-tierd check"
+
+// problemsText is the problems line, "1 warning, run of Thu 17 Dec
+// 02:00"; with exactly one problem its message without the error (-v
+// lists it). fix is the line below; "" if the last run had none.
+func (si *statusInfo) problemsText() (text, fix string) {
+	p := si.problems
+	if p == nil || p.None() {
+		return "", ""
 	}
-	return fmt.Sprintf("%d (%d disabled)", si.datasets, si.disabled)
+	text, fix = problemCounts(p), problemsFix
+	if p.Warnings+p.Errors == 1 && len(p.List) == 1 {
+		text = p.List[0].Message
+		if p.List[0].Fix != "" {
+			fix = p.List[0].Fix
+		}
+	}
+	run := "run"
+	if p.Kind == runlog.KindDryRun {
+		run = "dry run"
+	}
+	return fmt.Sprintf("%s, %s of %s", text, run, ui.WhenAt(p.Started, si.now)), fix
 }
+
+// problemCounts is "1 error, 2 warnings".
+func problemCounts(p *runlog.Problems) string {
+	var c []string
+	if p.Errors > 0 {
+		c = append(c, ui.Plural(p.Errors, "error"))
+	}
+	if p.Warnings > 0 {
+		c = append(c, ui.Plural(p.Warnings, "warning"))
+	}
+	return strings.Join(c, ", ")
+}
+
+// cells are the ON SSD and ON HDD cells of a dataset, "-" if no run
+// planned it.
+func (dp datasetPlaced) cells() (ssd, hdd string) {
+	if dp.placed == nil {
+		return "-", "-"
+	}
+	return ui.Bytes(dp.placed.SSD), ui.Bytes(dp.placed.HDD)
+}
+
+// forecastMsg heads the line of the forecast still to come.
+const forecastMsg = "forecast"
 
 // noRunsMsg is the last run line of a fresh installation.
 const noRunsMsg = "no run recorded yet"
@@ -475,11 +637,35 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	if len(si.pools) > 0 {
 		rows := make([][]string, len(si.pools))
 		for i, ps := range si.pools {
-			rows[i] = []string{ps.pool, ps.fillText(), ps.writesText(), ps.roomText(), ps.fullText(), ps.emergencyText(si.now)}
+			rows[i] = []string{ps.pool, ps.fillText(), ps.hddText(), ps.writesText(), ps.roomText(), ps.fullText(),
+				ps.emergencyText(si.now)}
 		}
-		out.NewTable(ui.Col{Name: "POOL"}, ui.Col{Name: "SSD FILL"}, ui.Col{Name: "WRITES/DAY", Right: true},
-			ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "SSD FULL", Right: true},
+		out.NewTable(ui.Col{Name: "POOL"}, ui.Col{Name: "SSD FILL"}, ui.Col{Name: "HDD FILL"},
+			ui.Col{Name: "WRITES/DAY", Right: true}, ui.Col{Name: "ROOM", Right: true}, ui.Col{Name: "SSD FULL", Right: true},
 			ui.Col{Name: fmt.Sprintf("EMERGENCY RUNS (%dD)", si.emergencyDays)}).Rows(rows)
+		if f := si.forecastText(); f != "" {
+			out.Printf("%s  %s\n", forecastMsg+":", f)
+		}
+		out.Println("")
+	}
+	if len(si.placed) > 0 {
+		cols := []ui.Col{{Name: "DATASET"}, {Name: "ON SSD", Right: true}, {Name: "ON HDD", Right: true}}
+		if si.verbose {
+			cols = append(cols, ui.Col{Name: "STARTED"})
+		}
+		rows := make([][]string, len(si.placed))
+		for i, dp := range si.placed {
+			ssd, hdd := dp.cells()
+			rows[i] = []string{dp.name, ssd, hdd}
+			if si.verbose {
+				at := "-"
+				if dp.placed != nil {
+					at = ui.WhenAt(dp.at, si.now)
+				}
+				rows[i] = append(rows[i], at)
+			}
+		}
+		out.NewTable(cols...).Rows(rows)
 		out.Println("")
 	}
 	last := noRunsMsg
@@ -490,11 +676,21 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	if si.runActive {
 		run += fmt.Sprintf(", run in progress (pid %d)", si.runPID)
 	}
-	kv := [][2]string{{"last run", last}, {"daemon", run}}
+	kv := [][2]string{{"last run", last}}
+	if p, pfix := si.problemsText(); p != "" {
+		kv = append(kv, [2]string{"problems", p})
+		if l := si.problems.List; si.verbose && (len(l) > 1 || len(l) == 1 && l[0].Err != "") {
+			for _, m := range l {
+				kv = append(kv, [2]string{"", m.Text()})
+			}
+		}
+		kv = append(kv, [2]string{fixKey, pfix})
+	}
+	kv = append(kv, [2]string{"daemon", run})
 	if fix != "" {
 		kv = append(kv, [2]string{fixKey, fix})
 	}
-	kv = append(kv, [2]string{"schedule", si.scheduleText()}, [2]string{"datasets", si.datasetsText()})
+	kv = append(kv, [2]string{"schedule", si.scheduleText()})
 	for _, w := range si.windows {
 		v := w
 		if si.runActive {
@@ -565,19 +761,23 @@ func printStatus(out *ui.Out, si *statusInfo) {
 // logStatus logs the status as records (journald, --log-format).
 func logStatus(log *slog.Logger, si *statusInfo) {
 	for _, ps := range si.pools {
-		attrs := []any{"pool", ps.pool, "fill", ps.fillText()}
+		attrs := []any{"pool", ps.pool, "fill", ps.fillText(), "hdd_fill", ps.hddText()}
 		if ps.err != nil {
 			attrs = append(attrs, "err", ps.err)
 		}
 		// The words of the screen, and the numbers when known.
-		attrs = append(attrs, "writes_per_day", ps.writesText())
+		if w := ps.writesText(); w != "-" {
+			attrs = append(attrs, "writes_per_day", w)
+		}
 		if r := ps.roomText(); r != "-" {
 			attrs = append(attrs, "room", r)
 		}
 		if ps.trend.RoomDays > 0 && ps.writeNights() == 0 {
 			attrs = append(attrs, "room_days", fmt.Sprintf("%.1f", ps.trend.RoomDays))
 		}
-		attrs = append(attrs, "ssd_full", ps.fullText())
+		if f := ps.fullText(); f != "-" {
+			attrs = append(attrs, "ssd_full", f)
+		}
 		if ps.trend.NightPerDay > 0 && ps.fullNights() == 0 {
 			attrs = append(attrs, "full_in_days", fmt.Sprintf("%.0f", ps.trend.FullDays))
 		}
@@ -588,10 +788,30 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		}
 		log.Info("SSD fill", attrs...)
 	}
+	if f := si.forecastText(); f != "" {
+		log.Info(forecastMsg, "forecast", f)
+	}
+	for _, dp := range si.placed {
+		attrs := []any{"dataset", dp.name}
+		if p := dp.placed; p != nil {
+			attrs = append(attrs, "on_ssd", ui.Bytes(p.SSD), "on_hdd", ui.Bytes(p.HDD), "run_started", dp.at.Format(logx.Minute))
+		}
+		log.Info("dataset", attrs...)
+	}
 	if si.last == nil {
 		log.Info(noRunsMsg)
 	} else {
 		log.Info("last run", runAttrs(*si.last)...)
+	}
+	if p := si.problems; p != nil && !p.None() {
+		_, fix := si.problemsText()
+		log.Warn("problems in the last run", "kind", p.Kind, "started", p.Started.Format(logx.Minute),
+			"warnings", p.Warnings, "errors", p.Errors, "fix", fix)
+		if si.verbose {
+			for _, m := range p.List {
+				log.Warn("problem", "level", m.Level, "message", m.Text())
+			}
+		}
 	}
 	state, fix := si.daemonState()
 	attrs := []any{"daemon", state}

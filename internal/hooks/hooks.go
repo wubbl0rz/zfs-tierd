@@ -14,9 +14,12 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"zfs-tierd/internal/runlog"
 )
 
 // Names of the hooks (ZFS_TIERD_HOOK).
@@ -235,21 +238,35 @@ func logOutput(log *slog.Logger, hook string, level slog.Level, b *limitBuf) {
 }
 
 // Counter is a slog handler that counts the warnings and errors that
-// pass through it: ZFS_TIERD_WARNINGS and ZFS_TIERD_ERRORS of the after
-// hook.
+// pass through it (ZFS_TIERD_WARNINGS and ZFS_TIERD_ERRORS of the after
+// hook) and keeps the first runlog.MaxProblems of them for status.
 type Counter struct {
 	slog.Handler
 	n *counts
+	// attrs are those of WithAttrs, for the scope of a message.
+	attrs []slog.Attr
 }
 
-type counts struct{ warnings, errors atomic.Int64 }
+type counts struct {
+	warnings, errors atomic.Int64
+	mu               sync.Mutex
+	list             []runlog.Problem
+}
 
 // NewCounter wraps h.
-func NewCounter(h slog.Handler) Counter { return Counter{h, &counts{}} }
+func NewCounter(h slog.Handler) Counter { return Counter{Handler: h, n: &counts{}} }
 
 // Counts returns the warnings and errors seen so far.
 func (c Counter) Counts() (warnings, errors int64) {
 	return c.n.warnings.Load(), c.n.errors.Load()
+}
+
+// Problems returns the messages of the warnings and errors seen so far,
+// each once, at most runlog.MaxProblems.
+func (c Counter) Problems() []runlog.Problem {
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	return slices.Clone(c.n.list)
 }
 
 func (c Counter) Handle(ctx context.Context, r slog.Record) error {
@@ -259,13 +276,46 @@ func (c Counter) Handle(ctx context.Context, r slog.Record) error {
 	case r.Level >= slog.LevelWarn:
 		c.n.warnings.Add(1)
 	}
+	if r.Level >= slog.LevelWarn {
+		c.keep(r)
+	}
 	return c.Handler.Handle(ctx, r)
 }
 
+// keep adds the message of r, "DATASET: MSG", its error and fix.
+func (c Counter) keep(r slog.Record) {
+	attrs := map[string]string{}
+	add := func(a slog.Attr) bool {
+		if _, ok := attrs[a.Key]; !ok {
+			attrs[a.Key] = a.Value.String()
+		}
+		return true
+	}
+	r.Attrs(add)
+	for _, a := range c.attrs {
+		add(a)
+	}
+	p := runlog.Problem{Level: "warn", Message: r.Message, Err: attrs["err"], Fix: attrs["fix"]}
+	if r.Level >= slog.LevelError {
+		p.Level = "error"
+	}
+	switch {
+	case attrs["dataset"] != "":
+		p.Message = attrs["dataset"] + ": " + p.Message
+	case attrs["pool"] != "":
+		p.Message = attrs["pool"] + ": " + p.Message
+	}
+	c.n.mu.Lock()
+	defer c.n.mu.Unlock()
+	if len(c.n.list) < runlog.MaxProblems && !slices.Contains(c.n.list, p) {
+		c.n.list = append(c.n.list, p)
+	}
+}
+
 func (c Counter) WithAttrs(as []slog.Attr) slog.Handler {
-	return Counter{c.Handler.WithAttrs(as), c.n}
+	return Counter{c.Handler.WithAttrs(as), c.n, append(slices.Clip(c.attrs), as...)}
 }
 
 func (c Counter) WithGroup(name string) slog.Handler {
-	return Counter{c.Handler.WithGroup(name), c.n}
+	return Counter{c.Handler.WithGroup(name), c.n, c.attrs}
 }

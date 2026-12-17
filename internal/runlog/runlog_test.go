@@ -144,3 +144,54 @@ func TestSince(t *testing.T) {
 		t.Errorf("since: %+v", got)
 	}
 }
+
+// A run recorded before Placed existed loads without it; PlacedOf takes
+// the newest run that has the dataset.
+func TestPlacedOf(t *testing.T) {
+	dir := t.TempDir()
+	first := `{"kind":"night","started":"2026-12-13T02:00:00Z","ended":"2026-12-13T03:00:00Z","result":"ok",` +
+		`"placed":[{"dataset":"tank/data","ssd_bytes":9,"hdd_bytes":9}]}`
+	old := `{"kind":"night","started":"2026-12-14T02:00:00Z","ended":"2026-12-14T03:00:00Z","result":"ok"}`
+	newer := `{"kind":"night","started":"2026-12-15T02:00:00Z","ended":"2026-12-15T03:00:00Z","result":"ok",` +
+		`"placed":[{"dataset":"tank/data","ssd_bytes":5,"hdd_bytes":7}]}`
+	last := `{"kind":"emergency","started":"2026-12-16T02:00:00Z","ended":"2026-12-16T03:00:00Z","result":"ok",` +
+		`"placed":[{"dataset":"fast/vm","ssd_bytes":1,"hdd_bytes":2}]}`
+	if err := os.WriteFile(Path(dir), []byte(first+"\n"+old+"\n"+newer+"\n"+last+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := Load(dir)
+	if err != nil || len(runs) != 4 || runs[1].Placed != nil {
+		t.Fatalf("runs %+v, err %v", runs, err)
+	}
+	p, r := PlacedOf(runs, "tank/data")
+	if p == nil || *p != (Placed{Dataset: "tank/data", SSD: 5, HDD: 7}) || !r.Started.Equal(runs[2].Started) {
+		t.Errorf("tank/data: %+v from %+v", p, r)
+	}
+	if p, r := PlacedOf(runs[1:2], "tank/data"); p != nil || r != nil {
+		t.Errorf("old run: %+v %+v", p, r)
+	}
+}
+
+// The problems round-trip; none recorded is nil, a broken file an error.
+func TestProblems(t *testing.T) {
+	dir := t.TempDir()
+	if p, err := LoadProblems(dir); p != nil || err != nil {
+		t.Errorf("none: %+v, %v", p, err)
+	}
+	want := Problems{Kind: KindDryRun, Started: time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC), Warnings: 2, Errors: 1,
+		List: []Problem{{Level: "error", Message: "tank: cannot read", Err: "boom", Fix: "zfs-tierd check"}}}
+	if err := SaveProblems(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	p, err := LoadProblems(dir)
+	if err != nil || p == nil || p.Kind != want.Kind || !p.Started.Equal(want.Started) || p.Warnings != 2 || p.Errors != 1 ||
+		len(p.List) != 1 || p.List[0] != want.List[0] || p.List[0].Text() != "tank: cannot read: boom" {
+		t.Errorf("got %+v, err %v", p, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ProblemsFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadProblems(dir); err == nil {
+		t.Error("broken file: no error")
+	}
+}

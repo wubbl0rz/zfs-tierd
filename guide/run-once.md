@@ -181,14 +181,17 @@ zfs-tierd run-once --dry-run --json | jq '.total.move_bytes'
 
 ## What it changes
 
-Nothing with `--dry-run`. Otherwise only where file blocks are;
+With `--dry-run` nothing on the pools: `problems.json` in the state
+directory keeps its warnings and errors for [status](status.md).
+Otherwise only where file blocks are;
 contents, times and attributes stay. During a window
 `special_small_blocks` is 0 (the old value in `zfs-tierd:window`).
 `night-POOL.jsonl` in the state directory records the moved files until
 the correction is done, so a crash is corrected at the next start. Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
 skipped. `runs.jsonl` keeps a summary of every run for
-[status](status.md).
+[status](status.md), with the data of each dataset on the SSD and the
+HDDs; `problems.json` its warnings and errors.
 
 ## Exit status
 

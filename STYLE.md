@@ -39,6 +39,8 @@ keeps the key's underscore. One header per concept (`TestTableHeaders`):
 
 - `SIZE`: bytes of the row (moved, to move, of a file); `FILES`: count.
 - `ON SSD`, `ON HDD`: where the bytes are now.
+- `SSD FILL`, `HDD FILL`: used of size with the share,
+  `101M of 2.91G (3%)` (`ui.Fill`); the SSD's size is its data limit.
 - `STATUS`: how the row or run ended; `REASON`: why, per file.
 - `ALREADY`: files already where they should go.
 - `SMALL BLOCKS`: the `special_small_blocks` property now.
@@ -47,7 +49,7 @@ keeps the key's underscore. One header per concept (`TestTableHeaders`):
 - The others: `ACTION`, `DATASET`, `DURATION`, `EMERGENCY RUNS (ND)`,
   `ERRORS`, `FILE`, `FILESYSTEMS`, `KIND`, `MOVE`, `NAME`,
   `OPEN`, `OTHER`, `POOL`, `PROPERTY`, `ROOM`, `SKIPPED`, `SOURCE`,
-  `SPECIAL`, `SSD FILL`, `SSD FULL`, `STARTED`, `TARGET`, `TO SSD`, `TREE`,
+  `SPECIAL`, `SSD FULL`, `STARTED`, `TARGET`, `TO SSD`, `TREE`,
   `TYPE`, `VALUE`, `WINDOWS`, `WRITES/DAY`, `YOUNG`.
 
 ## Messages

@@ -47,3 +47,19 @@ func TestProp(t *testing.T) {
 		}
 	}
 }
+
+func TestFill(t *testing.T) {
+	for _, c := range []struct {
+		used, size uint64
+		want       string
+	}{
+		{101 << 20, 2980 << 20, "101M of 2.91G (3%)"},
+		{800 << 20, 7936 << 20, "800M of 7.75G (10%)"},
+		{3 << 30, 2 << 30, "3G of 2G (150%)"},
+		{0, 0, "-"},
+	} {
+		if got := Fill(c.used, c.size); got != c.want {
+			t.Errorf("Fill(%d, %d) = %q, want %q", c.used, c.size, got, c.want)
+		}
+	}
+}
