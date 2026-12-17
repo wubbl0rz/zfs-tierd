@@ -133,7 +133,7 @@ func (e *Env) objectInventory(ctx context.Context, p *Plan, m *Member, ino uint6
 	}
 	om, err := e.ZFS.ObjectPlacement(ctx, m.Name, ino, pl, fileInfo(size, btime, blksize), zfs.Layout{Cuts: m.Shared.cuts()})
 	if err != nil {
-		return fmt.Errorf("zdb of %s object %d: %w", m.Name, ino, err)
+		return fmt.Errorf("%s object %d: %w", m.Name, ino, err)
 	}
 	m.inv, m.invSorted, m.hddOnly, m.embedded = nil, true, make(bitset, (m.Tree.Len()+63)/64), nil
 	switch {
