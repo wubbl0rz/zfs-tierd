@@ -91,8 +91,8 @@ func TestRecoverRenamedPool(t *testing.T) {
 	warned := func(name string, r result) {
 		t.Helper()
 		w := r.find(zfs.OtherPoolWindowMsg)
-		if w == nil || w.str("level") != "WARN" || w.str("dataset") != moved || w.str("fix") != "zfs-tierd recover --all" {
-			t.Errorf("%s: exit %d, no warning:\n%s", name, r.code, r.raw)
+		if w == nil || w.str("level") != "ERROR" || w.str("dataset") != moved || w.str("fix") != "zfs-tierd recover --all" {
+			t.Errorf("%s: exit %d, no error:\n%s", name, r.code, r.raw)
 		}
 	}
 	r := cliEnv(t, seen, nil, "--config", cfg, "recover")

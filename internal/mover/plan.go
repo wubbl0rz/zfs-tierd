@@ -556,6 +556,9 @@ func (p *Plan) stat(c *Candidate) (ctime time.Time, size int64, ok bool) {
 
 var planProps = []string{"type", zfs.PropSpecialSmallBlocks, "mountpoint", zfs.PropWindow}
 
+// RefusedStatus is the skip status of a tree member Safety refuses.
+const RefusedStatus = "refused"
+
 // UnparseableMsg is the warning about files with a block line zdb
 // printed that the inventory did not understand.
 const UnparseableMsg = "zdb block lines not understood: those files stay where they are"
@@ -869,7 +872,7 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 			if n.Name == d.Name {
 				return nil, errors.New(rf.Msg)
 			}
-			p.SkippedMembers = append(p.SkippedMembers, SkippedMember{Name: n.Name, GUID: guid, Status: "refused", Reason: rf.Short})
+			p.SkippedMembers = append(p.SkippedMembers, SkippedMember{Name: n.Name, GUID: guid, Status: RefusedStatus, Reason: rf.Short})
 			continue
 		}
 		// Something mounted over the member would be scanned and
@@ -1350,8 +1353,11 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	for _, sk := range p.SkippedMembers {
 		lvl := slog.LevelWarn
-		if sk.Quiet || sk.Info {
+		switch {
+		case sk.Quiet || sk.Info:
 			lvl = slog.LevelInfo
+		case sk.Status == RefusedStatus: // an error in check
+			lvl = slog.LevelError
 		}
 		attrs := []any{"dataset", p.Dataset.Name, "member", sk.Name, "reason", sk.Reason}
 		if sk.Fix != "" {

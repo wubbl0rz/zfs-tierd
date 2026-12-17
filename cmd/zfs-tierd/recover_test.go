@@ -212,7 +212,7 @@ func TestRecoverOtherPool(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	f := fake()
 	code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false)
-	want := `level=WARN msg="` + zfs.OtherPoolWindowMsg + `" dataset=tank2/a journal=1048576,local fix="zfs-tierd recover --all"`
+	want := `level=ERROR msg="` + zfs.OtherPoolWindowMsg + `" dataset=tank2/a journal=1048576,local fix="zfs-tierd recover --all"`
 	if code != 1 || !strings.Contains(logs.String(), want) {
 		t.Errorf("exit %d\n%s\nwant %s", code, logs.String(), want)
 	}

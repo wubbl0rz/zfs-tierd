@@ -20,61 +20,69 @@ import (
 // in their own words, so Preflight leaves them out. Every test that runs
 // check (run) fails on a warning or error that is neither here nor
 // logged by the runs' preflight (Preflight, SpecialAdvice): whatever
-// check reports, the runs log (STYLE.md).
-var runLogs = []struct{ msg, where string }{
+// check reports, the runs log (STYLE.md). The first entry whose msg is
+// part of the finding counts; a level, if set, must be the finding's
+// (the runs log it at that level too).
+type runLog struct {
+	msg, where string
+	level      string
+}
+
+var runLogs = []runLog{
 	// ZFS version and self-tests: logUnusable, selfTest.
-	{"cannot determine the ZFS version", "logUnusable"},
-	{"too old", "logUnusable"},
-	{scan.CapsMsg, "selfTest"},
-	{scan.FownerMsg, "selfTest"},
-	{scan.BlindMsg, "selfTest"},
-	{scan.Openat2Msg, "selfTest"},
-	{scan.SendBlindMsg, "selfTest"},
-	{config.OffMsg, "tieringOff"},
+	{"cannot determine the ZFS version", "logUnusable", ""},
+	{"too old", "logUnusable", ""},
+	{scan.CapsMsg, "selfTest", ""},
+	{scan.FownerMsg, "selfTest", ""},
+	{scan.BlindMsg, "selfTest", ""},
+	{scan.Openat2Msg, "selfTest", ""},
+	{scan.SendBlindMsg, "selfTest", ""},
+	{config.OffMsg, "tieringOff", ""},
 	// The pool and its health: startRun (UnreachablePools) and
 	// guard.enter ("pool skipped tonight" with the reason and fix).
-	{"pool not imported", "UnreachablePools, guard.enter"},
-	{"cannot query pool", "guard.enter"},
-	{"cannot read pool health", "guard.enter"},
-	{"pool health state unreadable", "newGuard"},
-	{": skipped until ONLINE", "guard.enter"},
-	{"running: pool skipped until done", "guard.enter"},
-	{"pool has a checkpoint", "guard.enter"},
-	{", up since the last run", "guard.enter"},
+	{"pool not imported", "UnreachablePools, guard.enter", ""},
+	{"cannot query pool", "guard.enter", ""},
+	{"cannot read pool health", "guard.enter", ""},
+	{"pool health state unreadable", "newGuard", ""},
+	{": skipped until ONLINE", "guard.enter", ""},
+	{"running: pool skipped until done", "guard.enter", ""},
+	{"pool has a checkpoint", "guard.enter", ""},
+	{", up since the last run", "guard.enter", ""},
 	// The plan: its errors and skips (logPlanError, "dataset skipped",
 	// "tree member skipped") and LogPlan.
-	{"no special vdev", "planMembers"},
-	{"cannot read vdev layout", "planMembers"},
-	{"dataset does not exist", "planMembers"},
-	{"cannot read dataset properties", "planMembers"},
-	{"not a filesystem", "planMembers"},
-	{"cannot read the dataset tree", "planMembers"},
-	{"cannot read the tree's snapshots", "planMembers"},
-	{"locked, skipped", "planMembers"},
-	{"not mounted, skipped", "planMembers"},
-	{TemporaryReadonlyMsg, "planMembers"},
-	{mover.ReadonlyReason + ", skipped", "planMembers"},
-	{"zfs receive", "planMembers (replication target)"},
-	{", skipped", "planMembers: tree member skipped"},
-	{"overlap", "planMembers (OverlapError)"},
-	{mover.ZvolMsg, "LogPlan"},
-	{mover.GuestStorageMsg, "LogPlan"},
-	{"zfs rewrite has no effect", "planMembers (Safety.Refuse)"},
-	{"rewrite_flags.physical is on", "planMembers (Safety.Refuse)"},
-	{"zdb ", "planInventory"},
-	{"cannot read the size of the dedup table", "noteZdbExtra"},
-	{"bcloneused", "planInventory (block reference table unreadable)"},
-	{"block reference table", "planInventory"},
-	{mover.OpenLongMsg, "trackOpen"},
-	{"open files state unreadable", "trackOpen"},
+	{"no special vdev", "planMembers", ""},
+	{"cannot read vdev layout", "planMembers", ""},
+	{"dataset does not exist", "planMembers", ""},
+	{"cannot read dataset properties", "planMembers", ""},
+	{"not a filesystem", "planMembers", ""},
+	{"cannot read the dataset tree", "planMembers", ""},
+	{"cannot read the tree's snapshots", "planMembers", ""},
+	{"locked, skipped", "planMembers", ""},
+	{"not mounted, skipped", "planMembers", ""},
+	{TemporaryReadonlyMsg, "planMembers", ""},
+	{mover.ReadonlyReason + ", skipped", "planMembers", ""},
+	{"zfs receive", "planMembers (replication target)", ""},
+	{", skipped", "planMembers: tree member skipped", ""},
+	{"overlap", "planMembers (OverlapError)", ""},
+	{mover.ZvolMsg, "LogPlan", ""},
+	{mover.GuestStorageMsg, "LogPlan", ""},
+	{"zfs rewrite has no effect", "planMembers (Safety.Refuse), LogPlan", "ERROR"},
+	{"rewrite_flags.physical is on", "planMembers (Safety.Refuse), LogPlan", "ERROR"},
+	{"zdb ", "planInventory", ""},
+	{"cannot read the size of the dedup table", "noteZdbExtra", ""},
+	{"bcloneused", "planInventory (block reference table unreadable)", ""},
+	{"block reference table", "planInventory", ""},
+	{mover.OpenLongMsg, "trackOpen", ""},
+	{"open files state unreadable", "trackOpen", ""},
 	// Windows, received journals, correction markers, unfinished
 	// nights: recovery at the start, reportUnclosed, reportReceived,
 	// reportMarkers, correctMarked, correctPending.
-	{"window", "RecoverWindows, reportUnclosed"},
-	{zfs.ReceivedMsg, "reportReceived"},
-	{"correction", "reportMarkers, correctMarked"},
-	{mover.MarkerReguidMsg, "reportMarkers, correctMarked"},
-	{"night", "correctPending, dryRunWith"},
+	{zfs.OtherPoolWindowMsg, "RecoverWindows, reportUnclosed (LogUnclosed)", "ERROR"},
+	{"window", "RecoverWindows, reportUnclosed", ""},
+	{zfs.ReceivedMsg, "reportReceived", ""},
+	{"correction", "reportMarkers, correctMarked", ""},
+	{mover.MarkerReguidMsg, "reportMarkers, correctMarked", ""},
+	{"night", "correctPending, dryRunWith", ""},
 }
 
 // The RAIDZ and ashift findings are for the setup only: nothing fixes
@@ -96,9 +104,23 @@ func (a answered) Stream(ctx context.Context, fn func(io.Reader) error, name str
 	return errors.New("not answered")
 }
 
-// runLogged fails t for every warning and error of r (check with f, c
+// runLogged reports whether the runs log finding fd themselves
+// (runLogs), and fails t if at another level than the table says.
+func runLogged(t *testing.T, fd Finding) bool {
+	t.Helper()
+	i := slices.IndexFunc(runLogs, func(l runLog) bool { return strings.Contains(fd.Msg, l.msg) })
+	if i < 0 {
+		return false
+	}
+	if l := runLogs[i]; l.level != "" && l.level != fd.Level.String() {
+		t.Errorf("check reports %v %q, the runs log it at %s (%s)", fd.Level, fd.Msg, l.level, l.where)
+	}
+	return true
+}
+
+// checkRunLogged fails t for every warning and error of r (check with f, c
 // and e) that the runs do not log.
-func runLogged(t *testing.T, f *zfstest.Fake, c *config.Config, e Env, r *Report) {
+func checkRunLogged(t *testing.T, f *zfstest.Fake, c *config.Config, e Env, r *Report) {
 	t.Helper()
 	calls := len(f.Calls)
 	defer func() { f.Calls = f.Calls[:calls] }()
@@ -125,14 +147,14 @@ func runLogged(t *testing.T, f *zfstest.Fake, c *config.Config, e Env, r *Report
 		if slices.ContainsFunc(pf, func(p Finding) bool {
 			return p.Level == fd.Level && p.Scope == fd.Scope && p.Msg == fd.Msg && slices.Equal(p.Fix, fd.Fix)
 		}) || slices.ContainsFunc(advice, func(a Finding) bool { return a.Msg == fd.Msg }) ||
-			slices.ContainsFunc(runLogs, func(l struct{ msg, where string }) bool { return strings.Contains(fd.Msg, l.msg) }) ||
+			runLogged(t, fd) ||
 			slices.ContainsFunc(setupOnly, func(s string) bool { return strings.Contains(fd.Msg, s) }) {
 			continue
 		}
 		t.Errorf("check reports %v %q (%s), the runs do not log it: add it to Preflight", fd.Level, fd.Msg, fd.Scope)
 	}
 	for _, p := range pf {
-		if slices.ContainsFunc(runLogs, func(l struct{ msg, where string }) bool { return strings.Contains(p.Msg, l.msg) }) {
+		if slices.ContainsFunc(runLogs, func(l runLog) bool { return strings.Contains(p.Msg, l.msg) }) {
 			t.Errorf("Preflight logs %q, the run logs it too", p.Msg)
 		}
 	}

@@ -32,7 +32,7 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 - Only the pools of the config's datasets; all pools with `--all` or
   when the config cannot be read.
 - A window on a pool not in the config (say, imported under another
-  name) is a warning; `--all` closes it.
+  name) is an error; `--all` closes it.
 - Pools it cannot read and windows received from another host are
   reported, never closed; the warning names the fix.
 

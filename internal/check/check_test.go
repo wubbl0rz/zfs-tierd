@@ -182,7 +182,7 @@ func run(t *testing.T, f *zfstest.Fake, c *config.Config) *Report {
 func runEnv(t *testing.T, f *zfstest.Fake, c *config.Config, e Env) *Report {
 	t.Helper()
 	r := Run(context.Background(), &zfs.Client{R: f}, c, e)
-	runLogged(t, f, c, e, r)
+	checkRunLogged(t, f, c, e, r)
 	return r
 }
 

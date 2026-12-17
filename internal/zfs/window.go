@@ -585,7 +585,8 @@ func (c *Client) Recover(ctx context.Context, log *slog.Logger, scope *Scope, re
 }
 
 // LogUnclosed logs the windows recovery left open with their fix: ERROR
-// for an invalid journal of the scope, WARN for the rest. rep (may be
+// for an invalid journal of the scope and a window on a pool outside the
+// config (like check), WARN for the rest. rep (may be
 // nil) keeps a recover loop from logging the same one every pass.
 func LogUnclosed(log *slog.Logger, us []Unclosed, rep *Reported) {
 	for _, u := range rep.fresh(us) {
@@ -593,7 +594,7 @@ func LogUnclosed(log *slog.Logger, us []Unclosed, rep *Reported) {
 		for _, f := range u.Fix() {
 			attrs = append(attrs, "fix", f)
 		}
-		if u.Invalid {
+		if u.Invalid || u.OtherPool {
 			log.Error(u.Msg(), attrs...)
 		} else {
 			log.Warn(u.Msg(), attrs...)

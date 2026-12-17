@@ -35,6 +35,10 @@
   or recordsize against `ssd_value`, a special vdev not ONLINE, the SSD
   at its data limit, pool errors that do not stop the run, the feature
   `physical_rewrite` and `rewrite_flags` the kernel module lacks.
+  The runs, `recover` and the daemon now log at `check`'s level: a
+  window open on a pool not in the config and a tree member `zfs
+  rewrite` cannot process (dedup, checksum, encrypted with -P) are
+  errors; the daemon warns when no dataset is configured.
 
 - `dataset`, `config` and `check` take `--json`, like `status`,
   `explain` and `run-once --dry-run`: one JSON document on stdout with
