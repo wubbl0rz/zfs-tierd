@@ -99,7 +99,8 @@ What does not fit below the SSD's data limit (less 5%, at least
 16M) or the quota is cut, with a warning; if nothing fits, move refuses
 (exit 1), also when the SSD is at or above its data limit. A target
 whose files were all cut, or not moved because the SSD filled up
-meanwhile, gets no keep entry.
+meanwhile, gets no keep entry. Once the SSD reaches its data limit
+during the move, it stops with a warning; the rest stays on the HDDs.
 
 ## Examples
 

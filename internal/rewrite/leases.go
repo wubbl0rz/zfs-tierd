@@ -55,3 +55,29 @@ func Leased(dev uint64) (map[uint64]bool, error) {
 	}
 	return leased, sc.Err()
 }
+
+// procDir is the kernel's process table; a variable for tests.
+var procDir = "/proc"
+
+// Running returns the inodes on device dev that a process runs as its
+// program (/proc/PID/exe, containers' processes too). The kernel denies
+// writes to them: the rewrite's open fails with ETXTBSY, so the probe
+// counts them open, and a dry run plans what the run will do.
+func Running(dev uint64) (map[uint64]bool, error) {
+	ents, err := os.ReadDir(procDir)
+	if err != nil {
+		return nil, err
+	}
+	running := map[uint64]bool{}
+	for _, e := range ents {
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		// Gone meanwhile, a kernel thread, or not ours to see: no exe.
+		var st unix.Stat_t
+		if unix.Stat(procDir+"/"+e.Name()+"/exe", &st) == nil && st.Dev == dev {
+			running[st.Ino] = true
+		}
+	}
+	return running, nil
+}

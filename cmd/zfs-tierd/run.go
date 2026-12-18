@@ -668,6 +668,8 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		row.Status = "stopped"
 	case res.CorrectionSkipped && toSSD:
 		row.Status = "skipped: SSD full"
+	case res.CorrectionCut > 0 && toSSD:
+		row.Status = "stopped: SSD full"
 	}
 	summaryOf(ctx).add(row)
 	if r.target == nil {

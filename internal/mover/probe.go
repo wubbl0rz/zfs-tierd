@@ -3,6 +3,7 @@ package mover
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"sync"
 
@@ -32,7 +33,8 @@ const probeChunk = 4096
 // (rewrite.Root.Probe), member by member, probeWorkers at a time. A file
 // another process holds a lease on (rewrite.Leased) counts as open
 // without a probe: the rewrite's write open would start the lease's
-// break and fail. A member whose root cannot be opened (unmounted since
+// break and fail. So does a running program (rewrite.Running): the
+// rewrite fails with ETXTBSY. A member whose root cannot be opened (unmounted since
 // the plan) is left to the batch's mount check. Files gone or replaced since the scan count as
 // not open (the batch's ctime check skips them).
 func leaseProbe(p *Plan, want map[key]bool) (map[key]bool, error) {
@@ -50,6 +52,12 @@ func leaseProbe(p *Plan, want map[key]bool) (map[key]bool, error) {
 		// /proc/locks unreadable: the probe and the rewrite's open
 		// (EAGAIN: skipped as open) still find leased files.
 		leased, _ := rewrite.Leased(root.Dev)
+		// /proc unreadable: the rewrite still skips them (ETXTBSY).
+		running, _ := rewrite.Running(root.Dev)
+		if len(running) > 0 && leased == nil {
+			leased = map[uint64]bool{}
+		}
+		maps.Copy(leased, running)
 		err = probeMember(root, m.Tree, inos, leased, func(ino uint64) { open[key{mi, ino}] = true })
 		root.Close()
 		if err != nil {

@@ -13,6 +13,7 @@ import (
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/emergency"
+	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/mover"
@@ -496,7 +497,7 @@ func cmdDryRunEmergency(ctx context.Context, log *slog.Logger, out *ui.Out, c *z
 // adviceEnv is the environment of the special vdev advisor and the
 // preflight in the runs; tests replace it.
 var adviceEnv = func() check.Env {
-	return check.Env{Disks: check.SystemEnv().Disks, ModuleParam: moduleParam}
+	return check.Env{Disks: check.SystemEnv().Disks, ModuleParam: moduleParam, StateWrite: fsx.WriteTest}
 }
 
 // logAdvice logs what check reports and the run does not log itself,

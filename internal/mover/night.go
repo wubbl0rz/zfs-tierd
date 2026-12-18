@@ -21,6 +21,17 @@ import (
 // so the window stays closed and the rest of the dataset waits.
 const NightSaveMsg = "cannot save the night state: window not opened, dataset skipped"
 
+// StateDirMsg: check's write test of the state directory failed (the
+// runs log it too, check.Preflight); a run then logs NightSaveMsg at the
+// first window of every dataset.
+const StateDirMsg = "state directory not writable: nothing can be moved"
+
+// StateDirFix is the fix line of NightSaveMsg and StateDirMsg.
+func StateDirFix(dir string) string {
+	q := shell.Quote(dir)
+	return "df -h " + q + "; lsattr -d " + q + "   # full or immutable?"
+}
+
 // errNightSave stops the batches of a dataset (Result.NightFailed).
 var errNightSave = errors.New("night state not saved")
 
@@ -106,8 +117,7 @@ func (e *Env) nightSaveFailed(p *Plan, opt Options, res *Result, err error) erro
 	res.NightFailed = true
 	attrs := []any{"dataset", p.Dataset.Name, "err", err}
 	if d := opt.Night.Dir; d != "" {
-		q := shell.Quote(d)
-		attrs = append(attrs, "state_dir", d, "fix", "df -h "+q+"; lsattr -d "+q+"   # full or immutable?")
+		attrs = append(attrs, "state_dir", d, "fix", StateDirFix(d))
 	}
 	e.Log.Error(NightSaveMsg, attrs...)
 	return errNightSave
