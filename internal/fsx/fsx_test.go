@@ -223,3 +223,28 @@ func TestAtomicWritesUseHelper(t *testing.T) {
 		t.Errorf("use fsx.WriteAtomic:\n%s", strings.Join(bad, "\n"))
 	}
 }
+
+// WriteTest writes into the state directory, or its nearest existing
+// parent while it does not exist, and leaves nothing behind; a
+// directory nobody may write to is an error.
+func TestWriteTest(t *testing.T) {
+	dir := t.TempDir()
+	if got, err := WriteTest(dir); err != nil || got != dir {
+		t.Errorf("writable: %q %v", got, err)
+	}
+	if got, err := WriteTest(filepath.Join(dir, "a", "b")); err != nil || got != dir {
+		t.Errorf("missing: %q %v", got, err)
+	}
+	if ents, err := os.ReadDir(dir); err != nil || len(ents) != 0 {
+		t.Errorf("left behind: %v %v", ents, err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anyway")
+	}
+	ro := filepath.Join(dir, "ro")
+	mkdir(t, ro, 0o500)
+	t.Cleanup(func() { os.Chmod(ro, 0o700) })
+	if got, err := WriteTest(ro); err == nil || got != ro {
+		t.Errorf("read-only: %q %v", got, err)
+	}
+}

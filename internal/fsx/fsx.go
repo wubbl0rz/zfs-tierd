@@ -225,3 +225,38 @@ func unsafe(st *syscall.Stat_t, leaf bool, uid uint32) string {
 	}
 	return ""
 }
+
+// WriteTest tries to write a block into the state directory dir, or into
+// its nearest existing parent while dir does not exist yet (the runs
+// create it). It returns the directory it tried. The file has no name
+// (O_TMPFILE) and goes with its close; a filesystem without O_TMPFILE
+// gets a named one, removed at once. Full, read-only or immutable: an
+// error.
+func WriteTest(dir string) (string, error) {
+	for {
+		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			break
+		}
+		dir = up
+	}
+	block := make([]byte, 4096)
+	fd, err := unix.Open(dir, unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0o600)
+	if err == nil {
+		f := os.NewFile(uintptr(fd), dir)
+		_, werr := f.Write(block)
+		return dir, errors.Join(werr, f.Close())
+	}
+	if !errors.Is(err, unix.EOPNOTSUPP) && !errors.Is(err, unix.EISDIR) {
+		return dir, &os.PathError{Op: "write test", Path: dir, Err: err}
+	}
+	f, err := os.CreateTemp(dir, ".zfs-tierd-write-test.*")
+	if err != nil {
+		return dir, err
+	}
+	_, werr := f.Write(block)
+	return dir, errors.Join(werr, f.Close(), os.Remove(f.Name()))
+}

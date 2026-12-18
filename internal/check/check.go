@@ -17,6 +17,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/container"
 	"zfs-tierd/internal/emergency"
+	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/health"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
@@ -201,6 +202,10 @@ type Env struct {
 	// the host; "": none).
 	PVERoot string
 
+	// StateWrite is the write test of the state directory
+	// (fsx.WriteTest); nil skips it.
+	StateWrite func(dir string) (string, error)
+
 	// Running tells whether a zfs-tierd run holds the mover lock now
 	// (lock.Holder) and its PID; nil: none. Its windows and night state
 	// are then in use, not left by a crash.
@@ -230,6 +235,7 @@ func SystemEnv() Env {
 		SendAccess:   func() bool { return scan.SendAccess("/proc") },
 		KernelShares: func() []scan.KernelShare { return scan.KernelShares(scan.SystemKernelPaths) },
 		Disks:        &ssd.Reader{R: zfs.ExecRunner{}, LookPath: ssd.LookPath, SysBlock: "/sys/class/block"},
+		StateWrite:   fsx.WriteTest,
 		PVERoot:      "/"}
 }
 
@@ -284,6 +290,7 @@ func Run(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) *Repor
 	}
 	env.pve = pve.Read(env.PVERoot)
 
+	stateWrite(cfg, env, r)
 	st, err := health.Load(health.Path(cfg.StateDir))
 	if err != nil {
 		r.add(slog.LevelWarn, "", "pool health state unreadable: the next run starts a new baseline", "err", err)
@@ -354,6 +361,7 @@ func Preflight(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) 
 	}
 	r := &Report{kmod: vs.Kmod}
 	caps := checkRewrite(cfg, r)
+	stateWrite(cfg, env, r)
 	st, _ := health.Load(health.Path(cfg.StateDir))
 	done := map[string]bool{}
 	for _, d := range cfg.Datasets {
@@ -373,6 +381,18 @@ func Preflight(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env) 
 		}
 	}
 	return slices.DeleteFunc(r.Findings, func(f Finding) bool { return f.Level < slog.LevelWarn })
+}
+
+// stateWrite reports a state directory the runs cannot write: they
+// refuse to open a window without the night state saved.
+func stateWrite(cfg *config.Config, env Env, r *Report) {
+	if env.StateWrite == nil || cfg.StateDir == "" || cfg.Off() {
+		return
+	}
+	dir, err := env.StateWrite(cfg.StateDir)
+	if err != nil {
+		r.add(slog.LevelError, "", mover.StateDirMsg, "state_dir", cfg.StateDir, "err", err).Fix = []string{mover.StateDirFix(dir)}
+	}
 }
 
 // preflightPool adds the pool findings of Preflight for pool.

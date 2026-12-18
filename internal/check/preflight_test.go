@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"zfs-tierd/internal/config"
@@ -225,5 +226,32 @@ func TestRecordsizeAboveSSDValue(t *testing.T) {
 		if fd := find(r, msg); fd == nil || fd.Level != slog.LevelWarn {
 			t.Errorf("%q missing:\n%s", msg, dump(r))
 		}
+	}
+}
+
+// A state directory the runs cannot write: check reports an error with
+// the fix of the run's "cannot save the night state", and the runs log
+// it at their start (Preflight), the dry run too.
+func TestStateDirNotWritable(t *testing.T) {
+	f := healthy(t)
+	c := cfg(t, "datasets:\n  - name: tiertest/data\n")
+	c.StateDir = "/var/lib/zfs-tierd"
+	e := env
+	e.StateWrite = func(dir string) (string, error) { return "/var/lib", syscall.EROFS }
+	const fix = "df -h /var/lib; lsattr -d /var/lib   # full or immutable?"
+	r := runEnv(t, f, c, e)
+	if fd := find(r, mover.StateDirMsg); fd == nil || fd.Level != slog.LevelError || !slices.Equal(fd.Fix, []string{fix}) {
+		t.Errorf("check:\n%s", dump(r))
+	}
+	pf := Preflight(context.Background(), &zfs.Client{R: f}, c, e)
+	if !slices.ContainsFunc(pf, func(fd Finding) bool {
+		return fd.Msg == mover.StateDirMsg && fd.Level == slog.LevelError && slices.Equal(fd.Fix, []string{fix})
+	}) {
+		t.Errorf("preflight: %v", pf)
+	}
+	// Writable: nothing.
+	e.StateWrite = func(dir string) (string, error) { return dir, nil }
+	if fd := find(runEnv(t, f, c, e), mover.StateDirMsg); fd != nil {
+		t.Errorf("writable: %v", fd)
 	}
 }

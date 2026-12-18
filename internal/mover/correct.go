@@ -24,6 +24,22 @@ var correctBudget = 30 * time.Minute
 // limit when it started: its rewrites would land on the HDDs.
 const ToSSDFullMsg = "SSD above its data limit: nothing moved to the SSD"
 
+// CorrectionCutMsg, ToSSDCutMsg: the special class reached its data
+// limit during the correction run or move --to ssd; the rest would land
+// on the HDDs.
+const (
+	CorrectionCutMsg = "SSD reached its data limit: correction run stopped"
+	ToSSDCutMsg      = "SSD reached its data limit: move to the SSD stopped"
+)
+
+// roomOf is what sp takes before it reaches its data limit.
+func roomOf(sp Special) uint64 {
+	if sp.Alloc >= sp.DataLimit() {
+		return 0
+	}
+	return sp.DataLimit() - sp.Alloc
+}
+
 // correctRate (bytes per second) bounds a rewrite call of the correction
 // run and of move --to ssd: correctTimeout plus one second per
 // correctRate bytes. A big pinned file (a directory pinned after the
@@ -394,9 +410,9 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 	// Above the data limit of the special class every rewrite lands on
 	// the HDDs again: the run would repeat itself every night.
 	// Skipped, the night counts as corrected.
-	full := false
+	var sp Special
 	if len(todo) > 0 {
-		var sp Special
+		var full bool
 		if sp, full = e.specialFull(ctx, p); full {
 			msg := CorrectionFullMsg
 			if opt.ToSSD {
@@ -476,10 +492,33 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 		}
 		return false, nil
 	}
+	// The rewrites fill the SSD: once it reaches its data limit the
+	// rest would land on the HDDs. room is what was free at the last
+	// read, added what was rewritten since.
+	room, added := roomOf(sp), uint64(0)
 	for i := range todo {
 		c := &todo[i]
 		if ctx.Err() != nil {
 			return false, nil
+		}
+		if sp.Size > 0 && added+c.Bytes > room {
+			if err := e.ZFS.Sync(ctx, p.Pool); err != nil && ctx.Err() != nil {
+				return false, nil
+			}
+			// A failed read (logged) ends the tracking.
+			now, full := e.specialFull(ctx, p)
+			sp, room, added = now, roomOf(now), 0
+			if full {
+				rest := todo[i:]
+				msg := CorrectionCutMsg
+				if opt.ToSSD {
+					msg = ToSSDCutMsg
+				}
+				e.Log.Warn(msg, append([]any{"dataset", p.Dataset.Name, "files_left", len(rest),
+					"bytes_left", ui.Bytes(Bytes(rest))}, now.Attrs()...)...)
+				res.CorrectionCut = len(rest)
+				return zdbOK, nil
+			}
 		}
 		if opt.ToSSD && !e.Now().Before(opt.Deadline) {
 			e.Log.Warn("move stopped at its deadline", "dataset", p.Dataset.Name, "files_left", len(todo[i:]))
@@ -491,7 +530,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 				"dataset", p.Dataset.Name, "budget", correctBudget, "files_left", len(rest), "bytes_left", ui.Bytes(Bytes(rest)))
 			return false, nil
 		}
-		// Running programs are not probed (they are not writers): the
+		// A running program the probe missed (started since): the
 		// rewrite fails with ETXTBSY (verdictOpen).
 		if _, _, ok := p.stat(c); !ok {
 			e.recordCorrect(res, c, ActSkip, WhyGone)
@@ -578,6 +617,7 @@ func (e *Env) correct(ctx context.Context, p *Plan, opt Options, nr *nightRun, n
 			continue
 		}
 		res.Corrected.add(c.Bytes)
+		added += c.Bytes
 		res.corrected[c.key()] = true
 		progress()
 		e.recordCorrect(res, c, ActCorrected, "")

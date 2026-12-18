@@ -99,26 +99,31 @@ func (d *daemon) loadConfig(prev *config.Config) (*config.Config, error) {
 }
 
 // reload reads the config again (SIGHUP or a changed file); a broken
-// one keeps cfg. It returns the config to use and whether an
-// unfinished night must be corrected now.
-func (d *daemon) reload(cfg *config.Config) (*config.Config, bool) {
+// one keeps cfg. It returns the config to use, whether an unfinished
+// night must be corrected now and whether it loaded a new config
+// (logReloaded logs it once the zone was read again).
+func (d *daemon) reload(cfg *config.Config) (*config.Config, bool, bool) {
 	c, err := d.loadConfig(cfg)
 	if err != nil {
 		d.log.Error("config reload failed: keeping the previous config", fixAttrs(err, "err", err)...)
-		return cfg, false
+		return cfg, false, false
 	}
 	// Broken at the start, fixed now: the unfinished night is corrected
 	// right away, as at a start with a good config.
 	correct := !active(cfg) && active(c) && d.pending != nil && d.pending(c)
-	// The zone is read again at the top of the loop.
+	return c, correct, true
+}
+
+// logReloaded logs a reloaded config with the zone in use, after
+// checkZone, so a time zone changed with the reload shows.
+func (d *daemon) logReloaded(c *config.Config, now time.Time) {
 	if c.Off() {
 		d.log.Info("config reloaded", "datasets", 0)
 		d.logOff()
-	} else {
-		d.log.Info("config reloaded", "schedule", c.Schedule.String(), "time_zone", d.cur.describe(d.now()),
-			"datasets", len(c.Datasets))
+		return
 	}
-	return c, correct
+	d.log.Info("config reloaded", "schedule", c.Schedule.String(), "time_zone", d.cur.describe(now),
+		"datasets", len(c.Datasets))
 }
 
 // configMark is what the daemon tells status about an invalid config

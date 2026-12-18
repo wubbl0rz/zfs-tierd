@@ -2,18 +2,20 @@
 # Installs, upgrades, removes and purges the zfs-tierd package from an apt
 # repository built by tools/release.sh, in the nested Proxmox VE test VM.
 #
-# Usage (VM in base state):
-#   tools/release.sh build 0.0.9 && cp dist/*.deb "$SCRATCH/old/"
-#   tools/release.sh build 0.1.0
-#   tools/release.sh repo "$SCRATCH/repo" [--key KEYID] dist/*.deb "$SCRATCH/old"/*.deb
-#     (a test key: RELEASE_PUBKEY=its exported public key)
+# Usage (VM in base state), an unsigned flat repository of two builds
+# (--build-only: no tag, no commit, no signing):
+#   tools/release.sh --build-only --out "$SCRATCH/dist" 0.0.9
+#   tools/release.sh --build-only --out "$SCRATCH/dist" 0.1.0
+#   mkdir "$SCRATCH/repo" && cp "$SCRATCH"/dist/v*/*_amd64.deb "$SCRATCH/repo/"
+#   (cd "$SCRATCH/repo" && dpkg-scanpackages -m . >Packages)
 #   test/proxmox/reset.sh --start
 #   test/proxmox/deb-install.sh "$SCRATCH/repo"
 #   test/proxmox/reset.sh            # afterwards: throw everything away
 #
 # The repository needs two versions: the older one is installed first,
-# then upgraded. REPO_DIR is a flat repository, or a site of
-# tools/repo.sh (keys at the top, the repository in deb/). A signed one
+# then upgraded. REPO_DIR is a flat repository, or the signed site of a
+# release (zfs-tierd-repo-vVERSION.tar.gz unpacked: keys at the top, the
+# repository in deb/, older releases included). A signed one
 # (zfs-tierd.gpg) is used with signed-by, an unsigned one with
 # trusted=yes. Checks: the daemon is
 # enabled and running with the default config (tiering off), the config

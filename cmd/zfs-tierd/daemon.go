@@ -375,16 +375,23 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		// run's. nextEmergency is the time of the next check.
 		emergencyJob  bool
 		nextEmergency = d.now().Add(d.emergencyInterval)
+		// hup: a SIGHUP arrived, reload at the top of the loop.
+		hup bool
 	)
 	for {
 		// A changed config file is taken like a SIGHUP.
-		if d.configChanged(d.clock.Now()) {
+		reloaded := false
+		if hup || d.configChanged(d.clock.Now()) {
+			hup = false
 			var correct bool
-			if cfg, correct = d.reload(cfg); correct {
+			if cfg, correct, reloaded = d.reload(cfg); correct {
 				startPending = true
 			}
 		}
 		now, switched := d.checkZone(cfg, d.now(), running || recovering || lockWait)
+		if reloaded {
+			d.logReloaded(cfg, now)
+		}
 		if switched && active(cfg) {
 			// In the new zone now may lie in a window again whose night
 			// already had its run (a run that started less than a day
@@ -572,10 +579,7 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 			recovering = false
 		case s := <-sigs:
 			if s == syscall.SIGHUP {
-				var correct bool
-				if cfg, correct = d.reload(cfg); correct {
-					startPending = true
-				}
+				hup = true
 				continue
 			}
 			return d.stop(s, running, recovering, runCancel, runDone, recDone)

@@ -164,6 +164,9 @@ type Result struct {
 	// CorrectionSkipped: the special class was above its data limit, the
 	// correction run was skipped.
 	CorrectionSkipped bool
+	// CorrectionCut: the files the correction run left on the HDDs
+	// when the special class reached its data limit.
+	CorrectionCut int
 	// MoveFailed counts the planned files (and bytes) whose rewrite
 	// failed (not in Moved).
 	MoveFailed Tally
@@ -1129,8 +1132,8 @@ func (e *Env) judge(p *Plan, c *Candidate, o rewrite.Outcome, res *Result) (verd
 		return verdictOpen, ""
 	}
 	if o.Errno == syscall.ETXTBSY {
-		// A running program: the lease probe cannot see it (it denies
-		// writes, it does not write), the kernel refuses the open.
+		// A running program started since the probe (rewrite.Running):
+		// the kernel refuses the open.
 		e.Log.Debug("skip: running program", "path", c.shown())
 		return verdictOpen, ""
 	}

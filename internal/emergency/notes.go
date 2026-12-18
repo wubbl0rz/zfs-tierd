@@ -48,7 +48,8 @@ func NoProgressFix(dataset string) string {
 }
 
 // Notes returns the findings of the state about pool at now: frequent
-// emergency runs, a last run without progress, and the fill trend from
+// emergency runs, a last run without progress (until a later run ends
+// with the SSD below the fill it started at), and the fill trend from
 // the samples around the nightly runs. datasets are the configured
 // datasets of the pool (fix lines).
 func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
@@ -61,7 +62,7 @@ func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
 				"last", last.Started.Format(logx.Minute)},
 			Fix: []string{SSDFix(pool)}})
 	}
-	if len(recent) > 0 && recent[len(recent)-1].Outcome == OutcomeNoProgress {
+	if len(recent) > 0 && recent[len(recent)-1].Outcome == OutcomeNoProgress && !s.freedSince(pool, recent[len(recent)-1]) {
 		r := recent[len(recent)-1]
 		var fix []string
 		for _, d := range datasets {
@@ -74,6 +75,23 @@ func (s *State) Notes(pool string, datasets []string, now time.Time) []Note {
 	}
 	out = append(out, s.trend(pool)...)
 	return out
+}
+
+// freedSince reports whether a nightly or manual run after r ended with
+// the SSD fill of pool below the fill r started at: the SSD got space
+// back, so r's lack of progress no longer matters.
+func (s *State) freedSince(pool string, r Run) bool {
+	end := r.Ended
+	if end.IsZero() {
+		end = r.Started
+	}
+	for _, x := range s.Samples[pool] {
+		if x.When == SampleAfter && x.Time.After(end) && x.Limit > 0 &&
+			float64(x.Alloc)*100/float64(x.Limit) < r.FillBefore {
+			return true
+		}
+	}
+	return false
 }
 
 func pct(f float64) string { return fmt.Sprintf("%.0f%%", f) }

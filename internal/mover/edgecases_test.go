@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -257,5 +258,64 @@ func TestCorrectionSkippedWhenSpecialFull(t *testing.T) {
 	}
 	if n, err := store.Load("tiertest"); n != nil || err != nil {
 		t.Errorf("entry left: %+v %v", n, err)
+	}
+}
+
+// The correction run fills the SSD: once it reaches its data limit the
+// run stops with a warning, and only the files rewritten before count as
+// back on the SSD.
+func TestCorrectionStopsAtDataLimit(t *testing.T) {
+	dir := t.TempDir()
+	var blocks []fakeBlock
+	for _, n := range []string{"a.bin", "b.bin", "c.bin"} {
+		blocks = append(blocks, fakeBlock{"tiertest/d", write(t, filepath.Join(dir, n), 4096), 0, 0, 4096, 150})
+	}
+	const ds = "tiertest/d"
+	const statusCmd = "zpool status -j --json-int tiertest"
+	// Data limit 75 % of the special vdev (1509949440): 6000 bytes of
+	// room, full after the first file.
+	status := func(alloc int) string {
+		return strings.Replace(readFixture(t, "zpool-status-j.json"), `"class":"special","state":"ONLINE","alloc_space":23544320`,
+			`"class":"special","state":"ONLINE","alloc_space":`+strconv.Itoa(alloc), 1)
+	}
+	r := &treeRunner{resp: map[string]string{
+		planPropsCmd + ds: planPropsOut(ds, dir),
+		"zfs get -j -p -r -t filesystem,volume " + strings.Join(zfs.TreePropNames, ",") + " " + ds: treeOut(
+			nodeSpec{ds, "filesystem", "1048576", "local", "yes", "-", dir, "on"}),
+		statusCmd:                status(1509949440 - 6000),
+		"zdb -C tiertest":        readFixture(t, "zdb-C.txt"),
+		"zdb -bbbbb -L tiertest": bbbbbOut(blocks...),
+	}}
+	r.onRewrite = func([]string) {
+		r.mu.Lock()
+		r.resp[statusCmd] = status(1509949440)
+		r.mu.Unlock()
+	}
+	registerFS(t, ds, dir)
+	var logs bytes.Buffer
+	env := NewEnv(&zfs.Client{R: zfstest.Plain(r)}, slog.New(slog.NewTextHandler(&logs, nil)))
+	env.Sleep = func(context.Context, time.Duration) error { return nil }
+	env.ModuleParam = func(string) (string, error) { return "25", nil }
+
+	store := night.Store{Dir: t.TempDir()}
+	n, err := store.Begin("tiertest", 4242, 100, time.Now().Add(-time.Minute), ds, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := config.Dataset{Name: ds, Rules: config.Rules{SnapshotShared: config.SnapshotMove}}
+	opt := Options{Flags: rewrite.Flags{Physical: true}, Night: store}
+	res, err := env.CorrectPending(context.Background(), d, []string{ds}, n, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrites := 0
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "zfs rewrite") {
+			rewrites++
+		}
+	}
+	if rewrites != 1 || res.Corrected.Files != 1 || res.CorrectionCut != 2 ||
+		!strings.Contains(logs.String(), `level=WARN msg="`+CorrectionCutMsg+`" dataset=tiertest/d files_left=2 bytes_left=8K`) {
+		t.Errorf("rewrites %d corrected %+v cut %d\n%s", rewrites, res.Corrected, res.CorrectionCut, logs.String())
 	}
 }

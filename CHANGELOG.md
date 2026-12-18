@@ -158,6 +158,23 @@
 - A night state that cannot be written opens no window: ERROR with a
   fix, the dataset fails (exit 1); was a WARN, and a crash then left
   the window writes on the HDDs.
+- `check` tests that the state directory is writable (a write that
+  leaves no file): ERROR `state directory not writable: nothing can be
+  moved` with the fix `df -h DIR; lsattr -d DIR   # full or immutable?`.
+  `run-once` (also with `--dry-run`) and the daemon's runs log the same
+  ERROR at their start.
+- The correction run and `move --to ssd` stop once the SSD reaches its
+  data limit: WARN `SSD reached its data limit: correction run stopped`
+  (or `move to the SSD stopped`) with the files left. Before, they
+  counted every file as back on the SSD, though ZFS had put the rest
+  on the HDDs.
+- The dry run plans running programs (a container's busybox) as
+  `open`, as the real run skips them; before, it planned to move them.
+- `last emergency run freed no SSD space` shows only until a later run
+  leaves the SSD below the fill that emergency run started at; before,
+  every run warned for 7 days.
+- The daemon's `config reloaded` line names the time zone in effect
+  after a time zone change; before, it named the old one.
 
 ## 0.1.0-beta.1 - 2026-12-16
 

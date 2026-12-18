@@ -73,10 +73,17 @@ func TestUnrewritableFiles(t *testing.T) {
 			t.Errorf("%s: no warning about the readonly member:\n%s", name, r.raw)
 		}
 		p := r.must(t, "plan")
-		for k, want := range map[string]string{"skipped.immutable": "1 ", "skipped.append_only": "1 ", "skipped.quota_exceeded": "1 "} {
+		// The running zfs-tierd binary: open in the plan of both, so the
+		// dry run plans what the run moves.
+		for k, want := range map[string]string{"skipped.immutable": "1 ", "skipped.append_only": "1 ", "skipped.quota_exceeded": "1 ",
+			"skipped.open_for_writing": "1 "} {
 			if !strings.HasPrefix(p.str(k), want) {
 				t.Errorf("%s: plan %s = %q", name, k, p.str(k))
 			}
+		}
+		// ok.bin and project.bin (its quota is only found by the rewrite).
+		if p.num("move.files") != 2 {
+			t.Errorf("%s: plan move.files = %v", name, p.num("move.files"))
 		}
 	}
 
@@ -123,9 +130,9 @@ func TestUnrewritableFiles(t *testing.T) {
 	if w := r.find(refusedQuota); w == nil || w.num("files") != 1 || w.str("reason") != "quota_exceeded" {
 		t.Errorf("run-once: refused warning %v\n%s", w, r.raw)
 	}
-	// The own binary counts as a running program (skipped as open when
-	// its rewrite fails with ETXTBSY), not as a failure.
-	if d := r.must(t, "mover done"); d.num("moved.files") != 1 || d.num("skipped.failed") != 0 || d.num("skipped.open_for_writing") != 1 {
+	// The own binary is skipped by the plan as a running program, not
+	// tried (ETXTBSY) and not a failure.
+	if d := r.must(t, "mover done"); d.num("moved.files") != 1 || d.num("skipped.failed") != 0 || d.num("skipped.open_for_writing") != 0 {
 		t.Errorf("mover done: %v", d)
 	}
 	if r.find("zfs rewrite failed") != nil {

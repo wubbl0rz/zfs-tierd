@@ -29,9 +29,9 @@ var setLease = func(fd, typ int) error {
 // are not available give an error wrapping ErrNoLease.
 //
 // Not seen: running programs (they deny writes, they are not writers;
-// the rewrite skips them with ETXTBSY), another holder's read lease (it
-// does not conflict with ours; Leased lists it, the rewrite's open fails
-// with EAGAIN) and which process holds the file.
+// Running lists them, the rewrite skips them with ETXTBSY), another
+// holder's read lease (it does not conflict with ours; Leased lists it,
+// the rewrite's open fails with EAGAIN) and which process holds the file.
 func (r *Root) Probe(rel string, ino uint64) (bool, error) {
 	pfd, err := r.openPath(rel)
 	if err != nil {

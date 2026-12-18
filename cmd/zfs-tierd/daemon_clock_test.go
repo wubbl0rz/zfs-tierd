@@ -60,7 +60,11 @@ func TestTimeZone(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
+	// time.Local is read once at the process start (host TZ): pin it.
 	t.Setenv("TZ", "Europe/Berlin")
+	oldLocal := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = oldLocal })
 	z, err := loadZone()
 	if err != nil || z.name != "Europe/Berlin" {
 		t.Fatalf("TZ: %+v %v", z, err)
@@ -148,6 +152,10 @@ func TestDaemonTimeZoneChange(t *testing.T) {
 	h.idle()
 	if !strings.Contains(h.logs.String(), switched) || !strings.Contains(h.logs.String(), `next_run="2026-12-05 02:00+00:00"`) {
 		t.Fatalf("switch:\n%s", h.logs)
+	}
+	// The reload line names the zone in effect, not the old one.
+	if !strings.Contains(h.logs.String(), `msg="config reloaded" schedule=02:00-06:00 time_zone="UTC (UTC, +00:00)"`) {
+		t.Fatalf("reload line:\n%s", h.logs)
 	}
 	h.advance(b(1, 2, 0))
 	h.expectNoRun()

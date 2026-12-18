@@ -226,9 +226,51 @@ func TestEmergencyNoProgress(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("run-once exit %d:\n%s", r.code, r.raw)
 	}
+	// That run freed space: the warning is not true any more.
+	if c := cli(t, nil, "--config", cfg, "check"); c.find("last emergency run freed no SSD space") != nil {
+		t.Errorf("check after a run that freed space:\n%s", c.raw)
+	}
 	r = cli(t, nil, "--config", cfg, "run-once", "--emergency")
 	if r.code != 0 || r.find("SSD fill below emergency.stop_at: nothing to do") == nil ||
 		r.find("emergency run started: the SSD is filling up") != nil {
 		t.Errorf("below stop_at: exit %d\n%s", r.code, r.raw)
 	}
+}
+
+// The correction run after a move brings back what was written in its
+// window: with more of it than the SSD has room for, it stops at the
+// data limit with a warning and counts only the files it rewrote before
+// (one may straddle the limit).
+func TestCorrectionStopsAtDataLimit(t *testing.T) {
+	t.Parallel()
+	pool := emgPool(t, "emg-cut")
+	ds := mkds(t, pool+"/ds")
+	mp := "/var/tmp/" + pool + "/mnt/ds"
+	writeRandom(t, mp+"/cold.bin", 2*MiB)
+	fillSpecial(t, pool, mp+"/fill", 80)
+	cfg := emgConfig(t, ds, "  enabled: false")
+	// 40 MiB written in the window, once.
+	marker := filepath.Join(t.TempDir(), "written")
+	hook := rewriteHook(t, fmt.Sprintf(`[ -e %[1]q ] && exit 0
+touch %[1]q
+mkdir -p %[2]q
+for i in $(seq 10 49); do head -c 1048576 /dev/urandom > %[2]q/w$i.bin; done
+`, marker, mp+"/hot"))
+
+	r := cliEnv(t, []string{hook, shortCtimeTolerance}, nil, "--config", cfg, "move", "--to", "hdd", "--yes", mp+"/cold.bin")
+	w := r.must(t, "SSD reached its data limit: correction run stopped")
+	back := r.must(t, "mover done").num("to_ssd.files")
+	if w.str("level") != "WARN" || w.num("files_left") < 1 || back+w.num("files_left") != 40 {
+		t.Errorf("back %d, warning %v\n%s", back, w, r.raw)
+	}
+	withSSD := 0
+	for p, pl := range placementPool(t, pool, ds, mp) {
+		if strings.HasPrefix(p, "hot/") && pl != onHDD {
+			withSSD++
+		}
+	}
+	if withSSD < back {
+		t.Errorf("%d files counted back to the SSD, %d have SSD blocks", back, withSSD)
+	}
+	t.Logf("back %d, with SSD blocks %d, fill %.1f%%", back, withSSD, specialFill(t, pool))
 }

@@ -24,7 +24,8 @@ change to the pool or the config. It reads no files; it checks:
 - every configured dataset tree: `special_small_blocks` against
   `ssd_value` and recordsize, keys, mounts, snapshots, clones, zvols,
   overlaps;
-- a trial `zdb` inventory per pool.
+- a trial `zdb` inventory per pool;
+- the state directory: a test write, which leaves no file.
 
 `check` reads every disk of the configured pools (`zdb`, a few MB
 each), which wakes sleeping HDDs. For monitoring use
@@ -80,6 +81,8 @@ What some short findings mean, and what to do:
 - `NFSv3 export`: nfsd hides its writers, so a file written over NFSv3
   may be moved while open; the data is safe. NFSv4 only
   (`vers3=n` in `/etc/nfs.conf`) avoids it.
+- `state directory not writable`: without the night state saved a run
+  opens no window, so nothing moves. Free space or `chattr -i` it.
 - `open for writing every night`: likely guest disk images; keep them
   out of the tree (a zvol or an untiered dataset) or pin them.
 - `files with a ctime in the future`: the clock went back. They count

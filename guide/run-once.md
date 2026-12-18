@@ -21,7 +21,8 @@ on the SSD now, or from your own scheduler. A run:
    open files and files kept in the metadata (`in_metadata`) are skipped;
 4. moves the files in batches, each in a short window;
 5. runs the correction: other programs' writes during the windows go
-   back to the SSD.
+   back to the SSD, until the SSD reaches its data limit (a warning;
+   the rest stays on the HDDs).
 
 On a terminal a progress line shows the dataset (`[2/5]`) and the
 run's total; `~` marks an estimate, made before the datasets are planned.
@@ -79,7 +80,7 @@ planning (`zdb` inventory).
 | `pinned` | `pinned` | matches a `pinned` pattern |
 | `kept on SSD` | `kept_on_ssd` | moved there by `move --to ssd`, not expired yet |
 | `small`, `large` | `below_min_size`, `above_max_size` | outside `min_size` / `max_size` |
-| `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing or leased by another process (Samba oplocks), or changed during the run: tried again |
+| `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing, a running program, or leased by another process (Samba oplocks), or changed during the run: tried again |
 | `in metadata` | `in_metadata` | too small to have a data block: never moved |
 | `in snapshot`, `in clone origin` | `shared_with_snapshot`, `shared_with_clone_origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
 | `cloned` | `block_cloned` | block-cloned blocks `zfs rewrite -C` skips |

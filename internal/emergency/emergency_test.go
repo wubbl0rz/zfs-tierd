@@ -198,11 +198,27 @@ func TestNotes(t *testing.T) {
 		t.Errorf("runs older than a week:\n%s", msgs(ns))
 	}
 	// The last run without progress: a warning with the snapshot fix.
-	s.Runs = append(s.Runs, Run{Pool: "tank", Started: now.Add(-time.Hour), Outcome: OutcomeNoProgress})
+	s.Runs = append(s.Runs, Run{Pool: "tank", Started: now.Add(-time.Hour), Ended: now.Add(-50 * time.Minute),
+		FillBefore: 90, FillAfter: 91, Outcome: OutcomeNoProgress})
 	ns = s.Notes("tank", []string{"tank/data"}, now)
 	if len(ns) != 2 || ns[1].Msg != NoProgressMsg || !strings.Contains(ns[1].Fix[0], "zfs list -t snapshot") {
 		t.Fatalf("no progress:\n%s", msgs(ns))
 	}
+	// A later run that left the SSD as full as before: still true. One
+	// that left it below the start of the emergency run: gone. A sample
+	// from before the run does not count.
+	s.Samples = map[string][]Sample{"tank": {{Time: now.Add(-2 * time.Hour), When: SampleAfter, Alloc: 10, Limit: 100}}}
+	s.AddSample("tank", Sample{Time: now.Add(-20 * time.Minute), When: SampleAfter, Alloc: 92, Limit: 100})
+	if ns = s.Notes("tank", []string{"tank/data"}, now); len(ns) != 2 || ns[1].Msg != NoProgressMsg {
+		t.Fatalf("run without room:\n%s", msgs(ns))
+	}
+	s.AddSample("tank", Sample{Time: now.Add(-10 * time.Minute), When: SampleAfter, Alloc: 40, Limit: 100})
+	for _, n := range s.Notes("tank", []string{"tank/data"}, now) {
+		if n.Msg == NoProgressMsg {
+			t.Fatalf("after a run that freed space:\n%s", msgs(s.Notes("tank", nil, now)))
+		}
+	}
+	s.Samples = nil
 
 	// Fill trend: 75 GiB limit; after the nights 40, 45, 50 GiB, the
 	// next days grow by 30 GiB before the run → 25 GiB room < a day.

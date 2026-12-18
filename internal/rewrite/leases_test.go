@@ -64,3 +64,51 @@ func TestLeasedReal(t *testing.T) {
 		t.Errorf("lease not listed: %v %v", got, err)
 	}
 }
+
+// Running lists the programs of the processes on the device: the
+// targets of /proc/PID/exe, not of other entries, gone processes or
+// other devices; the test binary itself in the real table.
+func TestRunning(t *testing.T) {
+	dir := t.TempDir()
+	proc := filepath.Join(dir, "proc")
+	a, b := write(t, filepath.Join(dir, "a")), write(t, filepath.Join(dir, "b"))
+	write(t, filepath.Join(dir, "c"))
+	links := map[string]string{"1/exe": "a", "22/exe": "b", "self/exe": "c", "3/cwd": "c", "4/exe": "gone"}
+	for l, target := range links {
+		if err := os.MkdirAll(filepath.Join(proc, filepath.Dir(l)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(dir, target), filepath.Join(proc, l)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var st unix.Stat_t
+	if err := unix.Stat(dir, &st); err != nil {
+		t.Fatal(err)
+	}
+	old := procDir
+	procDir = proc
+	got, err := Running(st.Dev)
+	if want := map[uint64]bool{a: true, b: true}; err != nil || !maps.Equal(got, want) {
+		t.Errorf("running %v %v, want %v", got, err, want)
+	}
+	if got, err := Running(st.Dev + 1); err != nil || len(got) != 0 {
+		t.Errorf("other device: %v %v", got, err)
+	}
+	procDir = filepath.Join(dir, "none")
+	if _, err := Running(st.Dev); err == nil {
+		t.Error("no table: no error")
+	}
+	procDir = old
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Stat(exe, &st); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Running(st.Dev); err != nil || !got[st.Ino] {
+		t.Errorf("test binary %s not running: %v %v", exe, got, err)
+	}
+}
