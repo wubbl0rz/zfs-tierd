@@ -19,6 +19,30 @@ No pattern needed for one file or directory; a pin follows `mv` and
 `zfs rename` and ends when the file is deleted. See
 [pin](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/pin.md).
 
+### 📈 Prometheus metrics
+
+The daemon can serve metrics for Prometheus: SSD and HDD fill, the
+forecast, what is where, the last runs, moved files and bytes,
+problems and open windows. Off by default; turn it on with
+
+```
+zfs-tierd config set metrics.listen 127.0.0.1:10067
+curl -s http://127.0.0.1:10067/metrics
+```
+
+and scrape it:
+
+```yaml
+scrape_configs:
+  - job_name: zfs-tierd
+    static_configs:
+      - targets: ["127.0.0.1:10067"]
+```
+
+A scrape wakes no disk. Only localhost can connect; for remote
+scraping, example alerts and the list of metrics see
+[the daemon guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/daemon.md#metrics).
+
 ## 0.1.0-beta.2 - 2026-12-18
 
 Since 0.1.0-beta.1: `status` shows what is where, `move --to ssd --until`,

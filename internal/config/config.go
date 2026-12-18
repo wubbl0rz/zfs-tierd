@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ type Config struct {
 	RewriteFlags Rewrite   `yaml:"rewrite_flags"`
 	Emergency    Emergency `yaml:"emergency"`
 	Hooks        Hooks     `yaml:"hooks"`
+	Metrics      Metrics   `yaml:"metrics"`
 	Datasets     []Dataset `yaml:"datasets"`
 
 	// Path is the file the config was loaded from ("" if parsed from
@@ -71,6 +74,12 @@ type Hooks struct {
 	Before  string    `yaml:"before"`
 	After   string    `yaml:"after"`
 	Timeout *Duration `yaml:"timeout"` // default DefaultHookTimeout
+}
+
+// Metrics configures the Prometheus endpoint of the daemon.
+type Metrics struct {
+	// Listen is the HOST:PORT the daemon serves /metrics on; "" = off.
+	Listen string `yaml:"listen"`
 }
 
 // Limits of hooks.timeout.
@@ -384,6 +393,11 @@ func (c *Config) Validate() error {
 	if t := *c.Hooks.Timeout; t < Duration(time.Second) || t > MaxHookTimeout {
 		errs = append(errs, fmt.Errorf("hooks.timeout: %s not between 1s and %s", t, MaxHookTimeout))
 	}
+	if l := c.Metrics.Listen; l != "" {
+		if err := ValidListen(l); err != nil {
+			errs = append(errs, fmt.Errorf("metrics.listen: %w", err))
+		}
+	}
 	seen := map[string]bool{}
 	for i, d := range c.Datasets {
 		where := fmt.Sprintf("datasets[%d] (%s)", i, d.Name)
@@ -410,6 +424,27 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// ExampleListen is the metrics address the help and errors name.
+const ExampleListen = "127.0.0.1:10067"
+
+// ValidListen reports whether s is a HOST:PORT the daemon can listen
+// on: a host (an address or a name) and a port from 1 to 65535.
+func ValidListen(s string) error {
+	host, port, err := net.SplitHostPort(s)
+	if err == nil && host == "" {
+		err = errors.New("no host")
+	}
+	if err == nil {
+		if n, perr := strconv.Atoi(port); perr != nil || n < 1 || n > 65535 {
+			err = errors.New("no port")
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%q is not HOST:PORT, write e.g. %s", s, ExampleListen)
+	}
+	return nil
 }
 
 // MaxOpenRatio returns the configured ratio.

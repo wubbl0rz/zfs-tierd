@@ -121,11 +121,12 @@ systemctl enable --now zfs-tierd
 - The state directory (`--state-dir DIR`), next to the binary by
   default: `pool-health.json`, `night-POOL.jsonl`, `pending.json`,
   `open-files.json`, `keep.json`, `emergency.json`, `runs.jsonl`,
-  `problems.json`, `problems-dry-run.json`.
+  `problems.json`, `problems-dry-run.json`, `metrics-totals.json`.
   `--config` alone does not move it.
 - `/run/zfs-tierd.lock` (mover), `/run/zfs-tierd-daemon.lock` and,
   while the daemon's config is invalid,
-  `/run/zfs-tierd-config-invalid.json`.
+  `/run/zfs-tierd-config-invalid.json`; with `metrics.listen` set,
+  `/run/zfs-tierd-metrics.json`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
 
 The config and the state directory must belong to root and not be

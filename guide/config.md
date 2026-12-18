@@ -73,6 +73,9 @@ hooks:
   after: ""
   timeout: 60s
 
+metrics:
+  listen: ""
+
 datasets:
   - name: tank/data
     enabled: true
@@ -90,7 +93,7 @@ datasets:
 
 - the config's path;
 - the global options in effect, defaults included;
-- the hooks that are set;
+- the hooks that are set, and the metrics address if set;
 - a `datasets` line: how many there are and their names, or `none` with
   `zfs-tierd dataset add DATASET` below.
 
@@ -139,15 +142,19 @@ signal), stdout stays empty; the exit status is the same as without
     "after": "/usr/local/sbin/zfs-tierd-ntfy",
     "timeout_seconds": 60
   },
+  "metrics": {
+    "listen": "127.0.0.1:10067"
+  },
   "datasets": ["tank/data", "tank/media"]
 }
 ```
 
 - `path`; `exists` false without a config: then every option is
   `null` and `datasets` is `[]`.
-- `schedule`; `batch`, `emergency`, `rewrite_flags`, `hooks`: the
-  options of the same name (see [Options](#options)), `emergency` also
-  when it is off; `hooks.before` and `hooks.after` are `null` if not set.
+- `schedule`; `batch`, `emergency`, `rewrite_flags`, `hooks`,
+  `metrics`: the options of the same name (see [Options](#options)),
+  `emergency` also when it is off; `hooks.before`, `hooks.after` and
+  `metrics.listen` are `null` if not set.
 - `datasets`: the names in config order, `[]` if tiering is off. Their
   rules: [dataset --json](dataset.md#json).
 
@@ -208,7 +215,7 @@ the file:
   `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
   `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
   `rewrite_flags.physical`, `rewrite_flags.skip_cloned`; `hooks.before`,
-  `hooks.after`, `hooks.timeout`;
+  `hooks.after`, `hooks.timeout`; `metrics.listen`;
 - dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
   `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
 
@@ -279,6 +286,11 @@ Each option has a one-line comment in the file. The details:
 - `rewrite_flags.skip_cloned`: `-C` needs the ZFS kernel module 2.4.5+.
   Without it, cloned blocks (`cp` clones by default on Debian 13) are
   copied apart and take space once per copy.
+- `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
+  metrics at `/metrics`, e.g. `127.0.0.1:10067`; `""` (the default)
+  serves none. Another address applies within a minute, no restart.
+  The unit lets only localhost connect; see
+  [daemon](daemon.md#metrics) for the metrics and remote scraping.
 - `enabled: false`: skipped; crashed windows are still closed.
 - `ssd_value`: 16M = every block of any recordsize lands on the SSD.
 - `min_age`: from the last change (ctime). With 24h a file written at
@@ -366,8 +378,8 @@ Only `after`:
   the run; a failed run has at least one error;
 - `ZFS_TIERD_DURATION`: seconds.
 
-Under `zfs-tierd.service` a hook has the unit's limits: no network,
-no setuid programs (`sendmail` fails), no JIT. Send from a unit of its
+Under `zfs-tierd.service` a hook has the unit's limits: no network but
+localhost, no setuid programs (`sendmail` fails), no JIT. Send from a unit of its
 own with `systemd-run`:
 
 ```

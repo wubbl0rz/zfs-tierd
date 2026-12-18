@@ -415,7 +415,7 @@ func TestJSONFieldNames(t *testing.T) {
 		{configDoc{}, `version time path exists schedule batch batch.max_bytes batch.max_seconds batch.max_open_ratio
 			emergency emergency.enabled emergency.start_at_percent emergency.stop_at_percent emergency.min_age_seconds
 			emergency.cooldown_seconds rewrite_flags rewrite_flags.physical rewrite_flags.skip_cloned hooks hooks.before
-			hooks.after hooks.timeout_seconds datasets`},
+			hooks.after hooks.timeout_seconds metrics metrics.listen datasets`},
 		{checkDoc{}, `version time zfs_version kmod_version rewrite_physical rewrite_skip_cloned files_scanned rows
 			rows.name rows.type rows.special rows.fill_percent rows.ssd_used_bytes rows.data_limit_bytes rows.special_small_blocks_bytes rows.filesystems
 			rows.status findings findings.level findings.scope findings.message findings.note findings.fixes errors

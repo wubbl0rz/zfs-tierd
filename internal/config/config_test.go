@@ -434,3 +434,38 @@ func TestHooks(t *testing.T) {
 		}
 	}
 }
+
+// metrics.listen: off by default; HOST:PORT with a host and a port, the
+// error names the form; config set writes every valid form so that it
+// reads back (an IPv6 address starts with "[", a YAML list otherwise).
+func TestMetricsListen(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\ndatasets: []\n"
+	c, err := Parse([]byte(base))
+	if err != nil || c.Metrics.Listen != "" {
+		t.Fatalf("default %+v, err %v", c.Metrics, err)
+	}
+	for _, bad := range []string{":10067", "10067", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "::1:10067"} {
+		_, err := Parse([]byte(base + "metrics:\n  listen: \"" + bad + "\"\n"))
+		want := `metrics.listen: "` + bad + `" is not HOST:PORT, write e.g. 127.0.0.1:10067`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", bad, err, want)
+		}
+	}
+	k, ok := FindKey("metrics.listen", false)
+	if !ok {
+		t.Fatal("no key metrics.listen")
+	}
+	for _, good := range []string{"127.0.0.1:10067", "0.0.0.0:10067", "[::1]:10067", "[::]:10067", "localhost:10067", ""} {
+		v, err := FormatValue(k, []string{good})
+		if err != nil {
+			t.Fatalf("%s: %v", good, err)
+		}
+		b, err := SetValue([]byte(base), "", k, v)
+		if err != nil {
+			t.Fatalf("%s: %v", good, err)
+		}
+		if c, err := Parse(b); err != nil || c.Metrics.Listen != good {
+			t.Errorf("%s: set gives %+v, err %v\n%s", good, c, err, b)
+		}
+	}
+}

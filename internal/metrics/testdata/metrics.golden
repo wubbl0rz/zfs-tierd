@@ -1,0 +1,87 @@
+# HELP zfs_tierd_build_info Version of the running zfs-tierd, always 1.
+# TYPE zfs_tierd_build_info gauge
+zfs_tierd_build_info{version="v1.0.0"} 1
+# HELP zfs_tierd_ssd_used_bytes Bytes on the SSD (special vdevs).
+# TYPE zfs_tierd_ssd_used_bytes gauge
+zfs_tierd_ssd_used_bytes{pool="tank"} 32212254720
+zfs_tierd_ssd_used_bytes{pool="flat"} 1
+# HELP zfs_tierd_ssd_limit_bytes Data limit of the SSD: its size less the metadata reserve.
+# TYPE zfs_tierd_ssd_limit_bytes gauge
+zfs_tierd_ssd_limit_bytes{pool="tank"} 80530636800
+zfs_tierd_ssd_limit_bytes{pool="flat"} 2
+# HELP zfs_tierd_hdd_used_bytes Bytes on the HDDs (normal vdevs).
+# TYPE zfs_tierd_hdd_used_bytes gauge
+zfs_tierd_hdd_used_bytes{pool="tank"} 214748364800
+zfs_tierd_hdd_used_bytes{pool="nossd"} 1
+zfs_tierd_hdd_used_bytes{pool="flat"} 3
+# HELP zfs_tierd_hdd_size_bytes Size of the HDDs (normal vdevs).
+# TYPE zfs_tierd_hdd_size_bytes gauge
+zfs_tierd_hdd_size_bytes{pool="tank"} 1073741824000
+zfs_tierd_hdd_size_bytes{pool="nossd"} 2
+zfs_tierd_hdd_size_bytes{pool="flat"} 4
+# HELP zfs_tierd_ssd_full_days Forecast: days until the SSD is full after the nightly runs; +Inf: not growing.
+# TYPE zfs_tierd_ssd_full_days gauge
+zfs_tierd_ssd_full_days{pool="tank"} 12.5
+zfs_tierd_ssd_full_days{pool="flat"} +Inf
+# HELP zfs_tierd_open_windows Open windows: filesystems whose writes go to the HDDs now.
+# TYPE zfs_tierd_open_windows gauge
+zfs_tierd_open_windows{pool="tank"} 1
+zfs_tierd_open_windows{pool="nossd"} 0
+zfs_tierd_open_windows{pool="gone"} 0
+zfs_tierd_open_windows{pool="flat"} 0
+# HELP zfs_tierd_dataset_bytes Data of a dataset on each tier after the last run that planned it.
+# TYPE zfs_tierd_dataset_bytes gauge
+zfs_tierd_dataset_bytes{pool="tank",dataset="tank/my \"data\"",tier="ssd"} 100
+zfs_tierd_dataset_bytes{pool="tank",dataset="tank/my \"data\"",tier="hdd"} 900
+# HELP zfs_tierd_dataset_placement_timestamp_seconds Start of the run that recorded zfs_tierd_dataset_bytes, Unix time.
+# TYPE zfs_tierd_dataset_placement_timestamp_seconds gauge
+zfs_tierd_dataset_placement_timestamp_seconds{pool="tank",dataset="tank/my \"data\""} 1766021400
+# HELP zfs_tierd_last_run_timestamp_seconds End of the last run of this kind, Unix time.
+# TYPE zfs_tierd_last_run_timestamp_seconds gauge
+zfs_tierd_last_run_timestamp_seconds{kind="night"} 1766025000
+zfs_tierd_last_run_timestamp_seconds{kind="move"} 1766030000
+# HELP zfs_tierd_last_run_success 1 if the last run of this kind ended ok, 0 if it failed or was stopped.
+# TYPE zfs_tierd_last_run_success gauge
+zfs_tierd_last_run_success{kind="night"} 1
+zfs_tierd_last_run_success{kind="move"} 0
+# HELP zfs_tierd_last_run_duration_seconds Duration of the last run of this kind.
+# TYPE zfs_tierd_last_run_duration_seconds gauge
+zfs_tierd_last_run_duration_seconds{kind="night"} 3600.5
+zfs_tierd_last_run_duration_seconds{kind="move"} 12
+# HELP zfs_tierd_moved_files_total Files moved, by pool and direction.
+# TYPE zfs_tierd_moved_files_total counter
+zfs_tierd_moved_files_total{pool="flat",direction="to_hdd"} 0
+zfs_tierd_moved_files_total{pool="flat",direction="to_ssd"} 0
+zfs_tierd_moved_files_total{pool="gone",direction="to_hdd"} 0
+zfs_tierd_moved_files_total{pool="gone",direction="to_ssd"} 0
+zfs_tierd_moved_files_total{pool="nossd",direction="to_hdd"} 0
+zfs_tierd_moved_files_total{pool="nossd",direction="to_ssd"} 0
+zfs_tierd_moved_files_total{pool="tank",direction="to_hdd"} 12
+zfs_tierd_moved_files_total{pool="tank",direction="to_ssd"} 1
+# HELP zfs_tierd_moved_bytes_total Bytes moved, by pool and direction.
+# TYPE zfs_tierd_moved_bytes_total counter
+zfs_tierd_moved_bytes_total{pool="flat",direction="to_hdd"} 0
+zfs_tierd_moved_bytes_total{pool="flat",direction="to_ssd"} 0
+zfs_tierd_moved_bytes_total{pool="gone",direction="to_hdd"} 0
+zfs_tierd_moved_bytes_total{pool="gone",direction="to_ssd"} 0
+zfs_tierd_moved_bytes_total{pool="nossd",direction="to_hdd"} 0
+zfs_tierd_moved_bytes_total{pool="nossd",direction="to_ssd"} 0
+zfs_tierd_moved_bytes_total{pool="tank",direction="to_hdd"} 1074790400
+zfs_tierd_moved_bytes_total{pool="tank",direction="to_ssd"} 4096
+# HELP zfs_tierd_skipped_files Files the last run skipped, by pool and reason.
+# TYPE zfs_tierd_skipped_files gauge
+zfs_tierd_skipped_files{pool="tank",reason="kept_on_ssd"} 1
+zfs_tierd_skipped_files{pool="tank",reason="young"} 4
+# HELP zfs_tierd_emergency_runs_total Emergency runs, by pool.
+# TYPE zfs_tierd_emergency_runs_total counter
+zfs_tierd_emergency_runs_total{pool="flat"} 0
+zfs_tierd_emergency_runs_total{pool="gone"} 0
+zfs_tierd_emergency_runs_total{pool="nossd"} 0
+zfs_tierd_emergency_runs_total{pool="tank"} 2
+# HELP zfs_tierd_problems WARN and ERROR lines of the last run.
+# TYPE zfs_tierd_problems gauge
+zfs_tierd_problems{level="warn"} 2
+zfs_tierd_problems{level="error"} 1
+# HELP zfs_tierd_pinned_entries Entries of the keep list (move --to ssd).
+# TYPE zfs_tierd_pinned_entries gauge
+zfs_tierd_pinned_entries 3

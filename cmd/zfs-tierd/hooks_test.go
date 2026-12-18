@@ -179,7 +179,7 @@ func TestRunSumWired(t *testing.T) {
 			return cmdRunOnce(context.Background(), log, nil, &zfs.Client{R: f}, p, cfg.StateDir, lock, true, nil)
 		}, "kind=manual command=run-once", "manual run-once tiertest-scrub failed"},
 		"daemonRun": {func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
-			return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now(), func(string) {})
+			return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, "", time.Now(), func(string) {})
 		}, "kind=night command=daemon", "night daemon tiertest-scrub failed"},
 		"emergencyRuns": {func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
 			return emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, []string{"tiertest-scrub"}, nil, nil,

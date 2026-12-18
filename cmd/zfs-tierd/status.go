@@ -67,6 +67,8 @@ type statusInfo struct {
 	// (zfs-tierd pin).
 	kept   []keptPath
 	pinned []string
+	// metrics is the metrics line ("": off).
+	metrics string
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -134,6 +136,8 @@ type statusSources struct {
 	holder   func(path string) (int, bool)
 	// mark reads the daemon's config marker (nil: none).
 	mark func(path string) (configMark, bool)
+	// metricsMark reads the daemon's metrics marker (nil: none).
+	metricsMark func(path string) (metricsMark, bool)
 	// places maps the dataset GUIDs of a pool's filesystems to where
 	// they are now (nil: unknown).
 	places   func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error)
@@ -219,10 +223,11 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		unclosed: func(ctx context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed {
 			return c.Unclosed(ctx, s, ws, true)
 		},
-		markers: c.Markers,
-		systemd: systemctlShow,
-		holder:  func(p string) (int, bool) { return runActive(log, p) },
-		mark:    readConfigMark,
+		markers:     c.Markers,
+		systemd:     systemctlShow,
+		holder:      func(p string) (int, bool) { return runActive(log, p) },
+		mark:        readConfigMark,
+		metricsMark: readMetricsMark,
 		places: func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
 			return mover.KeepPlaces(ctx, c, pool)
 		},
@@ -338,6 +343,13 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		}
 	}
 	si.runPID, si.runActive = src.holder(src.lockPath)
+	var mm metricsMark
+	mok := false
+	if l := cfg.Metrics.Listen; l != "" && si.daemon.running && src.metricsMark != nil {
+		mm, mok = src.metricsMark(metricsMarkPath(src.lockPath))
+		mok = mok && mm.Listen == l
+	}
+	si.metrics = metricsText(cfg.Metrics.Listen, mm, mok, now)
 
 	si.schedule, si.sched = cfg.Schedule.String(), cfg.Schedule
 	si.nextWindow = cfg.Schedule.NextStart(now)
@@ -845,6 +857,9 @@ func printStatus(out *ui.Out, si *statusInfo) {
 		kv = append(kv, [2]string{fixKey, fix})
 	}
 	kv = append(kv, [2]string{"schedule", si.scheduleText()})
+	if si.metrics != "" {
+		kv = append(kv, [2]string{"metrics", si.metrics})
+	}
 	for _, w := range si.windows {
 		v := w
 		if si.runActive {
@@ -1003,6 +1018,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	if si.runActive {
 		attrs = append(attrs, "run_pid", si.runPID)
+	}
+	if si.metrics != "" {
+		attrs = append(attrs, "metrics", si.metrics)
 	}
 	log.Info("daemon", attrs...)
 	for _, w := range si.windows {

@@ -118,6 +118,10 @@ hooks:
   # A hook still running after this is killed.
   timeout: 60s
 
+# Where the daemon serves Prometheus metrics, e.g. 127.0.0.1:10067; "" = off.
+metrics:
+  listen: ""
+
 # Datasets to tier, each with its child filesystems that inherit
 # special_small_blocks. Options of each entry:
 #   enabled: false = skip the dataset.

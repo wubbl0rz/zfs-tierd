@@ -177,6 +177,7 @@ func emergencyRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cli
 	}
 	path := emergency.Path(cfg.StateDir)
 	rec := emergency.Run{Pool: pool, Started: start, FillBefore: emergency.FillPct(sp), Outcome: emergency.OutcomeStopped}
+	summaryOf(ctx).emergencyOn(pool)
 	// Recorded at once: a crash during the run still counts for the
 	// cooldown.
 	if err := emergency.Update(path, start, func(s *emergency.State) { s.Runs = append(s.Runs, rec) }); err != nil {

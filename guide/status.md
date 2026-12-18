@@ -144,6 +144,11 @@ daemon.
 
 The unit comes with the package; see [install](install.md).
 
+With `metrics.listen` set, `metrics:` shows where the daemon serves
+them, `http://127.0.0.1:10067/metrics`, or `127.0.0.1:10067, not
+served since Thu 18 Dec 09:12` while the daemon cannot listen there
+(`check` names the error). See [daemon](daemon.md#metrics).
+
 ## Kept on SSD
 
 ```
