@@ -22,7 +22,7 @@
 #   2. ssh key, latest PVE 9 ISO (SHA256 verified), proxmox-auto-install-assistant
 #      (extracted from the signed PVE repo, not installed on the host)
 #   3. answer.toml -> pve-auto.iso, unattended install onto os1/os2 (ZFS raid1)
-#   4. no-subscription repository, ZFS ARC limit 3 GiB
+#   4. no-subscription repository, ZFS ARC limit (PVE_ARC, default 3 GiB)
 #   5. pool "tank", datasets tank/data and tank/machines, PVE storages
 #   6. NAT bridge vmbr1 for guests, Alpine template, CT 101/102, VM 201
 #   7. clean shutdown and base snapshot in /var/tmp/pve/base (used by reset.sh)
@@ -198,12 +198,12 @@ SRC
 apt-get update -q
 '
 
-guest_step "ZFS ARC limit 3 GiB" "grep -qx 'options zfs zfs_arc_max=3221225472' /etc/modprobe.d/zfs.conf" '
+guest_step "ZFS ARC limit $PVE_ARC bytes" "grep -qx 'options zfs zfs_arc_max=$PVE_ARC' /etc/modprobe.d/zfs.conf" "
 # Leaves room for the containers and the VM (the installer sets about 10 % of RAM).
-echo "options zfs zfs_arc_max=3221225472" >/etc/modprobe.d/zfs.conf
-echo 3221225472 >/sys/module/zfs/parameters/zfs_arc_max
+echo 'options zfs zfs_arc_max=$PVE_ARC' >/etc/modprobe.d/zfs.conf
+echo $PVE_ARC >/sys/module/zfs/parameters/zfs_arc_max
 update-initramfs -u -k all
-'
+"
 
 # --- 5. ZFS pool and PVE storages (inside the guest only) ------------------------
 byid=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK

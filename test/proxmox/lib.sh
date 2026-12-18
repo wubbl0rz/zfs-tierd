@@ -7,6 +7,7 @@ PVE_SSH_PORT=${PVE_SSH_PORT:-2222}
 PVE_WEB_PORT=${PVE_WEB_PORT:-8006}
 PVE_CPUS=${PVE_CPUS:-8}
 PVE_MEM=${PVE_MEM:-10240}         # MiB
+PVE_ARC=${PVE_ARC:-3221225472}    # bytes, zfs_arc_max in the guest
 PVE_HOSTNAME=pve
 PVE_DOMAIN=test.lan
 
