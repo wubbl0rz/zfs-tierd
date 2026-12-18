@@ -644,6 +644,50 @@ func addable(out, pool string) []string {
 	return lines
 }
 
+// Parallel config writers: six dataset add and three config set at once
+// all apply, none is lost.
+func TestConfigParallelWriters(t *testing.T) {
+	t.Parallel()
+	pool := itPool(t)
+	var names []string
+	for i := range 6 {
+		ds := fmt.Sprintf("%s/par%d", pool, i)
+		run(t, "zfs", "create", "-o", "special_small_blocks=1M", ds)
+		names = append(names, ds)
+	}
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	if h := human(t, "--config", cfg, "dataset", "add", names[0]); h.code != 0 {
+		t.Fatalf("dataset add: %s", h)
+	}
+	keys := []string{"batch.max_seconds", "hooks.timeout", "schedule"}
+	values := []string{"6", "7m", "01:00-05:00"}
+	var wg sync.WaitGroup
+	res := make([]humanResult, len(names)+len(keys))
+	for i, n := range names[1:] {
+		wg.Go(func() { res[i] = human(t, "--config", cfg, "dataset", "add", n) })
+	}
+	for i, k := range keys {
+		wg.Go(func() { res[len(names)+i] = human(t, "--config", cfg, "config", "set", k, values[i]) })
+	}
+	wg.Wait()
+	for _, h := range res {
+		if h.code != 0 {
+			t.Errorf("parallel writer: %s", h)
+		}
+	}
+	for i, k := range keys {
+		if h := human(t, "--config", cfg, "config", "get", k); h.code != 0 || strings.TrimSpace(h.stdout) != values[i] {
+			t.Errorf("%s: %s, want %s", k, h, values[i])
+		}
+	}
+	text, _ := os.ReadFile(cfg)
+	for _, n := range names {
+		if !strings.Contains(string(text), "  - name: "+n+"\n") {
+			t.Errorf("%s lost:\n%s", n, text)
+		}
+	}
+}
+
 // The config commands without a terminal: the overview without and with
 // a config, add (ready ones, refused without --yes), remove, the log
 // records.

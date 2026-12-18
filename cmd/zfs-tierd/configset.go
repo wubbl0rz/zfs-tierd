@@ -62,10 +62,11 @@ func cmdConfigSet(log *slog.Logger, out *ui.Out, path string, args []string) int
 		}
 		dataset = n
 	}
-	f, ok := openConfigFile(log, path)
+	f, unlock, ok := openConfigForWrite(log, path, "zfs-tierd config set "+quoteArgs(args))
 	if !ok {
 		return 1
 	}
+	defer unlock()
 	addFix := config.OffFix
 	if dataset != "" {
 		addFix = "zfs-tierd dataset add " + shell.Quote(dataset)

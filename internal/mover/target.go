@@ -47,9 +47,10 @@ type TargetItem struct {
 	// Arg is the target as given on the command line.
 	Arg string
 	// Dataset is the configured dataset whose tree holds the target,
-	// Member the filesystem.
+	// Member the filesystem, GUID its dataset GUID (0 unknown).
 	Dataset string
 	Member  string
+	GUID    uint64
 	// Rel is the path relative to the member's mountpoint ("" for a
 	// whole member).
 	Rel string
@@ -84,8 +85,8 @@ func (it TargetItem) covers(dataset, member string) bool {
 
 // Keep returns the keep entry of the item (move --to ssd).
 func (it TargetItem) Keep(until time.Time) KeepEntry {
-	return KeepEntry{Dataset: it.Dataset, Member: it.Member, Path: it.Arg, Inode: it.Ino, Btime: it.Btime,
-		IsDir: it.IsDir, Whole: it.Whole, Until: until}
+	return KeepEntry{Dataset: it.Dataset, Member: it.Member, GUID: it.GUID, Path: it.Arg, Rel: it.Rel, Inode: it.Ino,
+		Btime: it.Btime, IsDir: it.IsDir, Whole: it.Whole, Until: until}
 }
 
 // marks returns the marks of the items that apply to member of dataset
@@ -130,6 +131,7 @@ const NotInTreeMsg = "not inside a configured, enabled dataset tree"
 // treeMember is a filesystem of a configured tree for the resolution.
 type treeMember struct {
 	dataset, name, mountpoint string
+	guid                      uint64
 	skip                      *SkippedMember // why the mover leaves it alone, nil if usable
 }
 
@@ -171,7 +173,8 @@ func (r *Resolver) load(ctx context.Context) error {
 			return fmt.Errorf("dataset %s: mountpoint=legacy members: %w", d.Name, err)
 		}
 		for _, n := range t.Filesystems {
-			m := treeMember{dataset: d.Name, name: n.Name, mountpoint: filepath.Clean(n.Props["mountpoint"].Value), skip: MemberSkip(n, nil)}
+			m := treeMember{dataset: d.Name, name: n.Name, mountpoint: filepath.Clean(n.Props["mountpoint"].Value), guid: NodeGUID(n),
+				skip: MemberSkip(n, nil)}
 			if m.skip == nil && r.MountInfo != "" {
 				if err := MountCheck(r.MountInfo, n.Name, m.mountpoint); err != nil {
 					m.skip = &SkippedMember{Name: n.Name, Status: "skipped", Reason: err.Error()}
@@ -210,7 +213,7 @@ func (r *Resolver) Dataset(ctx context.Context, ds string) (TargetItem, error) {
 		if m.skip != nil {
 			return TargetItem{}, &TargetError{Arg: ds, Msg: m.skip.Reason + ", skipped", Fix: m.skip.Fix}
 		}
-		it := TargetItem{Arg: ds, Dataset: m.dataset, Member: ds, Whole: true, IsDir: true}
+		it := TargetItem{Arg: ds, Dataset: m.dataset, Member: ds, GUID: m.guid, Whole: true, IsDir: true}
 		var st unix.Statx_t
 		if unix.Statx(unix.AT_FDCWD, m.mountpoint, unix.AT_SYMLINK_NOFOLLOW, unix.STATX_INO|unix.STATX_BTIME, &st) == nil {
 			it.Ino = st.Ino
@@ -296,7 +299,7 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 	case err != nil:
 		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
 	}
-	it := TargetItem{Arg: arg, Dataset: best.dataset, Member: best.name, Rel: rel, Ino: st.Ino}
+	it := TargetItem{Arg: arg, Dataset: best.dataset, Member: best.name, GUID: best.guid, Rel: rel, Ino: st.Ino}
 	if st.Mask&unix.STATX_BTIME != 0 {
 		it.Btime = st.Btime.Sec
 	}

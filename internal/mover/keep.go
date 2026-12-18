@@ -27,11 +27,16 @@ const KeepFile = "keep.json"
 // KeepEntry is one target kept on the SSD.
 type KeepEntry struct {
 	// Dataset is the configured dataset, Member the filesystem of its
-	// tree that holds the target.
+	// tree that holds the target, GUID the dataset GUID of Member: the
+	// entry follows a zfs rename of the member. Entries without a GUID
+	// (0) match by name.
 	Dataset string `json:"dataset"`
 	Member  string `json:"member"`
-	// Path is the target as shown at the move (logs only).
+	GUID    uint64 `json:"guid,omitempty"`
+	// Path is the target as shown at the move (logs only), Rel the path
+	// below the member's mountpoint ("" for a whole member, or unknown).
 	Path string `json:"path"`
+	Rel  string `json:"rel,omitempty"`
 	// Inode and Btime (creation time, unix seconds like the directory
 	// scan; 0: unknown, matches by inode alone) identify the file or
 	// directory: an inode survives mv and rename.
@@ -45,10 +50,57 @@ type KeepEntry struct {
 	Until time.Time `json:"until"`
 }
 
-// same reports whether e and o name the same target.
+// same reports whether e and o name the same target: the same member
+// by GUID if both know it, else by name.
 func (e KeepEntry) same(o KeepEntry) bool {
-	return e.Dataset == o.Dataset && e.Member == o.Member && e.Whole == o.Whole &&
+	member := e.Dataset == o.Dataset && e.Member == o.Member
+	if e.GUID != 0 && o.GUID != 0 {
+		member = e.GUID == o.GUID
+	}
+	return member && e.Whole == o.Whole &&
 		(e.Whole || e.Inode == o.Inode && e.Btime == o.Btime && e.IsDir == o.IsDir)
+}
+
+// KeepPlace is where a filesystem is now: its name and mountpoint.
+type KeepPlace struct {
+	Name, Mountpoint string
+}
+
+// At returns e for its member now at pl (after a zfs rename): Member
+// and Path name the member's current name and mountpoint.
+func (e KeepEntry) At(pl KeepPlace) KeepEntry {
+	if pl.Name == e.Member {
+		return e
+	}
+	e.Member = pl.Name
+	switch {
+	case e.Whole:
+		e.Path = pl.Name
+	case e.Rel != "" && filepath.IsAbs(pl.Mountpoint):
+		e.Path = filepath.Join(pl.Mountpoint, e.Rel)
+	}
+	return e
+}
+
+// keepIn returns keep as it applies to the tree of dataset, whose
+// filesystems are at (by GUID): an entry with a GUID names its member
+// as it is now, or applies to nothing here (Dataset "") when the member
+// is not in the tree. Same length and order as keep.
+func keepIn(keep []KeepEntry, dataset string, at map[uint64]KeepPlace) []KeepEntry {
+	out := slices.Clone(keep)
+	for i, e := range out {
+		if e.GUID == 0 {
+			continue
+		}
+		pl, ok := at[e.GUID]
+		if !ok {
+			out[i].Dataset = ""
+			continue
+		}
+		out[i] = e.At(pl)
+		out[i].Dataset = dataset
+	}
+	return out
 }
 
 // covers reports whether the entry applies to member of dataset (the

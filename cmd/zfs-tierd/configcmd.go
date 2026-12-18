@@ -8,15 +8,21 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sys/unix"
+
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/hooks"
+	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 )
 
@@ -38,16 +44,131 @@ type configFile struct {
 // openConfigFile locates and reads the config (missing is fine). It
 // logs the error itself.
 func openConfigFile(log *slog.Logger, path string) (*configFile, bool) {
+	p, ok := locateConfig(log, path)
+	if !ok {
+		return nil, false
+	}
+	return readConfigText(log, p)
+}
+
+// openConfigForWrite is openConfigFile under the write lock of the
+// config, for a command that rewrites it: unlock releases the lock
+// after the write. fix is the command that runs it again.
+func openConfigForWrite(log *slog.Logger, path, fix string) (f *configFile, unlock func(), ok bool) {
+	p, ok := locateConfig(log, path)
+	if !ok {
+		return nil, nil, false
+	}
+	unlock, ok = lockConfigWrite(log, p, fix)
+	if !ok {
+		return nil, nil, false
+	}
+	if f, ok = readConfigText(log, p); !ok {
+		unlock()
+		return nil, nil, false
+	}
+	return f, unlock, true
+}
+
+// quoteArgs joins args for a fix line, each quoted for the shell.
+func quoteArgs(args []string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = shell.Quote(a)
+	}
+	return strings.Join(q, " ")
+}
+
+// locateConfig returns the config path after checking who can change
+// it. It logs the error itself.
+func locateConfig(log *slog.Logger, path string) (string, bool) {
 	p, err := configPath(path)
 	if err != nil {
 		log.Error("cannot locate default config path", "err", err)
-		return nil, false
+		return "", false
 	}
 	warnBinary(log)
 	if err := checkConfig(p); err != nil {
 		logConfigErr(log, err)
+		return "", false
+	}
+	return p, true
+}
+
+// configLockWait bounds the wait for the write lock of the config;
+// replaced in tests.
+var configLockWait = 10 * time.Second
+
+// errLockHeld: another process holds a config lock.
+var errLockHeld = errors.New("config lock held")
+
+// writeLockPath is the lock file of the commands that rewrite the
+// config at p: every read-modify-write holds it, so parallel runs apply
+// one after the other.
+func writeLockPath(p string) string {
+	return filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+".lock")
+}
+
+// lockConfigWrite takes the write lock of the config at p, waiting up
+// to configLockWait. It logs the error itself; fix runs the command
+// again.
+func lockConfigWrite(log *slog.Logger, p, fix string) (unlock func(), ok bool) {
+	lp := writeLockPath(p)
+	unlock, err := lockConfig(lp, configLockWait)
+	if errors.Is(err, errLockHeld) {
+		msg := "another command is changing the config"
+		if pid, held, _ := lock.Holder(lp); held {
+			msg += fmt.Sprintf(" (pid %d)", pid)
+		}
+		log.Error(msg+": nothing written", "path", p, "fix", fix)
 		return nil, false
 	}
+	if err != nil {
+		log.Error("cannot lock the config: nothing written", "path", lp, "err", err)
+		return nil, false
+	}
+	return unlock, true
+}
+
+// lockConfig takes a flock on path, a file next to the config that
+// unlock removes again, waiting up to wait (0: not at all). A lock file
+// removed by its holder between open and flock is opened again.
+func lockConfig(path string, wait time.Duration) (unlock func(), err error) {
+	deadline := time.Now().Add(wait)
+	for reopen := 0; reopen < 100; {
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+			f.Close()
+			if !errors.Is(err, unix.EWOULDBLOCK) {
+				return nil, err
+			}
+			if !time.Now().Before(deadline) {
+				return nil, errLockHeld
+			}
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		var held, now unix.Stat_t
+		if unix.Fstat(int(f.Fd()), &held) == nil && unix.Lstat(path, &now) == nil &&
+			held.Dev == now.Dev && held.Ino == now.Ino {
+			return func() {
+				os.Remove(path) // before the unlock: a waiter that opened it meanwhile opens it again
+				f.Close()
+			}, nil
+		}
+		f.Close()
+		reopen++
+	}
+	return nil, fmt.Errorf("cannot lock %s", path)
+}
+
+// readConfigText reads the config at p (missing is fine). It logs the
+// error itself.
+func readConfigText(log *slog.Logger, p string) (*configFile, bool) {
+	var err error
 	f := &configFile{path: p}
 	f.old, err = os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {

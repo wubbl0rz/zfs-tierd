@@ -240,6 +240,12 @@ the file:
   and the file mode stay.
 - Without a config, `config edit` starts from the template: each option
   with a short comment and its default.
+- Commands that change the config (`config set`, `config edit` when it
+  saves, `dataset add`, `dataset remove`) take turns: run at the same
+  time, each applies on top of the one before. One that waits more
+  than 10 seconds (another is still asking a question) writes nothing
+  and names the command to run again (exit 1); `config edit` keeps its
+  copy.
 - The daemon reads a changed config within a minute (see
   [daemon](daemon.md#config-changes)); run `check` and
   `run-once --dry-run` to see what it will do.

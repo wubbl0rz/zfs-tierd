@@ -175,6 +175,63 @@ func TestKeepList(t *testing.T) {
 	}
 }
 
+// Keep entries follow a zfs rename of their member (by GUID): the plan
+// covers the files under the new name and names the new path; a whole
+// entry covers the members below the renamed one. An entry whose
+// member is gone covers nothing, also not a new filesystem with the old
+// name. An entry of an older keep list (no GUID) matches by name. A
+// move to the HDDs after the rename removes the entry.
+func TestKeepFollowsRename(t *testing.T) {
+	dir := t.TempDir()
+	until := now.Add(time.Hour)
+	old := `{"entries": [{"dataset": "tank/d", "member": "tank/d/x", "path": "/tank/d/x/f3", "inode": 3, "btime": 0,
+		"is_dir": false, "until": "` + until.Format(time.RFC3339) + `"}]}`
+	if err := os.WriteFile(filepath.Join(dir, KeepFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := KeepEntry{Dataset: "tank/d", Member: "tank/d/sub", GUID: 7, Path: "/tank/d/sub/ks/f1", Rel: "ks/f1", Inode: 1, Until: until}
+	gone := KeepEntry{Dataset: "tank/d", Member: "tank/d/old", GUID: 9, Path: "tank/d/old", Inode: 100, Whole: true, IsDir: true, Until: until}
+	w := KeepEntry{Dataset: "tank/d", Member: "tank/d/w", GUID: 12, Path: "tank/d/w", Inode: 100, Whole: true, IsDir: true, Until: until}
+	if _, err := UpdateKeep(dir, []KeepEntry{f, gone, w}, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	env := NewEnv(nil, slogTo(&strings.Builder{}))
+	env.StateDir = dir
+	env.Now = func() time.Time { return now }
+	member := func(name string, guid uint64, ino uint64) *Member {
+		return &Member{Name: name, GUID: guid, Mountpoint: "/" + name, Tree: identTree(t, scan.File{Ino: ino, Paths: []string{"ks/f"}})}
+	}
+	p := &Plan{Dataset: config.Dataset{Name: "tank/d"}, Members: []*Member{
+		member("tank/d/sub-r", 7, 1), member("tank/d/old", 10, 2), member("tank/d/x", 11, 3),
+		member("tank/d/w2", 12, 4), member("tank/d/w2/c", 13, 5),
+	}}
+	env.markMembers(p)
+	want := map[string]int32{"tank/d/sub-r": 1, "tank/d/old": -1, "tank/d/x": 0, "tank/d/w2": 3, "tank/d/w2/c": 3}
+	for _, m := range p.Members {
+		got := int32(-1)
+		if m.kept != nil {
+			got = m.kept[0]
+		}
+		if got != want[m.Name] {
+			t.Errorf("%s: covered by entry %d, want %d", m.Name, got, want[m.Name])
+		}
+	}
+	if k := p.keep[1]; k.Member != "tank/d/sub-r" || k.Path != "/tank/d/sub-r/ks/f1" {
+		t.Errorf("renamed entry: %+v", k)
+	}
+	if k := p.keep[3]; k.Member != "tank/d/w2" || k.Path != "tank/d/w2" {
+		t.Errorf("renamed whole entry: %+v", k)
+	}
+	// A move to the HDDs under the new name removes the entry.
+	moved := KeepEntry{Dataset: "tank/d", Member: "tank/d/sub-r", GUID: 7, Path: "/tank/d/sub-r/ks/f1", Inode: 1}
+	if _, err := UpdateKeep(dir, nil, []KeepEntry{moved}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := LoadKeep(dir); len(got) != 3 || slices.ContainsFunc(got, func(e KeepEntry) bool { return e.GUID == 7 }) {
+		t.Errorf("after the move to the HDDs: %+v", got)
+	}
+}
+
 // A corrupt keep list never stops a plan: a warning, files move as if
 // there were none.
 func TestKeepCorruptPlanWarns(t *testing.T) {

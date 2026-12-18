@@ -13,8 +13,6 @@ import (
 	"strings"
 	"syscall"
 
-	"golang.org/x/sys/unix"
-
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/lock"
@@ -44,38 +42,6 @@ func editorCommand(getenv func(string) string, lookPath func(string) (string, er
 		}
 	}
 	return nil, false
-}
-
-// errEditing: another config edit holds the lock.
-var errEditing = errors.New("config edit already running")
-
-// lockEdit takes the lock of config edits: a flock on path, a file next
-// to the config that unlock removes again. A lock file removed by
-// another edit between open and flock is retried.
-func lockEdit(path string) (unlock func(), err error) {
-	for range 10 {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
-		if err != nil {
-			return nil, err
-		}
-		if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-			f.Close()
-			if errors.Is(err, unix.EWOULDBLOCK) {
-				return nil, errEditing
-			}
-			return nil, err
-		}
-		var held, now unix.Stat_t
-		if unix.Fstat(int(f.Fd()), &held) == nil && unix.Lstat(path, &now) == nil &&
-			held.Dev == now.Dev && held.Ino == now.Ino {
-			return func() {
-				os.Remove(path) // before the unlock: an edit that opened it meanwhile retries
-				f.Close()
-			}, nil
-		}
-		f.Close()
-	}
-	return nil, fmt.Errorf("cannot lock %s", path)
 }
 
 // cmdConfigEdit opens a copy of the config in an editor, validates it
@@ -111,8 +77,8 @@ func cmdConfigEdit(ctx context.Context, log *slog.Logger, out *ui.Out, path stri
 	}
 
 	lockPath := filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+".edit.lock")
-	unlock, err := lockEdit(lockPath)
-	if errors.Is(err, errEditing) {
+	unlock, err := lockConfig(lockPath, 0)
+	if errors.Is(err, errLockHeld) {
 		msg := "config edit already running on " + p
 		if pid, held, _ := lock.Holder(lockPath); held {
 			msg += fmt.Sprintf(" (pid %d)", pid)
@@ -221,10 +187,21 @@ func askEditAgain(ctx context.Context, out *ui.Out, in *bufio.Reader) (bool, err
 	}
 }
 
-// saveEdit replaces the config at path with the edited copy tmp, unless
-// the config is no longer old (nil: missing): then the copy is kept
-// (*keep) and its path named.
+// saveEdit replaces the config at path with the edited copy tmp under
+// the write lock, unless the config is no longer old (nil: missing):
+// then the copy is kept (*keep) and its path named.
 func saveEdit(log *slog.Logger, out *ui.Out, path, tmp string, old []byte, keep *bool) int {
+	unlock, err := lockConfig(writeLockPath(path), configLockWait)
+	if err != nil {
+		*keep = true
+		if errors.Is(err, errLockHeld) {
+			log.Error("another command is changing the config: not saved", "path", path, "copy", tmp)
+		} else {
+			log.Error("cannot lock the config: not saved", "path", path, "copy", tmp, "err", err)
+		}
+		return 1
+	}
+	defer unlock()
 	now, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		now, err = nil, nil

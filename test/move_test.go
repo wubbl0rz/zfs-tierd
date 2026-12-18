@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -185,6 +186,80 @@ func TestMoveToSSDKept(t *testing.T) {
 	r = cli(t, nil, append(st, "--config", nightCfg, "run-once", "--dry-run")...)
 	if r.code != 0 || r.find("keep list unreadable: ignored") == nil {
 		t.Errorf("corrupt keep list: %d\n%s", r.code, r.raw)
+	}
+}
+
+// Keep entries follow a zfs rename of their member (path and --dataset
+// entries): the night leaves the files on the SSD, explain and status
+// name the new paths; a destroyed member is no longer kept on SSD.
+func TestMoveKeepRename(t *testing.T) {
+	t.Parallel()
+	ds, mp := dataset(t, "keeprename")
+	run(t, "zfs", "create", ds+"/sub")
+	run(t, "zfs", "create", ds+"/sub2")
+	writeRandom(t, mp+"/sub/ks/f1", 2*MiB)
+	writeRandom(t, mp+"/sub2/g", 2*MiB)
+	poolSync(t)
+	state := t.TempDir()
+	keepCfg := config(t, ds, "    rules:\n      min_age: 1h\n")
+	nightCfg := config(t, ds, "")
+	st := []string{"--state-dir", state}
+
+	if r := cli(t, nil, append(st, "--config", nightCfg, "--now", "run-once")...); r.code != 0 {
+		t.Fatalf("run-once: %s", r.raw)
+	}
+	for _, a := range [][]string{{mp + "/sub/ks"}, {"--dataset", ds + "/sub2"}} {
+		if r := cli(t, nil, append(append(st, "--config", keepCfg, "move", "--to", "ssd", "--yes"), a...)...); r.code != 0 {
+			t.Fatalf("move %v: %d\n%s", a, r.code, r.raw)
+		}
+	}
+	if ks := keepEntries(t, state); len(ks) != 2 || ks[0]["guid"] == nil || ks[1]["guid"] == nil {
+		t.Fatalf("keep list: %v", ks)
+	}
+	run(t, "zfs", "rename", ds+"/sub", ds+"/sub-r")
+	run(t, "zfs", "rename", ds+"/sub2", ds+"/sub2-r")
+
+	out, err := tierd(t, append(st, "--config", nightCfg, "explain", "--json", mp+"/sub-r/ks/f1")...).Output()
+	var doc struct {
+		Paths []map[string]any `json:"paths"`
+	}
+	if err != nil || json.Unmarshal(out, &doc) != nil || len(doc.Paths) != 1 {
+		t.Fatalf("explain --json: %v\n%s", err, out)
+	}
+	if f := record(doc.Paths[0]); f.str("reason") != "kept_on_ssd" || f.str("kept_path") != mp+"/sub-r/ks" {
+		t.Errorf("explain after the rename: %v", f)
+	}
+	keptPaths := func() []string {
+		out, err := tierd(t, append(st, "--config", nightCfg, "status", "--json")...).Output()
+		var doc struct {
+			Kept []struct {
+				Path string `json:"path"`
+			} `json:"kept_on_ssd"`
+		}
+		if err != nil || json.Unmarshal(out, &doc) != nil {
+			t.Fatalf("status --json: %v\n%s", err, out)
+		}
+		var ps []string
+		for _, k := range doc.Kept {
+			ps = append(ps, k.Path)
+		}
+		slices.Sort(ps)
+		return ps
+	}
+	if got, want := keptPaths(), []string{mp + "/sub-r/ks", ds + "/sub2-r"}; !slices.Equal(got, want) {
+		t.Errorf("status after the rename: %q, want %q", got, want)
+	}
+
+	r := cli(t, nil, append(st, "--config", nightCfg, "--now", "run-once")...)
+	if r.code != 0 {
+		t.Fatalf("run-once: %s", r.raw)
+	}
+	expectPlaces(t, placement(t, ds+"/sub-r", mp+"/sub-r"), map[string]place{"ks/f1": onSSD})
+	expectPlaces(t, placement(t, ds+"/sub2-r", mp+"/sub2-r"), map[string]place{"g": onSSD})
+
+	run(t, "zfs", "destroy", ds+"/sub2-r")
+	if got, want := keptPaths(), []string{mp + "/sub-r/ks"}; !slices.Equal(got, want) {
+		t.Errorf("status after the destroy: %q, want %q", got, want)
 	}
 }
 
