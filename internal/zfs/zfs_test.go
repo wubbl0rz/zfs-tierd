@@ -265,17 +265,42 @@ func TestRecover(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	n, err := (&Client{R: f}).Recover(context.Background(), log, nil, nil)
-	// tank/b has an unreadable journal: left alone and reported (ERROR
-	// with the fix), not an error of the recovery; others still closed.
+	// tank/b has an unreadable journal: left alone and reported, not an
+	// error of the recovery; others still closed. Without a config
+	// (--all) nothing says it is a configured dataset: a WARN whose fix
+	// only removes the journal.
 	if n != 2 || err != nil {
 		t.Fatalf("n=%d err=%v", n, err)
 	}
-	if !strings.Contains(buf.String(), `level=ERROR msg="`+InvalidJournalMsg+`" dataset=tank/b journal=garbage fix=`) {
+	if !strings.Contains(buf.String(), `level=WARN msg="`+ForeignWindowMsg+`" dataset=tank/b journal=garbage fix="zfs inherit zfs-tierd:window tank/b"`+"\n") {
 		t.Errorf("log:\n%s", buf.String())
 	}
 	for _, c := range f.Calls {
 		if strings.HasSuffix(c, " tank/b") && !strings.HasPrefix(c, "zfs get") {
 			t.Fatalf("touched tank/b: %s", c)
+		}
+	}
+}
+
+// An invalid journal: on a configured dataset (zfs-tierd opens windows
+// only there) an ERROR with the hand fix; on a tree member a WARN whose
+// fix only removes it (no value pinned on a member).
+func TestRecoverInvalidJournal(t *testing.T) {
+	f := zfstest.New(t)
+	f.OnWindows("tank/b\tgarbage\ntank/b/m\tgarbage\n")
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	res, err := (&Client{R: f}).RecoverWindows(context.Background(), log, NewScope([]string{"tank/b"}))
+	if err != nil || len(res.Closed) != 0 || len(res.Unclosed) != 2 || res.Errors() != 1 {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	LogUnclosed(log, res.Unclosed, nil)
+	for _, want := range []string{
+		`level=ERROR msg="` + InvalidJournalMsg + `" dataset=tank/b journal=garbage fix="zfs get special_small_blocks tank/b   # value before the window" fix="zfs set special_small_blocks=VALUE tank/b" fix="zfs inherit zfs-tierd:window tank/b"`,
+		`level=WARN msg="` + ForeignWindowMsg + `" dataset=tank/b/m journal=garbage fix="zfs inherit zfs-tierd:window tank/b/m"` + "\n",
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("log:\n%s\nwant %s", buf.String(), want)
 		}
 	}
 }
@@ -295,11 +320,12 @@ func TestRecoverScope(t *testing.T) {
 	f.On("zfs inherit zfs-tierd:window tank/a/c", "")
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	res, err := (&Client{R: f}).RecoverWindows(context.Background(), log, NewScope([]string{"tank/a", "tank/b"}))
+	sc := NewScope([]string{"tank/a", "tank/b"})
+	res, err := (&Client{R: f}).RecoverWindows(context.Background(), log, sc)
 	if err != nil || len(res.Closed) != 2 || res.Closed[0].Dataset != "tank/a" || res.Closed[1].Dataset != "tank/a/c" ||
 		len(res.Unclosed) != 4 || res.Unclosed[0].Dataset != "tank/foreign" || res.Unclosed[1].Dataset != "tank/ab" ||
 		res.Unclosed[2].Dataset != "other/x" || res.Unclosed[3].Dataset != "other" || !res.Unclosed[2].OtherPool ||
-		res.Unclosed[0].OtherPool || res.Unclosed[0].Invalid || res.Invalid() != 0 || res.OtherPools() != 2 {
+		res.Unclosed[0].OtherPool || res.Unclosed[0].Invalid() || res.Errors() != 0 {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	for _, c := range f.Calls {
@@ -307,19 +333,46 @@ func TestRecoverScope(t *testing.T) {
 			t.Fatalf("touched a window outside the scope: %s", c)
 		}
 	}
-	// Windows on pools outside the config: an error with recover --all.
+	// Anyone allowed to set user properties can write these: a WARN
+	// whose fix only removes the journal, never recover --all or a
+	// value from the journal.
 	buf.Reset()
-	LogUnclosed(log, res.Unclosed[2:3], nil)
-	if want := `level=ERROR msg="` + OtherPoolWindowMsg + `" dataset=other/x journal=1048576,local fix="zfs-tierd recover --all"`; !strings.Contains(buf.String(), want) {
-		t.Errorf("log:\n%s\nwant %s", buf.String(), want)
+	LogUnclosed(log, res.Unclosed, nil)
+	for _, ds := range []string{"tank/foreign", "tank/ab", "other/x", "other"} {
+		if want := `level=WARN msg="` + ForeignWindowMsg + `" dataset=` + ds + ` journal=`; !strings.Contains(buf.String(), want) {
+			t.Errorf("log:\n%s\nwant %s", buf.String(), want)
+		}
+		if want := `fix="zfs inherit zfs-tierd:window ` + ds + `"` + "\n"; !strings.Contains(buf.String(), want) {
+			t.Errorf("log:\n%s\nwant %s", buf.String(), want)
+		}
+	}
+	if strings.Contains(buf.String(), "ERROR") || strings.Contains(buf.String(), "recover --all") ||
+		strings.Contains(buf.String(), "zfs set") {
+		t.Errorf("log:\n%s", buf.String())
+	}
+
+	// Windows of an unfinished night (dataset GUID): a configured
+	// dataset renamed (tank/foreign) or its pool imported under another
+	// name (other/x): an ERROR with recover --all, the command that
+	// closes them.
+	f.On("zfs get -H -p -o name,value guid tank/foreign tank/ab other/x other",
+		"tank/foreign\t11\ntank/ab\t12\nother/x\t13\nother\t14\n")
+	sc.Owned = func() map[uint64]bool { return map[uint64]bool{11: true, 13: true} }
+	res, err = (&Client{R: f}).RecoverWindows(context.Background(), log, sc)
+	if err != nil || len(res.Unclosed) != 4 || !res.Unclosed[0].Ours || res.Unclosed[1].Ours || !res.Unclosed[2].Ours ||
+		res.Unclosed[3].Ours || res.Errors() != 2 {
+		t.Fatalf("res=%+v err=%v", res, err)
 	}
 	buf.Reset()
-	LogUnclosed(log, res.Unclosed[:1], nil)
-	want := `level=WARN msg="` + ForeignWindowMsg + `" dataset=tank/foreign journal=16777216,local ` +
-		`fix="zfs get special_small_blocks tank/foreign   # value before the window" ` +
-		`fix="zfs set special_small_blocks=16777216 tank/foreign" fix="zfs inherit zfs-tierd:window tank/foreign"`
-	if !strings.Contains(buf.String(), want) {
-		t.Errorf("log:\n%s\nwant %s", buf.String(), want)
+	LogUnclosed(log, res.Unclosed, nil)
+	for _, want := range []string{
+		`level=ERROR msg="` + OutsideWindowMsg + `" dataset=tank/foreign journal=16777216,local fix="zfs-tierd recover --all"`,
+		`level=WARN msg="` + ForeignWindowMsg + `" dataset=tank/ab journal=0,default fix="zfs inherit zfs-tierd:window tank/ab"`,
+		`level=ERROR msg="` + OtherPoolWindowMsg + `" dataset=other/x journal=1048576,local fix="zfs-tierd recover --all"`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("log:\n%s\nwant %s", buf.String(), want)
+		}
 	}
 	if PoolOf("tank/a/b") != "tank" || PoolOf("tank") != "tank" {
 		t.Error("PoolOf")
@@ -367,7 +420,7 @@ func TestRecoverInjectedJournal(t *testing.T) {
 			res, err := (&Client{R: f}).RecoverWindows(context.Background(), log, scope)
 			if err != nil || len(res.Closed) != 1 || res.Closed[0].Dataset != "tank/data" ||
 				len(res.Unclosed) != 1 || res.Unclosed[0].Dataset != "tank/evil" || res.Unclosed[0].Raw != raw ||
-				res.Unclosed[0].Invalid != (scope == nil) {
+				res.Unclosed[0].Inside != (scope == nil) || res.Unclosed[0].Error() {
 				t.Fatalf("%q scope %v: res=%+v err=%v", raw, scope, res, err)
 			}
 			for _, c := range f.Calls {

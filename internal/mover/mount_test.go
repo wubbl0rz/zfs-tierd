@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"zfs-tierd/internal/night"
 )
 
 // mountInfo writes a mountinfo with mp mounted from source (fstype) on
@@ -77,5 +79,31 @@ func TestMoveMountChanged(t *testing.T) {
 		if f.Action != ActSkip || f.Reason != "remounted" {
 			t.Errorf("file %+v", f)
 		}
+	}
+}
+
+// A member renamed with `zfs rename -u` stays mounted on its old path:
+// its correction waits with the reason of its own mountpoint and the fix
+// that mounts it there, not the tree's "no usable filesystem" (chaos
+// 2026-12-18).
+func TestMountedElsewhere(t *testing.T) {
+	info := filepath.Join(t.TempDir(), "mountinfo")
+	os.WriteFile(info, []byte("1 0 0:1 / / rw - ext4 /dev/sda1 rw\n2 1 0:50 / /tank/d rw - zfs tank/d rw\n"+
+		"3 2 0:51 / /tank/d/sub rw - zfs tank/d/sub2 rw\n"), 0o644)
+	if f := MountedElsewhereFix(info, "tank/d/sub2", "/tank/d/sub2"); f != "zfs unmount tank/d/sub2 && zfs mount tank/d/sub2" {
+		t.Errorf("fix %q", f)
+	}
+	if f := MountedElsewhereFix(info, "tank/d", "/tank/d"); f != "" {
+		t.Errorf("mounted on its mountpoint: fix %q", f)
+	}
+	if f := MountedElsewhereFix(info, "tank/d/x", "/tank/d/x"); f != "" {
+		t.Errorf("not mounted: fix %q", f)
+	}
+	sk := &SkipError{Status: "skipped", Reason: "no usable filesystem in the tree",
+		Members: []SkippedMember{{Name: "tank/d/sub2", Status: "skipped", Reason: "mountpoint /tank/d/sub2 shows tank/d", Fix: "F"}}}
+	k := sk.kept([]night.Away{{Dataset: "tank/d/sub2"}, {Dataset: "tank/d/other"}})
+	if len(k) != 2 || k[0].Reason != "mountpoint /tank/d/sub2 shows tank/d" || k[0].Fix != "F" ||
+		k[1].Reason != "no usable filesystem in the tree" {
+		t.Errorf("kept %+v", k)
 	}
 }

@@ -193,6 +193,8 @@ type SkipError struct {
 	Status string // one word for a status column: locked, unmounted, skipped
 	Reason string
 	Fix    string // suggested command, "" if none
+	// Members are the members the plan skipped, each with its reason.
+	Members []SkippedMember
 }
 
 func (e *SkipError) Error() string { return "skipped: " + e.Reason }
@@ -624,6 +626,20 @@ func (e *Env) held() map[uint64]bool {
 	return m
 }
 
+// MountedElsewhereFix is the fix for member name whose mountpoint mp
+// shows something else: mount it on mp again if it is mounted elsewhere
+// (`zfs rename -u`, a mount by hand), "" if not.
+func MountedElsewhereFix(mountinfo, name, mp string) string {
+	if mountinfo == "" {
+		return ""
+	}
+	at, ok, err := scan.MountOf(mountinfo, name)
+	if err != nil || !ok || at == filepath.Clean(mp) {
+		return ""
+	}
+	return RemountFix(name)
+}
+
 // MountFix mounts an unmounted filesystem; the comment names the case
 // of a `zpool export` refused as busy (a tiering window was open and the
 // mover held the member roots), which leaves datasets unmounted and unshared.
@@ -878,10 +894,12 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 		// Something mounted over the member would be scanned and
 		// rewritten in its place.
 		if err := e.CheckMount(n.Name, n.Props["mountpoint"].Value); err != nil {
+			sk := SkippedMember{Name: n.Name, GUID: guid, Status: "skipped", Reason: err.Error(),
+				Fix: MountedElsewhereFix(e.MountInfo, n.Name, n.Props["mountpoint"].Value)}
 			if n.Name == d.Name {
-				rootSkip = &SkippedMember{Name: n.Name, GUID: guid, Status: "skipped", Reason: err.Error()}
+				rootSkip = &sk
 			}
-			p.SkippedMembers = append(p.SkippedMembers, SkippedMember{Name: n.Name, GUID: guid, Status: "skipped", Reason: err.Error()})
+			p.SkippedMembers = append(p.SkippedMembers, sk)
 			continue
 		}
 		m := NewMember(p.Mountpoint, n.Name, n.Props["mountpoint"].Value)
@@ -895,9 +913,9 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 			rootSkip.Fix = "mount -t zfs " + shell.Quote(d.Name) + " DIR"
 		}
 		if rootSkip != nil {
-			return nil, &SkipError{rootSkip.Status, rootSkip.Reason, rootSkip.Fix}
+			return nil, &SkipError{Status: rootSkip.Status, Reason: rootSkip.Reason, Fix: rootSkip.Fix, Members: p.SkippedMembers}
 		}
-		return nil, &SkipError{Status: "skipped", Reason: "no usable filesystem in the tree"}
+		return nil, &SkipError{Status: "skipped", Reason: "no usable filesystem in the tree", Members: p.SkippedMembers}
 	}
 	for _, m := range p.Members {
 		m.Shared = shared[m.Name]

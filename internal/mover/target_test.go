@@ -316,6 +316,28 @@ func TestGuardSSD(t *testing.T) {
 	}
 }
 
+// At or above the data limit (or inside the margin below it) nothing
+// fits: every file is cut, so move refuses (chaos 2026-12-18: at 107 %
+// the overview promised 136 % and nothing was cut).
+func TestGuardSSDFull(t *testing.T) {
+	for _, alloc := range []uint64{800 * M, 750 * M, 740 * M} {
+		p := &Plan{Pool: "tank", Members: []*Member{{Name: "tank/d", Room: Room{Avail: -1}}},
+			SpecialSpace: Special{Size: 1000 * M, Alloc: alloc, ReservePct: 25}}
+		p.Selection = Selection{Skipped: map[Reason]*Tally{}, Targets: map[int]*TargetTally{0: {Move: Tally{Files: 2, Bytes: 2 * M}}}}
+		for i := range 2 {
+			p.Selection.Correct = append(p.Selection.Correct, Candidate{Ino: uint64(i + 1), Rel: "f", Bytes: M, Why: WhyToSSD})
+		}
+		p.guardSSD(&spaceUse{}, false)
+		s := &p.Selection
+		if len(s.Correct) != 0 || s.Cut == nil || !s.Cut.ToSSD || !s.Cut.SSDLimit || s.Cut.Files != 2 {
+			t.Errorf("alloc %d: correct %+v cut %+v", alloc/M, s.Correct, s.Cut)
+		}
+		if tt := s.Targets[0]; tt.NoSpace != 2 || tt.Move.Files != 0 {
+			t.Errorf("alloc %d: tally %+v", alloc/M, tt)
+		}
+	}
+}
+
 // Resolving the arguments of move: a file or directory in a usable
 // member; errors name a symlink on the path, a path outside every
 // configured tree, a mountpoint (use --dataset), a missing path, a

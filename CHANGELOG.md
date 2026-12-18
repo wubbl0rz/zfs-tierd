@@ -80,6 +80,43 @@
   `move` or `dry-run` (hidden on a terminal); an emergency run logs
   only `emergency run started: ...`, no second `run started`.
 
+- Windows outside the configured trees get the fix that works and the
+  level they deserve:
+  - A window of zfs-tierd outside the trees (a configured dataset
+    renamed with `zfs rename -u`, its pool imported under another name,
+    found by the dataset GUID in the night state) is an ERROR with
+    `zfs-tierd recover --all` in the runs, `recover`, `check` and
+    `status`. A run that cannot close a window because its dataset was
+    renamed says `recover --all` too.
+  - Any other journal outside the trees, and an unreadable one on a
+    tree member, is a WARN whose fix only removes it
+    (`zfs inherit zfs-tierd:window DATASET`): anyone allowed to set user
+    properties can write one. Before, a forged journal on any pool
+    added an ERROR to every run and suggested `recover --all` or
+    `zfs set special_small_blocks=…`, which would apply its value.
+  - `recover` exits 1 while it leaves a window of zfs-tierd open, and
+    says `left 1 open window outside the configured trees` with the fix
+    instead of `no open windows`.
+- A tree member renamed with `zfs rename -u` during a window: the run
+  says `member renamed during a window` with
+  `zfs unmount NEW && zfs mount NEW` (was "member unmounted" with
+  `zfs mount -a`), records it and sets its correction marker under the
+  new name. Later runs no longer say the marker was removed by hand,
+  and a member that waits for its correction because of its mountpoint
+  is a WARN with its own reason and fix (was INFO "no usable
+  filesystem in the tree"). `check` gives the same fix for a member
+  mounted elsewhere.
+- `move --to ssd` with the SSD at or above its data limit refuses
+  (`nothing fits on the SSD`, fix `zfs-tierd run-once --emergency`,
+  exit 1) instead of promising a fill above 100 %, moving nothing and
+  exiting 0. A target that did not move gets no keep entry, and the
+  overview does not say it is kept; a move that found the SSD full
+  when it started exits 1.
+- `dataset add` and `explain` read only the pool of their dataset:
+  they no longer run `zdb` on every imported pool (which woke all
+  HDDs). guide/check.md says that `check` reads every disk of the
+  configured pools; use `status` for monitoring.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

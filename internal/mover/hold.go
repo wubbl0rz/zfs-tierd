@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 
@@ -121,7 +122,48 @@ func (e *Env) afterWindow(ctx context.Context, p *Plan, res *Result, closeErr er
 			continue
 		}
 		res.loseMember(m)
+		if to := e.renamedMember(ctx, mem); to != "" {
+			if res.renamed == nil {
+				res.renamed = map[int]string{}
+			}
+			res.renamed[m] = to
+			e.Log.Warn(RenamedInWindowMsg, "dataset", p.Dataset.Name, "member", mem.Name, "renamed", to,
+				"mountpoint", mem.Mountpoint, "fix", RemountFix(to))
+			continue
+		}
 		e.Log.Warn(UnmountedInWindowMsg, "dataset", p.Dataset.Name, "member", mem.Name,
 			"mountpoint", mem.Mountpoint, "fix", UnmountedInWindowFix)
 	}
+}
+
+// RenamedInWindowMsg is the WARN about a tree member renamed with `zfs
+// rename -u` while a window was open: still mounted on its old
+// mountpoint under the new name.
+const RenamedInWindowMsg = "member renamed during a window: skipped for this run"
+
+// RemountFix mounts name on its own mountpoint again (it is mounted
+// elsewhere, e.g. after `zfs rename -u`).
+func RemountFix(name string) string {
+	q := shell.Quote(name)
+	return "zfs unmount " + q + " && zfs mount " + q
+}
+
+// renamedMember returns the name mem has now if it is still mounted on its
+// mountpoint under another name (same dataset GUID), "" if not.
+func (e *Env) renamedMember(ctx context.Context, mem *Member) string {
+	if mem.GUID == 0 || e.ZFS == nil {
+		return ""
+	}
+	mp := filepath.Clean(mem.Mountpoint)
+	point, src, fstype, ok, err := scan.MountUnder(e.MountInfo, mp)
+	if err != nil || !ok || fstype != "zfs" || point != mp || src == mem.Name {
+		return ""
+	}
+	gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+	defer cancel()
+	g, err := e.ZFS.GUIDs(gctx, []string{src})
+	if err != nil || g[src] != mem.GUID {
+		return ""
+	}
+	return src
 }

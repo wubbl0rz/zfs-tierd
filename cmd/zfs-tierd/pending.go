@@ -26,6 +26,44 @@ func hasPending(cfg *config.Config) bool {
 	return err == nil && (len(nights) > 0 || len(bad) > 0)
 }
 
+// keptLevel is the level of a member left out of its correction: like
+// check, what keeps it out (its mountpoint, a refusal) is a warning.
+func keptLevel(k mover.SkippedMember) slog.Level {
+	if k.Info {
+		return slog.LevelInfo
+	}
+	return slog.LevelWarn
+}
+
+// nightWindowOpen reports whether a dataset of night n still has a
+// window open, under whatever name (dataset GUID); true if that cannot
+// be told.
+func nightWindowOpen(ctx context.Context, c *zfs.Client, n *night.Night) bool {
+	ws, err := c.OpenWindows(ctx)
+	if err != nil {
+		return true
+	}
+	names := make([]string, len(ws))
+	for i, w := range ws {
+		names[i] = w.Dataset
+	}
+	if len(names) == 0 {
+		return false
+	}
+	guids, err := c.GUIDs(ctx, names)
+	if err != nil {
+		return true
+	}
+	for _, d := range n.Datasets {
+		for _, g := range guids {
+			if d.GUID != 0 && g == d.GUID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // correctPending runs the correction of every unfinished night first:
 // a crash, a stop or the time budget ended a night before its correction
 // run finished. No window is opened. run-once and every daemon run call
@@ -83,6 +121,11 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 		}
 		attrs := []any{"pool", n.Pool, "night_started", n.Started.Local().Format(logx.Second), "night_txg", n.Txg}
 		if !cfg.Pools()[n.Pool] {
+			if nightWindowOpen(ctx, c, n) {
+				// It tells recovery the window is zfs-tierd's own.
+				log.Debug("night state of a pool not in the config kept: its window is open", attrs...)
+				continue
+			}
 			log.Warn("night state of a pool that is not in the config: removed", attrs...)
 			store.Remove(n.Pool)
 			continue
@@ -364,7 +407,7 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 				if k.Fix != "" {
 					attrs = append(attrs, "fix", k.Fix)
 				}
-				log.Info(mover.MarkerKeptMsg, attrs...)
+				log.Log(ctx, keptLevel(k), mover.MarkerKeptMsg, attrs...)
 			}
 			var ps *mover.PoolStopError
 			switch {

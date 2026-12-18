@@ -232,7 +232,7 @@ func noZFSChange(t *testing.T, f *zfstest.Fake) {
 }
 
 func TestScanCandidates(t *testing.T) {
-	sc, err := scanCandidates(context.Background(), slog.New(slog.DiscardHandler), &zfs.Client{R: poolFake(t)}, testEnv)
+	sc, err := scanCandidates(context.Background(), slog.New(slog.DiscardHandler), &zfs.Client{R: poolFake(t)}, testEnv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

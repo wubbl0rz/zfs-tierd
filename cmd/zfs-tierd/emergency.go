@@ -131,7 +131,7 @@ func emergencyRuns(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	s, ctx, log := newRunSum(ctx, log, runlog.KindEmergency, command)
 	s.begin(ctx, cfg, pools)
 	defer func() { s.end(ctx, code) }()
-	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
+	if n, err := c.Recover(ctx, log, check.Scope(cfg), nil); err != nil {
 		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return 1
 	}

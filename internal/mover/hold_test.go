@@ -3,6 +3,7 @@ package mover
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,5 +106,55 @@ func TestAfterWindow(t *testing.T) {
 	env.afterWindow(context.Background(), p, &Result{}, errors.New("close failed"))
 	if !strings.Contains(logs.String(), PoolGoneMsg) || !strings.Contains(logs.String(), "zpool import tank && zfs-tierd recover") {
 		t.Errorf("no pool-gone warning:\n%s", logs)
+	}
+}
+
+// A member renamed with `zfs rename -u` during a window stays mounted on
+// its mountpoint under the new name (chaos 2026-12-18): the WARN says
+// renamed with the fix that mounts it on its own mountpoint, not "zfs
+// mount -a", and the away record and marker take the new name.
+func TestAfterWindowRenamed(t *testing.T) {
+	d0, d1 := t.TempDir(), t.TempDir()
+	r := &scriptRunner{zdb: zdbAll(0)}
+	p := scriptPlan(t, 4096, 2, d0, d1)
+	p.Members[1].GUID = 77
+	r.answer = func(cmd string) (string, bool) {
+		if cmd == "zfs get -H -p -o name,value guid tank/d/m1-r" {
+			return "tank/d/m1-r\t77\n", true
+		}
+		return "", false
+	}
+	env, logs := scriptEnv(r)
+	env.MountInfo = filepath.Join(t.TempDir(), "mountinfo")
+	info := "1 0 0:1 / / rw - ext4 /dev/sda1 rw\n2 1 0:50 / " + d0 + " rw - zfs " + p.Members[0].Name + " rw\n" +
+		"3 1 0:51 / " + d1 + " rw - zfs tank/d/m1-r rw\n"
+	if err := os.WriteFile(env.MountInfo, []byte(info), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := &Result{}
+	env.afterWindow(context.Background(), p, res, nil)
+	if !res.lost[1] || res.renamed[1] != "tank/d/m1-r" {
+		t.Errorf("lost %v renamed %v", res.lost, res.renamed)
+	}
+	if !strings.Contains(logs.String(), RenamedInWindowMsg) || strings.Contains(logs.String(), UnmountedInWindowMsg) ||
+		!strings.Contains(logs.String(), "zfs unmount tank/d/m1-r && zfs mount tank/d/m1-r") {
+		t.Errorf("log:\n%s", logs)
+	}
+	if a := p.away(res, nil); len(a) != 1 || a[0].name != "tank/d/m1-r" || a[0].guid != 77 {
+		t.Errorf("away %+v", a)
+	}
+}
+
+// A window whose dataset was renamed while it was open cannot be closed
+// under the old name: the fix is recover --all (the window is outside
+// the configured trees now), not plain recover (chaos 2026-12-18).
+func TestCloseFix(t *testing.T) {
+	gone := fmt.Errorf("tank/d: read special_small_blocks: %w",
+		&zfs.CmdError{Cmd: "zfs get", Err: errors.New("exit status 1"), Stderr: "cannot open 'tank/d': dataset does not exist"})
+	if f := closeFix(gone); f != "zfs-tierd recover --all" {
+		t.Errorf("renamed: %q", f)
+	}
+	if f := closeFix(errors.New("timeout")); f != "zfs-tierd recover" {
+		t.Errorf("other: %q", f)
 	}
 }

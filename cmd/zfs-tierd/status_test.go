@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -542,5 +543,29 @@ func TestStatusForecastLine(t *testing.T) {
 	got, _ = runStatus(t, cfg, src, 0, in)
 	if want := "\nforecast:  WRITES/DAY and ROOM from Fri 18 Dec 02:00, SSD FULL from Sat 19 Dec 02:00\n"; !strings.Contains(got, want) {
 		t.Errorf("after tonight's run: want %q in:\n%s", want, got)
+	}
+}
+
+// The fix under open windows is the command that closes them: recover
+// for the configured trees, recover --all for a window of zfs-tierd
+// outside them (a configured dataset renamed, chaos 2026-12-18), only
+// removing the journal for one anyone may have set.
+func TestStatusWindowFix(t *testing.T) {
+	cfg := statusCfg(t)
+	ws := []zfs.OpenWindow{{Dataset: "tank/data", Raw: "1048576,local"}, {Dataset: "tank/data-r", Raw: "1048576,local"},
+		{Dataset: "tank/x", Raw: "0,default"}}
+	src := fakeSources()
+	src.unclosed = func(_ context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed {
+		if !s.Root("tank/data") {
+			t.Errorf("scope %+v", s)
+		}
+		return []zfs.Unclosed{{OpenWindow: ws[1], Ours: true}, {OpenWindow: ws[2]}}
+	}
+	si := &statusInfo{windows: []string{"tank/data", "tank/data-r", "tank/x"}, windowFix: windowFix(context.Background(), src, cfg, ws)}
+	if got, want := si.windowFixes(), []string{"zfs-tierd recover", "zfs-tierd recover --all", "zfs inherit zfs-tierd:window tank/x"}; !slices.Equal(got, want) {
+		t.Errorf("fix %q", got)
+	}
+	if got := si.windowFix["tank/data-r"]; !slices.Equal(got, []string{"zfs-tierd recover --all"}) {
+		t.Errorf("tank/data-r: %q", got)
 	}
 }

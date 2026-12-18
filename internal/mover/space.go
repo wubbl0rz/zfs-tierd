@@ -151,8 +151,9 @@ type Cut struct {
 	// follow the limits reached.
 	HDDLimit, GrowthLimit bool
 	// ToSSD: the cut of a move --to ssd (guardSSD); Bytes are then
-	// the HDD bytes left there.
-	ToSSD bool
+	// the HDD bytes left there. SSDLimit: the data limit of the SSD
+	// was one of its limits.
+	ToSSD, SSDLimit bool
 }
 
 // SpaceCutMsg is the warning about a cut by the room of a member: data
@@ -294,12 +295,14 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 		return
 	}
 	sp := p.SpecialSpace
-	ssdLeft := int64(-1)
+	ssdKnown := sp.Size > 0
+	var ssdLeft int64
 	ssdWhy := ""
-	if sp.Size > 0 {
+	if ssdKnown {
 		room := int64(sp.DataLimit()) - int64(sp.Alloc) - int64(committed.ssd)
 		room = max(room, 0)
 		m := margin(uint64(room), minSSDMargin)
+		// At or above the data limit (or inside the margin) nothing fits.
 		ssdLeft = room - int64(m)
 		ssdWhy = fmt.Sprintf("SSD of pool %s: %s used of %s, data limit %s (%s=%g), %s kept free", p.Pool,
 			ui.Bytes(sp.Alloc), ui.Bytes(sp.Size), ui.Bytes(sp.DataLimit()), ReserveParam, sp.ReservePct, ui.Bytes(m))
@@ -325,9 +328,10 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 			continue
 		}
 		fits := true
-		if ssdLeft >= 0 && int64(c.Bytes) > ssdLeft {
+		if ssdKnown && int64(c.Bytes) > ssdLeft {
 			fits = false
 			limits[ssdWhy] = true
+			cut.SSDLimit = true
 		}
 		var chain []int
 		for j, a := range p.Members {
@@ -350,9 +354,7 @@ func (p *Plan) guardSSD(committed *spaceUse, record bool) {
 			s.skipCandidate(&c, SkipSpace, record)
 			continue
 		}
-		if ssdLeft >= 0 {
-			ssdLeft -= int64(c.Bytes)
-		}
+		ssdLeft -= int64(c.Bytes)
 		for _, j := range chain {
 			budgets[j] -= int64(c.Growth)
 		}

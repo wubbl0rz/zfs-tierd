@@ -437,6 +437,34 @@ func TestDatasetHidesNoEffect(t *testing.T) {
 	}
 }
 
+// dataset add and explain read only the pool of their datasets: the
+// pool checks (zdb reads every disk of a pool) and the other pools are
+// left alone; the dataset list still checks every pool.
+func TestDatasetAddReadsOnlyItsPool(t *testing.T) {
+	noTerminal(t)
+	f := poolFake(t)
+	var o, e bytes.Buffer
+	log := slog.New(logx.NewPretty(&e, slog.LevelInfo, false))
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if rc := cmdDatasetAdd(context.Background(), log, ui.New(&o, &e, false, false, false), &zfs.Client{R: f}, path, false,
+		[]string{"tiertest/media"}); rc != 0 {
+		t.Fatalf("rc %d\n%s", rc, e.String())
+	}
+	for _, c := range f.Calls {
+		if strings.HasPrefix(c, "zdb") || strings.HasSuffix(c, " plain") {
+			t.Errorf("dataset add ran %q", c)
+		}
+	}
+	f.Calls = nil
+	if _, err := scanCandidates(context.Background(), slog.New(slog.DiscardHandler), &zfs.Client{R: f}, testEnv, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, "zdb") }) ||
+		!slices.Contains(f.Calls, "zpool status -j --json-int plain") {
+		t.Errorf("the list did not check every pool: %q", f.Calls)
+	}
+}
+
 // A pool exported or destroyed between zpool list and reading it is
 // skipped (INFO); only a named dataset in it is an error.
 func TestDatasetPoolVanishes(t *testing.T) {
@@ -449,12 +477,23 @@ func TestDatasetPoolVanishes(t *testing.T) {
 		return rc, e.String()
 	}
 
-	// Gone before zpool status: another pool's dataset is still added.
+	// Gone before zpool status: the list skips it, the others are read.
 	f := poolFake(t)
 	f.On("zpool list -H -o name", "tiertest\nplain\ngone\n")
 	r := &vanishRunner{Fake: f, pool: "gone", trigger: "zpool status -j --json-int gone"}
+	var logs bytes.Buffer
+	sc0, err := scanCandidates(context.Background(), slog.New(logx.NewPretty(&logs, slog.LevelInfo, false)), &zfs.Client{R: r}, testEnv, nil)
+	if err != nil || sc0.find("tiertest/media") == nil || !strings.Contains(logs.String(), poolGoneMsg) ||
+		!strings.Contains(logs.String(), "pool=gone") {
+		t.Errorf("err %v, log:\n%s", err, logs.String())
+	}
+	// dataset add reads only the pool of its dataset: the other one
+	// vanishing does not matter.
+	f = poolFake(t)
+	f.On("zpool list -H -o name", "tiertest\nplain\ngone\n")
+	r = &vanishRunner{Fake: f, pool: "gone", trigger: "zpool status -j --json-int gone"}
 	rc, log := run(r, "tiertest/media")
-	if rc != 0 || !strings.Contains(log, poolGoneMsg) || !strings.Contains(log, "pool=gone") {
+	if rc != 0 || strings.Contains(log, poolGoneMsg) {
 		t.Errorf("rc %d, log:\n%s", rc, log)
 	}
 
@@ -468,7 +507,7 @@ func TestDatasetPoolVanishes(t *testing.T) {
 		}
 	}
 	r = &vanishRunner{Fake: poolFake(t), pool: "tiertest", trigger: propsCmd + "tiertest"}
-	sc, err := scanCandidates(context.Background(), slog.New(slog.DiscardHandler), &zfs.Client{R: r}, testEnv)
+	sc, err := scanCandidates(context.Background(), slog.New(slog.DiscardHandler), &zfs.Client{R: r}, testEnv, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

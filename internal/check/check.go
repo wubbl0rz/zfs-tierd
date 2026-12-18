@@ -395,9 +395,9 @@ func preflightPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env E
 }
 
 // checkOtherPoolWindows reports open windows on pools that are not in the
-// config as errors: e.g. a configured pool imported under another name
-// after a crash. Its writes go to the HDDs and only recover --all closes
-// the window.
+// config: an error if it is a window of zfs-tierd (a configured pool
+// imported under another name after a crash: its writes go to the HDDs
+// and only recover --all closes it), else a warning (zfs.Unclosed).
 func checkOtherPoolWindows(ctx context.Context, c *zfs.Client, cfg *config.Config, r *Report) {
 	if len(cfg.Datasets) == 0 {
 		return
@@ -406,14 +406,19 @@ func checkOtherPoolWindows(ctx context.Context, c *zfs.Client, cfg *config.Confi
 	if err != nil {
 		r.add(slog.LevelWarn, "", "cannot list open windows", "err", err)
 	}
-	pools := cfg.Pools()
-	for _, w := range ws {
-		if pools[zfs.PoolOf(w.Dataset)] || !zfs.OtherPoolSeen(zfs.PoolOf(w.Dataset)) {
-			continue
+	for _, u := range c.Unclosed(ctx, Scope(cfg), ws, true) {
+		if u.OtherPool {
+			r.add(u.Level(), u.Dataset, u.Msg(), "journal", u.Raw).Fix = u.Fix()
 		}
-		u := zfs.Unclosed{OpenWindow: w, OtherPool: true}
-		r.add(slog.LevelError, w.Dataset, u.Msg(), "journal", w.Raw).Fix = u.Fix()
 	}
+}
+
+// Scope is the recovery scope of cfg: its trees, and the windows of its
+// unfinished nights.
+func Scope(cfg *config.Config) *zfs.Scope {
+	s := zfs.NewScope(cfg.Names())
+	s.Owned = night.Store{Dir: cfg.StateDir}.Owned
+	return s
 }
 
 // Container is the report of check inside a container: that error and
@@ -987,6 +992,9 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 				}
 				f := r.add(slog.LevelWarn, d.Name, msg, "member", n.Name, "reason", err.Error())
 				f.Fix = []string{"findmnt " + shell.Quote(mp) + "   # what is mounted there"}
+				if fix := mover.MountedElsewhereFix(env.MountInfo, n.Name, mp); fix != "" {
+					f.Fix = []string{fix}
+				}
 				f.Short = err.Error()
 				continue
 			}
@@ -1101,18 +1109,22 @@ func checkWindows(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 		}
 	}
 	configured := cfg.Names()
-	scope := zfs.NewScope(configured)
+	var here []zfs.OpenWindow
 	for _, w := range ws {
-		if zfs.PoolOf(w.Dataset) != pool || slices.Contains(configured, w.Dataset) {
-			continue
+		if zfs.PoolOf(w.Dataset) == pool && !slices.Contains(configured, w.Dataset) {
+			here = append(here, w)
 		}
-		if scope.Contains(w.Dataset) {
-			windowFinding(w.Dataset, w.Raw, r)
-			continue
+	}
+	sc := Scope(cfg)
+	for _, w := range here {
+		if sc.Contains(w.Dataset) {
+			if _, err := zfs.ParseJournal(w.Raw); err == nil {
+				windowFinding(w.Dataset, w.Raw, false, r)
+			}
 		}
-		u := zfs.Unclosed{OpenWindow: w}
-		f := r.add(slog.LevelWarn, w.Dataset, u.Msg(), "journal", w.Raw)
-		f.Fix = u.Fix()
+	}
+	for _, u := range c.Unclosed(ctx, sc, here, false) {
+		r.add(u.Level(), u.Dataset, u.Msg(), "journal", u.Raw).Fix = u.Fix()
 	}
 	// Journals that came with zfs receive.
 	rws, err := c.ReceivedWindows(ctx)
@@ -1158,13 +1170,14 @@ func checkMarkers(ctx context.Context, c *zfs.Client, cfg *config.Config, pool s
 	}
 }
 
-// windowFinding reports the open window of dataset with its journal: a
-// warning with `zfs-tierd recover` as the fix, an error with the manual
-// fix if the journal is unreadable.
-func windowFinding(dataset, journal string, r *Report) *Finding {
+// windowFinding reports the open window of dataset (root: a configured
+// dataset) with its journal: a warning with `zfs-tierd recover` as the
+// fix; an unreadable journal like recovery reports it (zfs.Unclosed).
+func windowFinding(dataset, journal string, root bool, r *Report) *Finding {
 	if _, err := zfs.ParseJournal(journal); err != nil {
-		f := r.add(slog.LevelError, dataset, zfs.InvalidJournalMsg, "journal", journal)
-		f.Fix = zfs.Unclosed{OpenWindow: zfs.OpenWindow{Dataset: dataset, Raw: journal}, Invalid: true}.Fix()
+		u := zfs.Unclosed{OpenWindow: zfs.OpenWindow{Dataset: dataset, Raw: journal}, Inside: true, Root: root}
+		f := r.add(u.Level(), dataset, u.Msg(), "journal", journal)
+		f.Fix = u.Fix()
 		return f
 	}
 	if r.running != 0 {
@@ -1186,7 +1199,7 @@ func evalDataset(d config.Dataset, props map[string]zfs.Prop, row *Row, r *Repor
 		return false
 	}
 	if w := props[zfs.PropWindow]; w.Source == "local" {
-		f := windowFinding(name, w.Value, r)
+		f := windowFinding(name, w.Value, true, r)
 		f.Short = "window open"
 		if r.running != 0 && f.Level == slog.LevelInfo {
 			f.Short = "window of the run in progress"

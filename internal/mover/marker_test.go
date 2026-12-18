@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"zfs-tierd/internal/night"
 )
 
 // The members that flip with the windows but are not corrected tonight
@@ -38,5 +40,28 @@ func TestPlanAway(t *testing.T) {
 	want := []string{"locked:1:[]", "unmounted:2:[]", "noauto:3:[]", "shadowed:5:[]", "lost:11:[200 201]"}
 	if !slices.Equal(got, want) {
 		t.Errorf("away %q, want %q", got, want)
+	}
+}
+
+// A recorded member renamed since its night without a marker (the
+// rename came during the window, before the marker): not "removed by
+// hand" (chaos 2026-12-18).
+func TestMarkerReportsRenamed(t *testing.T) {
+	a := &night.Away{Dataset: "tank/d/sub", GUID: 5}
+	s := MarkerState{Dataset: "tank/d/sub2", Away: a, Kind: MarkerPending, Tree: "tank/d"}
+	var msgs []string
+	for _, m := range s.Reports() {
+		msgs = append(msgs, m.Msg)
+	}
+	if !slices.Equal(msgs, []string{MarkerPendingMsg, MarkerRenamedMsg}) {
+		t.Errorf("renamed: %q", msgs)
+	}
+	s.Dataset = "tank/d/sub"
+	msgs = nil
+	for _, m := range s.Reports() {
+		msgs = append(msgs, m.Msg)
+	}
+	if !slices.Equal(msgs, []string{MarkerPendingMsg, MarkerPropGoneMsg}) {
+		t.Errorf("same name: %q", msgs)
 	}
 }

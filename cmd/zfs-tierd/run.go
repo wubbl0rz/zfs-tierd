@@ -65,7 +65,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	env.SkipCloned = rewrite.CapabilitiesFor(vs.Kmod).SkipCloned && cfg.RewriteFlags.SkipCloned != "off"
 	env.Emergency = em
 	reportReceived(ctx, log, c, cfg.Pools())
-	reportUnclosed(ctx, log, c, zfs.NewScope(cfg.Names()), em == nil)
+	reportUnclosed(ctx, log, c, check.Scope(cfg), em == nil)
 	reportMarkers(ctx, log, c, cfg)
 	var rep *report
 	if out != nil {
@@ -448,6 +448,9 @@ type runner struct {
 	enough func(ctx context.Context, p mover.Progress) string
 	// lastMoved is what the last dataset moved (bytes).
 	lastMoved uint64
+	// lastFull: the last dataset of a move --to ssd moved nothing, the
+	// SSD was above its data limit.
+	lastFull bool
 	// total is the progress of the whole run (nil: none shown).
 	total *runTotal
 	// emergency: an emergency run, which closes with its own line.
@@ -634,6 +637,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	}
 	r.rewriteFailed += res.FailedFiles()
 	r.lastMoved = res.Moved.Bytes
+	r.lastFull = toSSD && res.CorrectionSkipped && res.Corrected.Files == 0
 	if toSSD {
 		r.total.end(name, res.Corrected.Bytes)
 	} else {

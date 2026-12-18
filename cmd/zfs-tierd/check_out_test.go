@@ -80,32 +80,36 @@ func TestPrintRecovered(t *testing.T) {
 	var buf bytes.Buffer
 	printRecovered(ui.New(&buf, &buf, false, false, false), []zfs.Recovered{
 		{Dataset: "tiertest/data", Journal: zfs.Journal{Value: 1 << 20, Source: zfs.SourceLocal}},
-	}, 0, false)
+	}, nil, false)
 	want := "DATASET        PROPERTY              VALUE  SOURCE\ntiertest/data  special_small_blocks  1M     local\n\n1 window closed\n"
 	if buf.String() != want {
 		t.Errorf("got:\n%q\nwant:\n%q", buf.String(), want)
 	}
 	buf.Reset()
-	printRecovered(ui.New(&buf, &buf, false, false, false), nil, 0, false)
+	printRecovered(ui.New(&buf, &buf, false, false, false), nil, nil, false)
 	if buf.String() != "no open windows\n" {
 		t.Errorf("got %q", buf.String())
 	}
 	buf.Reset()
-	printRecovered(ui.New(&buf, &buf, false, false, false), nil, 2, false)
-	if want := "no open windows\nignored 2 open windows on pools not in the config\n  zfs-tierd recover --all\n"; buf.String() != want {
+	// Windows left open: never "no open windows" (chaos 2026-12-18).
+	us := []zfs.Unclosed{{OpenWindow: zfs.OpenWindow{Dataset: "tank2/a"}, OtherPool: true, Ours: true},
+		{OpenWindow: zfs.OpenWindow{Dataset: "tank/data-r"}, Ours: true},
+		{OpenWindow: zfs.OpenWindow{Dataset: "tank/x"}}}
+	printRecovered(ui.New(&buf, &buf, false, false, false), nil, us, false)
+	if want := "left 2 open windows outside the configured trees\n  zfs-tierd recover --all\nignored 1 window journal\n"; buf.String() != want {
 		t.Errorf("got %q", buf.String())
 	}
 	// A value changed while the window was open is kept.
 	buf.Reset()
 	printRecovered(ui.New(&buf, &buf, false, false, false), []zfs.Recovered{
 		{Dataset: "tiertest/data", Journal: zfs.Journal{Value: 1 << 20, Source: zfs.SourceLocal}, Kept: &zfs.Prop{Value: "131072", Source: "local"}},
-	}, 0, false)
+	}, nil, false)
 	if want := "DATASET        PROPERTY              VALUE  SOURCE\ntiertest/data  special_small_blocks  128K   local (kept)\n\n1 window closed\n"; buf.String() != want {
 		t.Errorf("got:\n%q\nwant:\n%q", buf.String(), want)
 	}
 	// A suspended or missing pool: the answer covers the other pools only.
 	buf.Reset()
-	printRecovered(ui.New(&buf, &buf, false, false, false), nil, 0, true)
+	printRecovered(ui.New(&buf, &buf, false, false, false), nil, nil, true)
 	if buf.String() != "no open windows on the readable pools\n" {
 		t.Errorf("got %q", buf.String())
 	}

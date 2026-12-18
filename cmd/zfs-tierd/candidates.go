@@ -166,7 +166,11 @@ func (sc *poolScan) treeOf(name string) string {
 // hidden. The zdb probe is
 // skipped. A pool exported or destroyed while it is read is skipped
 // (INFO); dataset add refuses the named datasets in it.
-func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env check.Env) (*poolScan, error) {
+//
+// only (nil: all) limits the scan to those pools: the pool checks read
+// every disk of a pool (zdb), dataset add and explain need neither them
+// nor other pools. The pool checks run only without only.
+func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env check.Env, only map[string]bool) (*poolScan, error) {
 	pools, err := c.Pools(ctx)
 	if err != nil {
 		return nil, err
@@ -192,6 +196,9 @@ func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env ch
 	}
 	for _, pool := range pools {
 		sc.pools[pool] = true
+		if only != nil && !only[pool] {
+			continue
+		}
 		vs, err := c.PoolVdevs(ctx, pool)
 		if err != nil {
 			if gone(pool) {
@@ -203,9 +210,11 @@ func scanCandidates(ctx context.Context, log *slog.Logger, c *zfs.Client, env ch
 			continue
 		}
 		sc.special[pool] = true
-		for _, f := range check.Pool(ctx, c, env, pool) {
-			if f.Level >= slog.LevelWarn {
-				sc.pool = append(sc.pool, f)
+		if only == nil {
+			for _, f := range check.Pool(ctx, c, env, pool) {
+				if f.Level >= slog.LevelWarn {
+					sc.pool = append(sc.pool, f)
+				}
 			}
 		}
 		names, m, err := c.FilesystemProps(ctx, pool, props...)
@@ -292,3 +301,12 @@ const poolGoneMsg = "pool gone while it was read, skipped"
 // addSSB is the special_small_blocks dataset add sets on a dataset that
 // is not ready: 16M, the maximum, covers every recordsize.
 const addSSB config.Size = config.DefaultSSDValue
+
+// poolsOf returns the pools of datasets (scanCandidates only).
+func poolsOf(datasets ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, d := range datasets {
+		m[zfs.PoolOf(d)] = true
+	}
+	return m
+}

@@ -200,6 +200,7 @@ type Result struct {
 	refused     map[Reason][]string // files zfs rewrite can never process, as shown
 	unphysical  map[key]string      // files changed during zfs rewrite -P, rewritten again without -P, as shown
 	lost        map[int]bool        // members whose mountpoint shows another filesystem now
+	renamed     map[int]string      // lost members renamed during the run: the new name
 	idx         map[key]int         // file → index in Files (moves)
 	skipped     map[key]string      // skipped by the run: the reason's word
 	corrected   map[key]bool        // correction attempted: true if it succeeded
@@ -737,7 +738,7 @@ func (e *Env) window(ctx context.Context, p *Plan, batch []unit, opt Options, re
 		if errors.Is(closeErr, zfs.ErrJournalNotRemoved) {
 			msg = "window closed, but its journal could not be removed"
 		}
-		e.Log.Error(msg, "dataset", ds, "err", closeErr, "fix", "zfs-tierd recover")
+		e.Log.Error(msg, "dataset", ds, "err", closeErr, "fix", closeFix(closeErr))
 		return w, written, done, rewriteTime, fmt.Errorf("%w: %w", ErrCloseWindow, closeErr)
 	}
 	if syncErr != nil {
@@ -754,6 +755,17 @@ func (e *Env) window(ctx context.Context, p *Plan, batch []unit, opt Options, re
 // apply (it waits for its sync task in the kernel, which a signal does
 // not stop). The run aborts like a failed close, so recovery runs.
 const OpenUnknownMsg = "opening the window timed out: run aborted"
+
+// closeFix is the fix of a window that could not be closed: recover;
+// recover --all if the dataset is gone (renamed with the window open:
+// its new name is outside the configured trees).
+func closeFix(err error) string {
+	var ce *zfs.CmdError
+	if errors.As(err, &ce) && strings.Contains(ce.Stderr, "dataset does not exist") {
+		return zfs.AllFix
+	}
+	return "zfs-tierd recover"
+}
 
 // CloseFailedMsg is the ERROR when a window cannot be closed.
 const CloseFailedMsg = "closing the window failed: new writes go to the HDDs"

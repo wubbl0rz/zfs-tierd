@@ -213,3 +213,38 @@ func TestEmergencyNilStatusPending(t *testing.T) {
 	}()
 	emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), nil, "run-once")
 }
+
+// A member waiting for its correction because of its mountpoint is a
+// warning, like check says (chaos 2026-12-18: INFO only).
+func TestKeptLevel(t *testing.T) {
+	if l := keptLevel(mover.SkippedMember{Status: "skipped", Reason: "mountpoint /x shows y"}); l != slog.LevelWarn {
+		t.Errorf("mountpoint: %v", l)
+	}
+	if l := keptLevel(mover.SkippedMember{Status: "pending", Info: true}); l != slog.LevelInfo {
+		t.Errorf("info: %v", l)
+	}
+}
+
+// The night state of a pool not in the config stays while a window of
+// its datasets is open (under any name): it is what tells recovery that
+// window is zfs-tierd's own (recover --all, an ERROR).
+func TestNightWindowOpen(t *testing.T) {
+	n := &night.Night{Pool: "tank", Datasets: map[string]*night.Dataset{"tank/data": {GUID: 42}}}
+	f := zfstest.New(t)
+	f.OnWindows("tank2/data\t1048576,local\n")
+	f.On("zfs get -H -p -o name,value guid tank2/data", "tank2/data\t42\n")
+	if !nightWindowOpen(context.Background(), &zfs.Client{R: f}, n) {
+		t.Error("window of the night not found")
+	}
+	f = zfstest.New(t)
+	f.OnWindows("tank2/data\t1048576,local\n")
+	f.On("zfs get -H -p -o name,value guid tank2/data", "tank2/data\t43\n")
+	if nightWindowOpen(context.Background(), &zfs.Client{R: f}, n) {
+		t.Error("another dataset's window taken for the night's")
+	}
+	f = zfstest.New(t)
+	f.OnWindows("")
+	if nightWindowOpen(context.Background(), &zfs.Client{R: f}, n) {
+		t.Error("no windows")
+	}
+}
