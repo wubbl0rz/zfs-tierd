@@ -2,7 +2,6 @@ package rewrite
 
 import (
 	"strconv"
-	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,31 +33,17 @@ func reopen(fd, flags int) (int, error) {
 
 // openRW opens the file of fd for reading and writing (the rewrite
 // needs a write fd, the after-check reads), without updating the atime
-// (O_NOATIME needs the owner or CAP_FOWNER).
+// (O_NOATIME needs the owner or CAP_FOWNER). EAGAIN: someone else holds
+// a lease on the file (a process, Samba with kernel oplocks, an NFSv4
+// delegation); the caller skips the file as open. No retry: the holder
+// may never let go, and every wait here is time of the batch's watchdog.
 func openRW(fd int) (int, error) {
-	flags := unix.O_RDWR | unix.O_NOATIME
-	for wait := time.Duration(0); ; wait += openRetry {
-		w, err := reopen(fd, flags)
-		if err == unix.EPERM && flags&unix.O_NOATIME != 0 {
-			flags &^= unix.O_NOATIME
-			continue
-		}
-		// EAGAIN: someone else holds a lease on the file (an NFSv4
-		// delegation, Samba with kernel oplocks); our open started its
-		// break (O_NONBLOCK), the holder lets go within moments.
-		if err != unix.EAGAIN || wait >= openWait {
-			return w, err
-		}
-		time.Sleep(openRetry)
+	w, err := reopen(fd, unix.O_RDWR|unix.O_NOATIME)
+	if err == unix.EPERM {
+		w, err = reopen(fd, unix.O_RDWR)
 	}
+	return w, err
 }
-
-// openRetry and openWait pace the retries of an open that met another
-// holder's lease (openRW).
-const (
-	openRetry = 50 * time.Millisecond
-	openWait  = 3 * time.Second
-)
 
 // alignRange widens [off, off+length) to whole blocks of blk bytes
 // (length 0: to the end of the file). zfs_rewrite rewrites whole blocks
