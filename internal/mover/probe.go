@@ -29,9 +29,11 @@ var probeWorkers = min(runtime.NumCPU(), 8)
 const probeChunk = 4096
 
 // leaseProbe probes every file of want with a read lease
-// (rewrite.Root.Probe), member by member, probeWorkers at a time. A
-// member whose root cannot be opened (unmounted since the plan) is left to the
-// batch's mount check. Files gone or replaced since the scan count as
+// (rewrite.Root.Probe), member by member, probeWorkers at a time. A file
+// another process holds a lease on (rewrite.Leased) counts as open
+// without a probe: the rewrite's write open would start the lease's
+// break and fail. A member whose root cannot be opened (unmounted since
+// the plan) is left to the batch's mount check. Files gone or replaced since the scan count as
 // not open (the batch's ctime check skips them).
 func leaseProbe(p *Plan, want map[key]bool) (map[key]bool, error) {
 	byMember := map[int][]uint64{}
@@ -45,7 +47,10 @@ func leaseProbe(p *Plan, want map[key]bool) (map[key]bool, error) {
 		if err != nil {
 			continue
 		}
-		err = probeMember(root, m.Tree, inos, func(ino uint64) { open[key{mi, ino}] = true })
+		// /proc/locks unreadable: the probe and the rewrite's open
+		// (EAGAIN: skipped as open) still find leased files.
+		leased, _ := rewrite.Leased(root.Dev)
+		err = probeMember(root, m.Tree, inos, leased, func(ino uint64) { open[key{mi, ino}] = true })
 		root.Close()
 		if err != nil {
 			return nil, err
@@ -55,8 +60,8 @@ func leaseProbe(p *Plan, want map[key]bool) (map[key]bool, error) {
 }
 
 // probeMember probes the files inos of tree beneath root and calls found
-// (serialized) for each that is open for writing.
-func probeMember(root *rewrite.Root, tree *scan.Tree, inos []uint64, found func(uint64)) error {
+// (serialized) for each that is open for writing or leased (not probed).
+func probeMember(root *rewrite.Root, tree *scan.Tree, inos []uint64, leased map[uint64]bool, found func(uint64)) error {
 	type job struct {
 		rel string
 		ino uint64
@@ -68,6 +73,10 @@ func probeMember(root *rewrite.Root, tree *scan.Tree, inos []uint64, found func(
 	for start := 0; start < len(inos); start += probeChunk {
 		var jobs []job
 		for _, ino := range inos[start:min(start+probeChunk, len(inos))] {
+			if leased[ino] {
+				found(ino)
+				continue
+			}
 			if i, ok := tree.Index(ino); ok {
 				jobs = append(jobs, job{tree.Path(i), ino})
 			}

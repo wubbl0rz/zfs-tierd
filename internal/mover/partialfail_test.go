@@ -5,8 +5,10 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"zfs-tierd/internal/rewrite"
@@ -183,5 +185,48 @@ func TestMoveBlindBatchCounts(t *testing.T) {
 		if o.Action != ActSkip || o.Reason != WhyUnchecked {
 			t.Errorf("%+v", o)
 		}
+	}
+}
+
+// leasedRewriter is the child for files another process holds a lease
+// on (in leased by path): their open fails with EAGAIN, the others are
+// rewritten.
+type leasedRewriter struct{ leased map[string]bool }
+
+func (l leasedRewriter) Run(_ context.Context, req rewrite.Request) ([]rewrite.Outcome, error) {
+	out := make([]rewrite.Outcome, len(req.Files))
+	for i, f := range req.Files {
+		out[i] = rewrite.Outcome{I: i, Done: true}
+		if l.leased[filepath.Join(req.Members[f.Member].Path, f.Rel)] {
+			out[i].Op, out[i].Errno = rewrite.OpOpen, syscall.EAGAIN
+		}
+	}
+	return out, nil
+}
+
+// A file whose open meets another process's lease (EAGAIN) is skipped as
+// open, like a writer, not failed or changed: the run goes on and the
+// other files move.
+func TestMoveLeasedIsOpen(t *testing.T) {
+	r := &scriptRunner{zdb: zdbAll(0)}
+	p := scriptPlan(t, 4096, 4, t.TempDir())
+	env, _ := scriptEnv(r)
+	env.Rewriter = leasedRewriter{map[string]bool{p.Abs(&p.Selection.Move[0]): true, p.Abs(&p.Selection.Move[2]): true}}
+	res, err := env.Move(context.Background(), p, scriptOpt(64<<20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != 0 || res.FailedFiles() != 0 || res.SkippedOpen != 2 || res.SkippedChanged != 0 || res.Moved.Files != 2 {
+		t.Fatalf("failed %d/%d open %d changed %d moved %+v", res.Failed, res.FailedFiles(), res.SkippedOpen, res.SkippedChanged, res.Moved)
+	}
+	if want := map[string]int{"open": 2}; !maps.Equal(res.SkippedBy, want) {
+		t.Errorf("skipped by %v, want %v", res.SkippedBy, want)
+	}
+	var got []string
+	for _, f := range res.Files {
+		got = append(got, string(f.Action)+" "+f.Reason)
+	}
+	if want := []string{"skip open", "moved ", "skip open", "moved "}; !slices.Equal(got, want) {
+		t.Errorf("files %q", got)
 	}
 }
