@@ -39,6 +39,8 @@ type Target struct {
 	// Until is when the keep entries of a move to the SSD expire
 	// (--until); zero: the move plus the dataset's min_age.
 	Until time.Time
+	// Pin: zfs-tierd pin, a move to the SSD whose entries never expire.
+	Pin bool
 }
 
 // TargetItem is one target: a file or directory of a tree member, or a
@@ -87,6 +89,13 @@ func (it TargetItem) covers(dataset, member string) bool {
 func (it TargetItem) Keep(until time.Time) KeepEntry {
 	return KeepEntry{Dataset: it.Dataset, Member: it.Member, GUID: it.GUID, Path: it.Arg, Rel: it.Rel, Inode: it.Ino,
 		Btime: it.Btime, IsDir: it.IsDir, Whole: it.Whole, Until: until}
+}
+
+// Pin returns the pin of the item (zfs-tierd pin).
+func (it TargetItem) Pin() KeepEntry {
+	e := it.Keep(time.Time{})
+	e.Pinned = true
+	return e
 }
 
 // marks returns the marks of the items that apply to member of dataset

@@ -62,7 +62,7 @@ While it moves, a progress line on a terminal shows the dataset
 Like a night: in windows, with a correction run afterwards.
 Pinned files are skipped; young files move (`min_age`, the size rules
 and the keep list do not apply). `--to hdd` removes its targets
-from the keep list.
+from the keep list, pins of [pin](pin.md) too (`pin removed`).
 
 ## To the SSD
 
@@ -93,8 +93,9 @@ It must lie in the future, at most 100 years ahead, and works only with
 `--to ssd`; anything else is a usage error before anything moves. A new
 `move --to ssd` of a target already kept replaces its entry, also with
 an earlier time; without `--until` the new entry ends after `min_age`.
-For files that stay on the SSD for good, use `rules.pinned` (see
-[config](config.md)).
+A pinned target keeps its pin (`already pinned: pin kept`). For files
+that stay on the SSD for good, use [pin](pin.md), or `rules.pinned`
+for patterns (see [config](config.md)).
 
 What does not fit below the SSD's data limit (less 5%, at least
 16M) or the quota is cut, with a warning; if nothing fits, move refuses

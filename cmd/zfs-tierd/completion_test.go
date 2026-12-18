@@ -73,7 +73,7 @@ var completionCases = []struct {
 	line string
 	want string
 }{
-	{"zfs-tierd ", "dataset config check status daemon run-once move explain recover completion help"},
+	{"zfs-tierd ", "dataset config check status daemon run-once move pin unpin pins explain recover completion help"},
 	{"zfs-tierd c", "config check completion"},
 	{"zfs-tierd d", "dataset daemon"},
 	{"zfs-tierd dataset ", "add remove"},

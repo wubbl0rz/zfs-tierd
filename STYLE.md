@@ -42,6 +42,7 @@ keeps the key's underscore. One header per concept (`TestTableHeaders`):
 - `SSD FILL`, `HDD FILL`: used of size with the share,
   `101M of 2.91G (3%)` (`ui.Fill`); the SSD's size is its data limit.
 - `STATUS`: how the row or run ended; `REASON`: why, per file.
+- `UNTIL`: when a keep entry ends, `pinned` for a pin.
 - `ALREADY`: files already where they should go.
 - `SMALL BLOCKS`: the `special_small_blocks` property now.
 - Config keys: `ENABLED`, `SSD_VALUE`, `MIN_AGE`, `PINNED`, `SNAPSHOT_SHARED`;

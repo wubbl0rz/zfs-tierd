@@ -63,8 +63,10 @@ type statusInfo struct {
 	windowFix map[string][]string
 	badNights []string
 	// kept is the keep list of move --to ssd, unexpired entries, by
-	// the time they go back to the HDDs.
-	kept []keptPath
+	// the time they go back to the HDDs; pinned the paths of the pins
+	// (zfs-tierd pin).
+	kept   []keptPath
+	pinned []string
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -222,26 +224,10 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		holder:  func(p string) (int, bool) { return runActive(log, p) },
 		mark:    readConfigMark,
 		places: func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
-			return keepPlaces(ctx, c, pool)
+			return mover.KeepPlaces(ctx, c, pool)
 		},
 		lockPath: lockPath,
 	}
-}
-
-// keepPlaces maps the dataset GUIDs of pool's filesystems to their
-// names and mountpoints.
-func keepPlaces(ctx context.Context, c *zfs.Client, pool string) (map[uint64]mover.KeepPlace, error) {
-	names, props, err := c.FilesystemProps(ctx, pool, "guid", "mountpoint")
-	if err != nil {
-		return nil, err
-	}
-	m := map[uint64]mover.KeepPlace{}
-	for _, n := range names {
-		if g, err := strconv.ParseUint(props[n]["guid"].Value, 10, 64); err == nil {
-			m[g] = mover.KeepPlace{Name: n, Mountpoint: props[n]["mountpoint"].Value}
-		}
-	}
-	return m, nil
 }
 
 // readSpace reads the state, the SSD and the HDDs of pool from one
@@ -407,7 +393,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	places := map[string]map[uint64]mover.KeepPlace{}
 	for _, e := range keep {
-		if e.Until.Before(now) {
+		if e.Expired(now) {
 			continue
 		}
 		if e.GUID != 0 && src.places != nil {
@@ -428,9 +414,14 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 				e = e.At(pl)
 			}
 		}
+		if e.Pinned {
+			si.pinned = append(si.pinned, e.Path)
+			continue
+		}
 		si.kept = append(si.kept, keptPath{path: e.Path, back: movesAt(cfg.Schedule, e.Until, now)})
 	}
 	slices.SortStableFunc(si.kept, func(a, b keptPath) int { return a.back.Compare(b.back) })
+	slices.Sort(si.pinned)
 	nights, bad, err := night.Store{Dir: cfg.StateDir}.All()
 	if err != nil {
 		si.errs = append(si.errs, err)
@@ -697,6 +688,9 @@ func (si *statusInfo) keptText() string {
 	return t
 }
 
+// pinnedMsg names the pins on the status screen and in the log.
+const pinnedMsg = "pinned on SSD"
+
 // keptMsg names the keep list on the status screen and in the log.
 const keptMsg = "kept on SSD"
 
@@ -869,6 +863,14 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	for _, p := range si.night {
 		kv = append(kv, [2]string{"unfinished night", p + ": corrected at the next run"})
 	}
+	if len(si.pinned) > 0 {
+		kv = append(kv, [2]string{pinnedMsg, ui.Plural(len(si.pinned), "path")})
+		if si.verbose {
+			for _, p := range si.pinned {
+				kv = append(kv, [2]string{"", p})
+			}
+		}
+	}
 	if len(si.kept) > 0 {
 		kv = append(kv, [2]string{keptMsg, si.keptText()})
 		if si.verbose {
@@ -1019,6 +1021,14 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	for _, p := range si.night {
 		log.Warn("unfinished night: corrected at the next run", "pool", p)
+	}
+	if n := len(si.pinned); n > 0 {
+		log.Info(pinnedMsg, "paths", n)
+		if si.verbose {
+			for _, p := range si.pinned {
+				log.Info(pinnedMsg, "path", p)
+			}
+		}
 	}
 	if n := len(si.kept); n > 0 {
 		key := "until"

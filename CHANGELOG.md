@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- New commands `pin`, `unpin` and `pins`: `pin PATH` moves files and
+  directories to the SSD now (like `move --to ssd`) and keeps them
+  there until `unpin PATH`, which moves nothing and leaves them to the
+  nightly rules. `pins` lists the pins and the paths kept by
+  `move --to ssd` with where their files were at the last run, and the
+  `rules.pinned` patterns; `--json` too. A pin is an entry of the keep
+  list without expiry (`"pinned": true`); lists written before load as
+  they were.
+- The nights skip pinned files with their own reason, `pinned on SSD`
+  (`pinned_on_ssd`); `status` shows `pinned on SSD:` apart from
+  `kept on SSD:` (`--json`: `pinned_on_ssd`), `explain` names the pin.
+- Runs that hold the mover lock (nights, `run-once`, emergency runs)
+  remove keep entries and pins whose file or directory is gone, or
+  whose filesystem is destroyed (`pinned path gone: pin removed`,
+  `kept path gone: entry removed`, INFO), and record the path after a
+  `mv` and where the files are.
+- `move --to ssd` of a pinned target keeps the pin; `move --to hdd`
+  removes it (`pin removed`).
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files
   next to the config and in `/run` and the commands with `--json`;

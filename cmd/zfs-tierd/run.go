@@ -506,6 +506,7 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	r.env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	r.env.Datasets = cfg.Datasets // one inventory per pool
 	r.env.StateDir, r.env.SaveOpen = cfg.StateDir, !dry && target == nil
+	r.env.PruneKeep = r.env.SaveOpen
 	r.env.Target = target
 	if target != nil {
 		r.env.Datasets = target.Datasets(cfg.Datasets)
@@ -592,6 +593,7 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 	}
 	showProgress(out, "")
 	r.env.LogPlan(ctx, p)
+	r.env.RefreshKeep(ctx, p)
 	return &planned{d: d, p: p, fl: fl, start: dsStart}
 }
 

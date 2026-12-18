@@ -7,6 +7,18 @@ are absolute.
 
 ## Unreleased
 
+### 📌 Pin files on the SSD
+
+```
+zfs-tierd pin /tank/data/db      # moves it to the SSD now, keeps it there
+zfs-tierd pins                   # what is pinned, and where its files are
+zfs-tierd unpin /tank/data/db    # the nightly runs move it by the rules again
+```
+
+No pattern needed for one file or directory; a pin follows `mv` and
+`zfs rename` and ends when the file is deleted. See
+[pin](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/pin.md).
+
 ## 0.1.0-beta.2 - 2026-12-18
 
 Since 0.1.0-beta.1: `status` shows what is where, `move --to ssd --until`,

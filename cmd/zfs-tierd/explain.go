@@ -613,7 +613,10 @@ func fileAttrs(v verdictOf) []any {
 	if e.Pinned != "" {
 		attrs = append(attrs, "pinned", e.Pinned)
 	}
-	if e.Kept != nil {
+	switch {
+	case e.Kept != nil && e.Kept.Pinned:
+		attrs = append(attrs, "pinned_by", e.Kept.Path)
+	case e.Kept != nil:
 		attrs = append(attrs, "kept_until", e.Kept.Until.Local().Format(logx.Minute))
 	}
 	if e.Shared > 0 {
@@ -643,7 +646,10 @@ func extraLines(e mover.Explained, now time.Time) [][2]string {
 			ls = append(ls, [2]string{"stays", fmt.Sprintf("%s shared with %s %s", ui.Bytes(e.Shared), what, e.SharedWith)})
 		}
 	}
-	if e.Kept != nil {
+	switch {
+	case e.Kept != nil && e.Kept.Pinned:
+		ls = append(ls, [2]string{"pinned on SSD", e.Kept.Path + " until zfs-tierd unpin"})
+	case e.Kept != nil:
 		ls = append(ls, [2]string{"kept on SSD", e.Kept.Path + " " + ui.Until(e.Kept.Until.Local(), now)})
 	}
 	return ls

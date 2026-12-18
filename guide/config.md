@@ -300,6 +300,9 @@ Patterns as in `.gitignore`, relative to the dataset's mountpoint:
 - `projects/current`: that file or directory, with everything below it;
 - `*`, `?`, `[a-z]`, `**` as usual; no leading `/` or `./`, no `!`.
 
+For single files and directories, [`zfs-tierd pin`](pin.md) needs no
+pattern; [`zfs-tierd pins`](pins.md) lists the patterns and the pins.
+
 Child filesystems match by their path below the dataset. Matching is
 case-insensitive on datasets with `casesensitivity` `insensitive` or
 `mixed`. Every run (and `check --full`) warns if a pattern with a `/`
