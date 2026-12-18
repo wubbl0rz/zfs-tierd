@@ -8,15 +8,30 @@
     Lightweight write-back SSD tiering for ZFS: new writes land on the special vdev, older data moves to the HDDs with zfs rewrite. Written in Go 🐹 (not in Rust 🦀). </p>
 </div>
 
-## ✨ What?
+## 🔧 Prerequisites
 
-**Experimental** until Proxmox VE ships OpenZFS 2.4.5. Works on OpenZFS 2.4.1+. HDD spin-down needs 2.4.5. Use at your own risk.
+Needs a pool with a special vdev, OpenZFS 2.4.1+ (2.4.5 for HDD spin-down) and root.
 
-For the brave: see [guide](./guide/README.md).
+**Experimental** until Proxmox VE ships OpenZFS 2.4.5
+
+## 👀 How it works
+
+Every night zfs-tierd moves older files from the SSD to the HDDs. A bit
+like the Unraid Mover (if you know it). But it stays inside ZFS and uses
+only ZFS features. No extra layer: no FUSE, no overlay, no copies. Paths
+stay the same. It is all plain ZFS.
+
+```
+writes ──▶ SSD (special vdev) ── every night ──▶ HDDs
+              ▲                                   │
+              └────────── move --to ssd ──────────┘
+```
+
+New files land on the SSD: the dataset gets `special_small_blocks=16M`. This means ZFS will put all its data and not only the metadata on the SSD. At night zfs-tierd moves older files to the HDDs via `zfs rewrite`.
+
+If the SSD fills up during the day (90% by default) then an emergency run moves files older than an hour until it is below 75%.
 
 ## 🚀 Quick start
-
-Needs a pool with a special vdev, OpenZFS 2.4.1+ and root.
 
 ### Install
 
@@ -34,7 +49,7 @@ zpool create -o ashift=12 -o autotrim=on \
 zfs create tank/data
 ```
 
-### Usage
+### Usage and Docs
 
 ```
 zfs-tierd dataset                     # what can be tiered
@@ -44,3 +59,5 @@ zfs-tierd run-once --dry-run          # what tonight would move
 zfs-tierd status                      # the next morning
 ```
 
+See [full guide](./guide/README.md).
+Settings live in one YAML file: see the [config guide](./guide/config.md).
