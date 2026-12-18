@@ -1,5 +1,8 @@
 <div align="center" width="100%">
-    <img src="./assets/zfscat.png" width="250" />
+    <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./assets/zfscat-dark.png" />
+        <img src="./assets/zfscat.png" width="250" alt="Two cats in a box" />
+    </picture>
 </div>
 
 <div align="center" width="100%">
