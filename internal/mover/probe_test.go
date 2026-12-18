@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 
 	"zfs-tierd/internal/rewrite"
@@ -12,12 +13,17 @@ import (
 
 // probeMember finds the files open for writing among many (more than one
 // chunk of paths, several workers): here every 7th file held open by
-// the test.
+// the test, and every 11th listed as leased (rewrite.Leased) counts as
+// open without a probe.
 func TestProbeMember(t *testing.T) {
 	dir := t.TempDir()
 	var held []string
+	var leasedNames []string
 	for i := range probeChunk + 100 {
 		n := filepath.Join(dir, "d"+string(rune('a'+i%5)), "f"+itoa(uint64(i)))
+		if i%11 == 0 && i%7 != 0 {
+			leasedNames = append(leasedNames, n)
+		}
 		if err := os.MkdirAll(filepath.Dir(n), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -46,8 +52,17 @@ func TestProbeMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
+	leased := map[uint64]bool{}
+	for _, n := range leasedNames {
+		st, err := os.Stat(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leased[st.Sys().(*syscall.Stat_t).Ino] = true
+	}
+	held = append(held, leasedNames...)
 	var found []string
-	if err := probeMember(root, tree, inos, func(ino uint64) {
+	if err := probeMember(root, tree, inos, leased, func(ino uint64) {
 		i, _ := tree.Index(ino)
 		found = append(found, filepath.Join(dir, tree.Path(i)))
 	}); err != nil {

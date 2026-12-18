@@ -112,6 +112,10 @@
   `move` or `dry-run` (hidden on a terminal); an emergency run logs
   only `emergency run started: ...`, no second `run started`.
 
+- A file another process holds a lease on (`F_SETLEASE`, Samba with
+  kernel oplocks) is skipped as `open` at once; before, each one cost
+  3 s, and a few made the watchdog fail the dataset for the night.
+
 ## 0.1.0-beta.1 - 2026-12-16
 
 - Every command that reads ZFS (`dataset`, `check`, `status`, `run-once`,

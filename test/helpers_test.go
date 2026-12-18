@@ -49,6 +49,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(idleEnv) != "" {
 		idle() // helper process of TestOpenFiles
 	}
+	if d := os.Getenv(leaseEnv); d != "" {
+		leaseHolder(d) // helper process of TestLeasedFiles
+	}
 	// Parallel tests on other pools: their windows are not foreign
 	// windows of this test (TestRecoverRenamedPool names its pool).
 	os.Setenv(zfs.OtherPoolsEnv, "")

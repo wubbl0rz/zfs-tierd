@@ -145,25 +145,39 @@ func fakeSync(t *testing.T, calls *[]physCall) *int {
 	return &n
 }
 
-// Another holder's lease (an NFSv4 delegation, Samba with kernel
-// oplocks) makes the open fail with EAGAIN while its break runs: the
-// child retries until the holder let go (here after 200 ms).
-func TestOpenWaitsForForeignLease(t *testing.T) {
+// Another holder's lease (a process, Samba with kernel oplocks, an
+// NFSv4 delegation) makes the open fail with EAGAIN: the child skips the
+// file at once and goes on; no wait may eat the batch's watchdog (the
+// holder may never let go).
+func TestOpenForeignLeaseFailsAtOnce(t *testing.T) {
 	root := t.TempDir()
-	p := filepath.Join(root, "f")
-	f := write(t, p)
-	h := openFd(t, p, unix.O_RDONLY)
-	if _, err := unix.FcntlInt(uintptr(h), unix.F_SETLEASE, unix.F_RDLCK); err != nil {
-		t.Fatal(err)
+	var files []File
+	for _, n := range []string{"l1", "l2", "free", "l3"} {
+		p := filepath.Join(root, n)
+		files = append(files, File{Rel: n, Ino: write(t, p)})
+		if n == "free" {
+			continue
+		}
+		h := openFd(t, p, unix.O_RDONLY)
+		if _, err := unix.FcntlInt(uintptr(h), unix.F_SETLEASE, unix.F_RDLCK); err != nil {
+			t.Fatal(err)
+		}
 	}
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		unix.FcntlInt(uintptr(h), unix.F_SETLEASE, unix.F_UNLCK)
-	}()
 	var calls []physCall
 	start := time.Now()
-	got := runChild(t, Request{Members: []Member{{Path: root}}, Files: []File{{Rel: "f", Ino: f}}}, fakeIoctl(&calls, nil))
-	if len(got) != 1 || got[0] != (Outcome{I: 0}) || len(calls) != 1 || time.Since(start) < 150*time.Millisecond {
-		t.Fatalf("outcomes %+v calls %+v after %v", got, calls, time.Since(start))
+	got := runChild(t, Request{Members: []Member{{Path: root}}, Files: files}, fakeIoctl(&calls, nil))
+	took := time.Since(start)
+	leased := Outcome{Op: OpOpen, Errno: unix.EAGAIN}
+	want := []Outcome{leased, leased, {}, leased}
+	for i := range want {
+		want[i].I = i
+	}
+	if len(got) != len(want) || len(calls) != 1 || took > time.Second {
+		t.Fatalf("outcomes %+v calls %d after %v", got, len(calls), took)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("file %d: %+v, want %+v", i, got[i], want[i])
+		}
 	}
 }
