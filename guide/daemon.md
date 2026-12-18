@@ -73,9 +73,10 @@ ends in `config invalid: previous config in use`, and
 ## Without a valid config or datasets
 
 With a broken or missing config, or `datasets: []` (the package
-default), the daemon only closes crashed windows. Fix the config or
-run `zfs-tierd dataset add DATASET`; the daemon starts tiering within a
-minute.
+default), the daemon only closes crashed windows. Without datasets it
+warns `no datasets configured: tiering is off` at its start and at
+every reload. Fix the config or run `zfs-tierd dataset add DATASET`;
+the daemon starts tiering within a minute.
 
 Killed for lack of memory: zfs-tierd needs about 0.3 GB RAM per million
 files in the tiered datasets of all pools together (0.55 GB the first

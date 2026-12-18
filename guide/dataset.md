@@ -232,7 +232,7 @@ zfs-tierd dataset
 zfs-tierd dataset --json | jq -r '.can_be_added[] | select(.status == "ready") | .dataset'
 zfs-tierd dataset add tank/data
 zfs-tierd dataset add --yes tank/vm   # also set special_small_blocks
-zfs-tierd dataset add /tank/media   # by its mountpoint
+zfs-tierd dataset add /tank/media     # by its mountpoint
 zfs-tierd dataset remove tank/old
 zfs-tierd --config /etc/zfs-tierd/config.yaml dataset add tank/data
 ```
@@ -249,6 +249,7 @@ zfs-tierd --config /etc/zfs-tierd/config.yaml dataset add tank/data
   dataset, the answer was no, or an error; the config stays as it was.
 - 2: usage error, a question without a terminal (pass `--yes`), or a
   start inside a container.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 

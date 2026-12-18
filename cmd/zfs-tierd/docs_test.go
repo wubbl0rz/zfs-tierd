@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"zfs-tierd/internal/config"
@@ -467,5 +468,97 @@ func TestFlagWordsSame(t *testing.T) {
 				t.Errorf("--%s: placeholder %q not in upper case", f.name, f.arg)
 			}
 		}
+	}
+}
+
+// The overview page names every command that takes --json, and each
+// such command's page has a JSON section.
+func TestJSONCommandsListed(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(guideDir, overviewPage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bullet string
+	for _, p := range strings.Split(string(b), "\n- ") {
+		if strings.HasPrefix(p, "`--json`") {
+			bullet = p
+		}
+	}
+	if bullet == "" {
+		t.Fatalf("%s: no list item starting with `--json`", overviewPage)
+	}
+	for _, c := range allCommands() {
+		if !slices.Contains(c.flags, flagJSON) {
+			continue
+		}
+		if !strings.Contains(bullet, "`"+c.fullName()) {
+			t.Errorf("%s: the `--json` item does not name %s", overviewPage, c.fullName())
+		}
+		page, err := os.ReadFile(filepath.Join(guideDir, c.root().name+".md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(page), "\n## JSON\n") {
+			t.Errorf("%s.md: no section JSON for %s --json", c.root().name, c.fullName())
+		}
+	}
+}
+
+// exampleArgs returns the arguments of a zfs-tierd example line,
+// without the program, a "# note", a pipe or a redirection; ok is false
+// for a line that does not run zfs-tierd.
+func exampleArgs(line string) (args []string, ok bool) {
+	line, _, _ = strings.Cut(line, "#")
+	fs := strings.Fields(line)
+	if len(fs) == 0 || fs[0] != "zfs-tierd" {
+		return nil, false
+	}
+	for _, f := range fs[1:] {
+		if f == "|" || strings.HasPrefix(f, ">") {
+			break
+		}
+		args = append(args, strings.Trim(f, `"'`))
+	}
+	return args, true
+}
+
+// Every example of the help and of the Examples section of the guide
+// pages is a valid command line: no usage error.
+func TestExamplesParse(t *testing.T) {
+	var lines []string
+	for _, c := range allCommands() {
+		lines = append(lines, c.examples...)
+	}
+	for _, p := range docPages() {
+		b, err := os.ReadFile(filepath.Join(guideDir, p.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ex, ok := strings.Cut(string(b), "\n## Examples\n")
+		if !ok {
+			continue
+		}
+		ex, _, _ = strings.Cut(ex, "\n## ")
+		lines = append(lines, strings.Split(ex, "\n")...)
+	}
+	n := 0
+	for _, l := range lines {
+		args, ok := exampleArgs(l)
+		if !ok {
+			continue
+		}
+		n++
+		for i := range args {
+			// A date of --until must lie ahead: the example stays valid.
+			if _, err := time.Parse(time.DateOnly, args[i]); err == nil && i > 0 && args[i-1] == "--until" {
+				args[i] = time.Now().AddDate(0, 1, 0).Format(time.DateOnly)
+			}
+		}
+		if _, code, done, _, errs := parse(args...); done && code != 0 {
+			t.Errorf("example %q: exit %d: %s", l, code, strings.SplitN(errs, "\n", 2)[0])
+		}
+	}
+	if n < 20 {
+		t.Errorf("only %d examples found", n)
 	}
 }

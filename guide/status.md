@@ -345,7 +345,9 @@ signal), stdout stays empty; the exit status is the same as without
 
 The history (`runs.jsonl` in the state directory) keeps the last 200
 runs of `run-once` and the daemon, emergency runs included, for up to
-90 days.
+90 days. `--days N` lists those of the last N days in a table:
+`STARTED`, `KIND` (with the pools), `FILES` and `SIZE` moved,
+`SKIPPED`, `ERRORS` and the result as `STATUS`.
 
 - `ok`: every dataset done.
 - `stopped`: a signal or the end of the schedule cut it short;
@@ -380,6 +382,7 @@ Nothing.
   cannot be read (SUSPENDED …), or ZFS is missing, not loaded or too
   old.
 - 2: usage error, or a start inside a container.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 

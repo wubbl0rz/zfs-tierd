@@ -191,7 +191,7 @@ without a terminal, pass --yes.`,
 				examples: []string{
 					"zfs-tierd dataset add tank/data",
 					"zfs-tierd dataset add --yes tank/vm   # also set special_small_blocks",
-					"zfs-tierd dataset add /tank/media   # by its mountpoint",
+					"zfs-tierd dataset add /tank/media     # by its mountpoint",
 				},
 			},
 			{

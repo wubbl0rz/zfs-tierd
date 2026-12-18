@@ -99,6 +99,9 @@ systemctl enable --now zfs-tierd
 - On a terminal: tables and readable lines, warnings and errors on
   stderr. Under systemd and with `--log-format text` or `json`: log
   records.
+- `--json` of `dataset`, `config`, `check`, `status`, `explain` and
+  `run-once --dry-run`: one JSON document on stdout for scripts; each
+  page describes its fields.
 - Every line a run logs names the run: `run=night` (the daemon's
   nightly run), `run=emergency`, `run=manual` (`run-once`),
   `run=move` or `run=dry-run`. A command on a terminal leaves it out.
@@ -109,12 +112,17 @@ systemctl enable --now zfs-tierd
 
 - `config.yaml`: next to the binary unless the build set another
   default (`zfs-tierd --help` shows it); `--config PATH`.
+- Next to the config, only while a command changes it:
+  `.config.yaml.lock`, `.config.yaml.edit.lock` and the copy
+  `config.edit-*.yaml` of `config edit`.
 - The state directory (`--state-dir DIR`), next to the binary by
-  default: `pool-health.json`, `night-POOL.jsonl`, `open-files.json`,
-  `keep.json`, `emergency.json`, `runs.jsonl`, `problems.json`,
-  `problems-dry-run.json`.
+  default: `pool-health.json`, `night-POOL.jsonl`, `pending.json`,
+  `open-files.json`, `keep.json`, `emergency.json`, `runs.jsonl`,
+  `problems.json`, `problems-dry-run.json`.
   `--config` alone does not move it.
-- `/run/zfs-tierd.lock` (mover) and `/run/zfs-tierd-daemon.lock`.
+- `/run/zfs-tierd.lock` (mover), `/run/zfs-tierd-daemon.lock` and,
+  while the daemon's config is invalid,
+  `/run/zfs-tierd-config-invalid.json`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
 
 The config and the state directory must belong to root and not be
@@ -135,8 +143,9 @@ writable by others; otherwise every command refuses them
   was answered with no.
 - 2: usage error, a question without a terminal, or a start inside a
   container.
-- 130 or 143: stopped by SIGINT or SIGTERM, also if an error was
-  logged before.
+- 129, 130 or 143: stopped by SIGHUP (the terminal or SSH connection
+  closed), SIGINT or SIGTERM, also if an error was logged before; not
+  `daemon`, `completion` and `help`.
 
 ## See also
 

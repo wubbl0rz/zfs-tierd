@@ -275,3 +275,76 @@ echo "${COMPREPLY[*]}"`, completionFile(t, "bash"), dir+"/")
 		}
 	}
 }
+
+// tableCompletionCases are completion cases made from the command table:
+// the flags of every command and subcommand, the values of every flag
+// with a word list, the subcommands, and the word-list arguments. A new
+// command or flag is covered without a hand-written case.
+func tableCompletionCases() []struct{ line, want string } {
+	var cs []struct{ line, want string }
+	add := func(line, want string) { cs = append(cs, struct{ line, want string }{line, want}) }
+	isWords := func(v string) bool {
+		return v != "" && !slices.Contains([]string{"file", "dir", "dataset", "setkey"}, v)
+	}
+	for _, c := range allCommands() {
+		cmd := "zfs-tierd " + c.fullName() + " "
+		add(cmd+"--", longNames(c.flags)+" "+longNames(globalFlags))
+		for _, f := range append(slices.Clone(c.flags), globalFlags...) {
+			if isWords(f.values) {
+				add(cmd+"--"+f.name+" ", f.values)
+			}
+		}
+		switch {
+		case len(c.subs) > 0:
+			add(cmd, c.subNames())
+		case isWords(c.values):
+			add(cmd, c.values)
+		case c.values == "dataset":
+			add(cmd, "tank/a tank/b")
+		case c.values == "setkey":
+			add(cmd, "tank/a tank/b "+setKeyWords())
+		}
+	}
+	return cs
+}
+
+// TestCompletionFromTable: bash and fish complete every command's flags,
+// every flag value and argument of the command table.
+func TestCompletionFromTable(t *testing.T) {
+	cases := tableCompletionCases()
+	if _, err := exec.LookPath("bash"); err == nil {
+		script := completionFile(t, "bash")
+		for _, tc := range cases {
+			words := strings.Split(tc.line, " ")
+			var quoted []string
+			for _, w := range words {
+				quoted = append(quoted, "'"+w+"'")
+			}
+			prog := fmt.Sprintf("source %q\nCOMP_WORDS=(%s)\nCOMP_CWORD=%d\n_zfs_tierd\necho \"${COMPREPLY[*]}\"",
+				script, strings.Join(quoted, " "), len(words)-1)
+			cmd := exec.Command("bash", "--norc", "--noprofile", "-c", prog)
+			cmd.Env = append(os.Environ(), "PATH="+fakeZFS(t))
+			out, err := cmd.CombinedOutput()
+			if err != nil || !sameSet(string(out), tc.want) {
+				t.Errorf("bash %q: got %q (err %v), want %q", tc.line, out, err, tc.want)
+			}
+		}
+	}
+	if _, err := exec.LookPath("fish"); err == nil {
+		script := completionFile(t, "fish")
+		for _, tc := range cases {
+			cmd := exec.Command("fish", "--no-config", "-c", fmt.Sprintf("source %s; complete -C %s", fishQuote(script), fishQuote(tc.line)))
+			cmd.Env = append(os.Environ(), "PATH="+fakeZFS(t))
+			out, err := cmd.CombinedOutput()
+			var got []string
+			for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				if c, _, _ := strings.Cut(l, "\t"); c != "" {
+					got = append(got, c)
+				}
+			}
+			if err != nil || !sameSet(strings.Join(got, " "), tc.want) {
+				t.Errorf("fish %q: got %q (err %v), want %q", tc.line, got, err, tc.want)
+			}
+		}
+	}
+}

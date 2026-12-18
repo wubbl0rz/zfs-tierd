@@ -213,8 +213,8 @@ HDDs; `problems.json` its warnings and errors.
 - 1: a dataset could not be processed or planned, a `zfs rewrite`
   failed, or the config cannot be read.
 - 2: usage error or a start inside a container.
-- 130 or 143: stopped by SIGINT or SIGTERM after closing the window,
-  also if an error was logged before (the log has it).
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM after closing
+  the window, also if an error was logged before (the log has it).
 
 ## See also
 
