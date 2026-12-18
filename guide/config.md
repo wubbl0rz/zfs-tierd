@@ -37,6 +37,55 @@ The options are described under Options below.
 Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `--allow-unsafe-paths`, `--version`; see [zfs-tierd](README.md).
 <!-- END GENERATED flags -->
 
+## The file
+
+One YAML file: `config.yaml` next to the binary, or the path the build
+set (the Debian package: `/etc/zfs-tierd/config.yaml`). `zfs-tierd
+config` shows the path in use; `--config PATH` names another.
+
+The global options come first, the datasets last. `dataset add` and
+`dataset remove` change the `datasets` list; `config edit` and `config
+set` change the rest. Each option has a one-line comment in the file and
+is described under Options below. The layout, without the comments:
+
+<!-- BEGIN GENERATED file: go test ./cmd/zfs-tierd -run TestGuides -update -->
+```yaml
+schedule: "02:00-06:00"
+
+batch:
+  max_bytes: 512M
+  max_seconds: 5
+  max_open_ratio: 0.5
+
+emergency:
+  enabled: true
+  start_at: 90%
+  stop_at: 75%
+  min_age: 1h
+  cooldown: 2h
+
+rewrite_flags:
+  physical: auto
+  skip_cloned: auto
+
+hooks:
+  before: ""
+  after: ""
+  timeout: 60s
+
+datasets:
+  - name: tank/data
+    enabled: true
+    ssd_value: 16M
+    rules:
+      min_age: 24h
+      min_size: 0
+      max_size: 0
+      pinned: ["*.tmp", "*.part"]
+      snapshot_shared: move
+```
+<!-- END GENERATED file -->
+
 ## The overview
 
 - the config's path;
