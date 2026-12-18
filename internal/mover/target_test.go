@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/scan"
@@ -384,6 +385,17 @@ func TestResolveTargets(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", arg, te, want)
 		}
 	}
+	// Anyone who can make a symlink chooses its target: no raw control
+	// character may reach root's terminal through the error.
+	evil := "x\x1b[2J\x1b]0;owned\a\nerror: fake line"
+	os.Symlink(evil, filepath.Join(root, "evil"))
+	os.Symlink(evil, filepath.Join(root, "dir/e\x1b[2Jvil"))
+	for _, arg := range []string{filepath.Join(root, "evil"), filepath.Join(root, "dir/e\x1b[2Jvil/f")} {
+		_, err := res.Path(ctx, arg)
+		if err == nil || strings.ContainsFunc(err.Error(), unicode.IsControl) || !strings.Contains(err.Error(), `\x1b[2J`) {
+			t.Errorf("%q: %q", arg, err)
+		}
+	}
 	// move names its own direction in the fix.
 	res.To = ToHDD
 	var te *TargetError
@@ -423,6 +435,32 @@ func inodeOf(t *testing.T, p string) uint64 {
 }
 
 func slogTo(w io.Writer) *slog.Logger { return slog.New(slog.NewTextHandler(w, nil)) }
+
+// A move --to ssd stopped by a signal during its rewrites reports the
+// stop like a move to the HDDs: the row says "stopped", not "done".
+func TestMoveToSSDInterrupted(t *testing.T) {
+	p, ino := correctPlan(t, config.Rules{}, map[string]int{"a.bin": M, "b.bin": M})
+	f := p.Members[0].Tree.Files()
+	for _, n := range []string{"a.bin", "b.bin"} {
+		c := candidate(f[ino[n]], []zfs.Extent{hdd(0, M)})
+		c.Why = WhyToSSD
+		p.Selection.Correct = append(p.Selection.Correct, c)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	r := &scriptRunner{rewrite: func([]string) error {
+		cancel(errors.New("terminated signal received"))
+		return nil
+	}}
+	env, logs := scriptEnv(r)
+	env.Now = time.Now
+	opt := scriptOpt(64 << 20)
+	opt.ToSSD = true
+	opt.Night.Dir = t.TempDir()
+	res, err := env.Move(ctx, p, opt)
+	if err != nil || res.Stopped != "interrupted" || res.Corrected.Files == 2 {
+		t.Errorf("err %v stopped %q corrected %+v\n%s", err, res.Stopped, res.Corrected, logs)
+	}
+}
 
 // move --to ssd runs through the correction run of Env.Move: no
 // window is opened, no night state written, the ranges are rewritten in

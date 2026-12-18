@@ -21,6 +21,7 @@ import (
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/runlog"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
@@ -74,10 +75,12 @@ type poolStatus struct {
 	sp   mover.Special
 	// hddUsed and hddSize are those of the normal vdevs.
 	hddUsed, hddSize uint64
-	err              error
-	trend            emergency.Trend
-	hasTrend         bool
-	emergency        []emergency.Run // within emergencyDays, oldest first
+	// state is the pool's state (ONLINE, SUSPENDED …; "": unknown).
+	state     string
+	err       error
+	trend     emergency.Trend
+	hasTrend  bool
+	emergency []emergency.Run // within emergencyDays, oldest first
 }
 
 // datasetPlaced is an enabled dataset and where its data was after the
@@ -89,10 +92,11 @@ type datasetPlaced struct {
 	at      time.Time
 }
 
-// poolSpace is what status reads of a pool's vdevs.
+// poolSpace is what status reads of a pool's vdevs, and its state.
 type poolSpace struct {
 	ssd              mover.Special
 	hddUsed, hddSize uint64
+	state            string
 }
 
 // keptPath is one entry of the keep list: the path moved to the SSD by
@@ -218,13 +222,22 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 	}
 }
 
-// readSpace reads the SSD and the HDDs of pool from zpool status.
+// readSpace reads the state, the SSD and the HDDs of pool from one
+// `zpool status -j`: it answers at once also for a SUSPENDED pool.
 func readSpace(ctx context.Context, c *zfs.Client, pool string) (poolSpace, error) {
-	vs, err := c.PoolVdevs(ctx, pool)
+	js, err := c.R.Run(ctx, "zpool", "status", "-j", "--json-int", pool)
 	if err != nil {
 		return poolSpace{}, err
 	}
-	sp := poolSpace{ssd: mover.SpecialOf(vs, mover.ReservePct(moduleParam))}
+	var sp poolSpace
+	if h, err := zfs.ParsePoolHealth(js, pool); err == nil {
+		sp.state = h.State
+	}
+	vs, err := zfs.ParseStatusJSON(js, pool)
+	if err != nil {
+		return sp, err
+	}
+	sp.ssd = mover.SpecialOf(vs, mover.ReservePct(moduleParam))
 	sp.hddUsed, sp.hddSize = zfs.NormalSpace(vs)
 	return sp, nil
 }
@@ -241,15 +254,21 @@ func statusWith(ctx context.Context, log *slog.Logger, out *ui.Out, cfg *config.
 	return statusExit(log, si)
 }
 
-// statusExit logs the state files that could not be read: exit 1.
+// statusExit logs the state files that could not be read: exit 1, also
+// for a pool whose datasets cannot be read (SUSPENDED …), like recover.
 func statusExit(log *slog.Logger, si *statusInfo) int {
 	for _, err := range si.errs {
 		log.Error("cannot read the state", "err", err)
 	}
-	if len(si.errs) > 0 {
+	if len(si.errs) > 0 || si.unreachable() {
 		return 1
 	}
 	return 0
+}
+
+// unreachable: a pool's datasets cannot be read.
+func (si *statusInfo) unreachable() bool {
+	return slices.ContainsFunc(si.pools, func(ps poolStatus) bool { return ps.unreachable() != nil })
 }
 
 // statusPools returns the pools of the datasets of cfg, in config order.
@@ -279,7 +298,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		ps := poolStatus{pool: pool}
 		var sp poolSpace
 		sp, ps.err = src.space(ctx, pool)
-		ps.sp, ps.hddUsed, ps.hddSize = sp.ssd, sp.hddUsed, sp.hddSize
+		ps.sp, ps.hddUsed, ps.hddSize, ps.state = sp.ssd, sp.hddUsed, sp.hddSize, sp.state
 		ps.trend, ps.hasTrend = st.Trend(pool)
 		ps.emergency = st.Recent(pool, now, time.Duration(si.emergencyDays)*24*time.Hour)
 		si.pools = append(si.pools, ps)
@@ -344,7 +363,12 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		si.windows = append(si.windows, w.Dataset)
 	}
 	si.windowFix = windowFix(ctx, src, cfg, ws)
-	for _, pool := range statusPools(cfg) {
+	for _, ps := range si.pools {
+		if ps.unreachable() != nil {
+			// zfs get fails on it or leaves it out; its line says so.
+			continue
+		}
+		pool := ps.pool
 		ms, err := src.markers(ctx, pool)
 		if err != nil {
 			log.Warn("cannot list correction markers", "pool", pool, "err", err)
@@ -378,6 +402,21 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	return si
 }
+
+// unreachable is the pool when its datasets cannot be read (SUSPENDED,
+// FAULTED …: zfs get leaves it out, so its windows are unknown), nil
+// otherwise. A pool that is not imported shows as unknown fill.
+func (ps poolStatus) unreachable() *zfs.UnreachablePool {
+	switch ps.state {
+	case "", "ONLINE", "DEGRADED":
+		return nil
+	}
+	return &zfs.UnreachablePool{Pool: ps.pool, State: ps.state}
+}
+
+// unreachableFix is the fix of an unreachable pool, as check and the
+// health gate give it.
+func unreachableFix(pool string) string { return "zpool status -v " + shell.Quote(pool) }
 
 // fillText is "101M of 2.91G (3%)" of the data limit, "no SSD"
 // without a special vdev.
@@ -630,29 +669,29 @@ func (si *statusInfo) oneProblem() bool {
 }
 
 // problemsText is the problems line, "1 warning, run of Thu 17 Dec
-// 02:00"; with exactly one problem its message without the error. fix
-// is the line below: that problem's own fix, else problemsFix ("" if
-// no message was kept). text is "" if the last run had none.
-func (si *statusInfo) problemsText() (text, fix string) {
+// 02:00"; with exactly one problem its message without the error. fixes
+// are the lines below: that problem's own fixes, else problemsFix (none
+// if no message was kept). text is "" if the last run had none.
+func (si *statusInfo) problemsText() (text string, fixes []string) {
 	p := si.problems
 	if p == nil || p.None() {
-		return "", ""
+		return "", nil
 	}
 	text = problemCounts(p)
 	if len(p.List) > 0 {
-		fix = problemsFix
+		fixes = []string{problemsFix}
 	}
 	if si.oneProblem() {
 		text = p.List[0].Message
-		if p.List[0].Fix != "" {
-			fix = p.List[0].Fix
+		if len(p.List[0].Fixes) > 0 {
+			fixes = p.List[0].Fixes
 		}
 	}
 	run := "run"
 	if p.Kind == runlog.KindDryRun {
 		run = "dry run"
 	}
-	return fmt.Sprintf("%s, %s of %s", text, run, ui.WhenAt(p.Started, si.now)), fix
+	return fmt.Sprintf("%s, %s of %s", text, run, ui.WhenAt(p.Started, si.now)), fixes
 }
 
 // problemCounts is "1 error, 2 warnings".
@@ -729,24 +768,30 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	if si.runActive {
 		run += fmt.Sprintf(", run in progress (pid %d)", si.runPID)
 	}
-	kv := [][2]string{{"last run", last}}
-	if p, pfix := si.problemsText(); p != "" {
+	var kv [][2]string
+	for _, ps := range si.pools {
+		if u := ps.unreachable(); u != nil {
+			kv = append(kv, [2]string{"pool", strings.TrimPrefix(u.Msg(), "pool ")}, [2]string{fixKey, unreachableFix(ps.pool)})
+		}
+	}
+	kv = append(kv, [2]string{"last run", last})
+	if p, pfixes := si.problemsText(); p != "" {
 		kv = append(kv, [2]string{"problems", p})
 		switch l := si.problems.List; {
 		case !si.verbose:
-			if pfix != "" {
-				kv = append(kv, [2]string{fixKey, pfix})
+			for _, f := range pfixes {
+				kv = append(kv, [2]string{fixKey, f})
 			}
 		case si.oneProblem() && l[0].Err == "":
-			if l[0].Fix != "" {
-				kv = append(kv, [2]string{fixKey, l[0].Fix})
+			for _, f := range l[0].Fixes {
+				kv = append(kv, [2]string{fixKey, f})
 			}
 		default:
-			// Every message with its own fix below it.
+			// Every message with its own fixes below it.
 			for _, m := range l {
 				kv = append(kv, [2]string{"", m.Text()})
-				if m.Fix != "" {
-					kv = append(kv, [2]string{"", "  " + m.Fix})
+				for _, f := range m.Fixes {
+					kv = append(kv, [2]string{"", "  " + f})
 				}
 			}
 		}
@@ -854,6 +899,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 				"last_emergency_outcome", ps.emergency[n-1].Outcome)
 		}
 		log.Info("SSD fill", attrs...)
+		if u := ps.unreachable(); u != nil {
+			log.Warn(u.Msg(), "pool", ps.pool, "state", ps.state, "fix", unreachableFix(ps.pool))
+		}
 	}
 	if f := si.forecastText(); f != "" {
 		log.Info(forecastMsg, "forecast", f)
@@ -871,12 +919,19 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		log.Info("last run", runAttrs(*si.last)...)
 	}
 	if p := si.problems; p != nil && !p.None() {
-		_, fix := si.problemsText()
-		log.Warn("problems in the last run", "kind", p.Kind, "started", p.Started.Format(logx.Minute),
-			"warnings", p.Warnings, "errors", p.Errors, "fix", fix)
+		_, fixes := si.problemsText()
+		attrs := []any{"kind", p.Kind, "started", p.Started.Format(logx.Minute), "warnings", p.Warnings, "errors", p.Errors}
+		for _, f := range fixes {
+			attrs = append(attrs, "fix", f)
+		}
+		log.Warn("problems in the last run", attrs...)
 		if si.verbose {
 			for _, m := range p.List {
-				log.Warn("problem", "level", m.Level, "message", m.Text())
+				attrs := []any{"level", m.Level, "message", m.Text()}
+				for _, f := range m.Fixes {
+					attrs = append(attrs, "fix", f)
+				}
+				log.Warn("problem", attrs...)
 			}
 		}
 	}

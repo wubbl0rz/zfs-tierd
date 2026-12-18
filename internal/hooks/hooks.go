@@ -282,11 +282,14 @@ func (c Counter) Handle(ctx context.Context, r slog.Record) error {
 	return c.Handler.Handle(ctx, r)
 }
 
-// keep adds the message of r, "DATASET: MSG", its error and fix.
+// keep adds the message of r, "DATASET: MSG", its error and every fix.
 func (c Counter) keep(r slog.Record) {
 	attrs := map[string]string{}
+	var fixes []string
 	add := func(a slog.Attr) bool {
-		if _, ok := attrs[a.Key]; !ok {
+		if a.Key == "fix" {
+			fixes = append(fixes, a.Value.String())
+		} else if _, ok := attrs[a.Key]; !ok {
 			attrs[a.Key] = a.Value.String()
 		}
 		return true
@@ -295,7 +298,7 @@ func (c Counter) keep(r slog.Record) {
 	for _, a := range c.attrs {
 		add(a)
 	}
-	p := runlog.Problem{Level: "warn", Message: r.Message, Err: attrs["err"], Fix: attrs["fix"]}
+	p := runlog.Problem{Level: "warn", Message: r.Message, Err: attrs["err"], Fixes: fixes}
 	if r.Level >= slog.LevelError {
 		p.Level = "error"
 	}
@@ -307,7 +310,7 @@ func (c Counter) keep(r slog.Record) {
 	}
 	c.n.mu.Lock()
 	defer c.n.mu.Unlock()
-	if len(c.n.list) < runlog.MaxProblems && !slices.Contains(c.n.list, p) {
+	if len(c.n.list) < runlog.MaxProblems && !slices.ContainsFunc(c.n.list, p.Equal) {
 		c.n.list = append(c.n.list, p)
 	}
 }

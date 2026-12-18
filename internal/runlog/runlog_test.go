@@ -3,6 +3,7 @@ package runlog
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,14 +180,24 @@ func TestProblems(t *testing.T) {
 		t.Errorf("none: %+v, %v", p, err)
 	}
 	want := Problems{Kind: KindDryRun, Started: time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC), Warnings: 2, Errors: 1,
-		List: []Problem{{Level: "error", Message: "tank: cannot read", Err: "boom", Fix: "zfs-tierd check"}}}
+		List: []Problem{{Level: "error", Message: "tank: cannot read", Err: "boom", Fixes: []string{"zfs get x", "zfs set x"}}}}
 	if err := SaveProblems(dir, want); err != nil {
 		t.Fatal(err)
 	}
 	p, err := LoadProblems(dir)
 	if err != nil || p == nil || p.Kind != want.Kind || !p.Started.Equal(want.Started) || p.Warnings != 2 || p.Errors != 1 ||
-		len(p.List) != 1 || p.List[0] != want.List[0] || p.List[0].Text() != "tank: cannot read: boom" {
+		len(p.List) != 1 || !p.List[0].Equal(want.List[0]) || p.List[0].Text() != "tank: cannot read: boom" {
 		t.Errorf("got %+v, err %v", p, err)
+	}
+	// A record with a single "fix" (before fixes became a list) loads.
+	old := `{"kind":"night","started":"2026-12-17T02:00:00Z","warnings":1,"errors":0,` +
+		`"problems":[{"level":"warn","message":"tank/x: open window","fix":"zfs-tierd recover"},{"level":"warn","message":"plain"}]}`
+	if err := os.WriteFile(filepath.Join(dir, ProblemsFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err = LoadProblems(dir)
+	if err != nil || len(p.List) != 2 || !slices.Equal(p.List[0].Fixes, []string{"zfs-tierd recover"}) || p.List[1].Fixes != nil {
+		t.Errorf("old record: %+v, %v", p, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ProblemsFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

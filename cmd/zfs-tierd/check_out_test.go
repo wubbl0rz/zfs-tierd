@@ -53,6 +53,24 @@ files not scanned
 	}
 }
 
+// A finding may carry a path or a tool's output: no control character
+// reaches the terminal raw, in the text, the scope or a fix.
+func TestPrintCheckEscapes(t *testing.T) {
+	evil := "d\x1b[2J\r\nerror: fake"
+	r := &check.Report{Findings: []check.Finding{
+		{Level: slog.LevelWarn, Scope: "tank/" + evil, Msg: "cannot read " + evil, Attrs: []any{"err", evil},
+			Fix: []string{"ls " + evil}},
+	}}
+	var buf bytes.Buffer
+	printCheck(ui.New(&buf, &buf, false, false, false), r)
+	want := `tank/d\x1b[2J\r\nerror: fake: cannot read d\x1b[2J\r\nerror: fake: d\x1b[2J\r\nerror: fake
+  ls d\x1b[2J\r\nerror: fake
+`
+	if !strings.Contains(buf.String(), want) || strings.ContainsAny(buf.String(), "\x1b\r") {
+		t.Errorf("got:\n%q", buf.String())
+	}
+}
+
 func TestPrintCheckEarlyError(t *testing.T) {
 	r := &check.Report{Findings: []check.Finding{
 		{Level: slog.LevelError, Msg: "cannot determine ZFS version", Attrs: []any{"err", "exec: zfs not found"}},

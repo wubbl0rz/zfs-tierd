@@ -173,13 +173,15 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	if makeOverview(target, plans).bytes == 0 {
 		// Nothing to rewrite: no question, only the keep list (a target
 		// already on the SSD is kept there all the same).
+		keepCode := 0
 		for _, pd := range plans {
-			updateKeep(log, cfg, target, pd, false, time.Now())
+			keepCode = max(keepCode, updateKeep(log, cfg, target, pd, false, time.Now(), a))
 		}
 		if out != nil {
 			out.Println("nothing to move")
 		}
-		return max(pendingCode, r.finish(ctx, pendingCode, ""))
+		prior := max(pendingCode, keepCode)
+		return max(prior, r.finish(ctx, prior, ""))
 	}
 	if out != nil {
 		r.rep = newReport(out, cfg, true)
@@ -197,6 +199,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	for _, pd := range plans {
 		r.total.set(pd.d.Name, planBytes(target, pd), false)
 	}
+	keepCode := 0
 	for _, pd := range plans {
 		if ctx.Err() != nil {
 			r.total.end(pd.d.Name, 0)
@@ -207,9 +210,10 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			return 1
 		}
 		full = full || r.lastFull
-		updateKeep(log, cfg, target, pd, r.lastFull, time.Now())
+		keepCode = max(keepCode, updateKeep(log, cfg, target, pd, r.lastFull, time.Now(), a))
 	}
-	code = max(pendingCode, r.finish(ctx, pendingCode, ""))
+	prior := max(pendingCode, keepCode)
+	code = max(prior, r.finish(ctx, prior, ""))
 	if full {
 		// Like a move refused up front: nothing fitted.
 		code = max(code, 1)
@@ -282,18 +286,23 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 		return 0, true
 	}
 	// The question needs a terminal; --yes answers it.
-	fix := "zfs-tierd move --yes --to " + string(a.to)
+	log.Error("move needs a terminal to ask", "fix", moveCommand(a))
+	return 2, false
+}
+
+// moveCommand is the command line of the move a with --yes.
+func moveCommand(a moveArgs) string {
+	cmd := "zfs-tierd move --yes --to " + string(a.to)
 	if a.dataset != "" {
-		fix += " --dataset " + shell.Quote(a.dataset)
+		cmd += " --dataset " + shell.Quote(a.dataset)
 	}
 	if a.untilArg != "" {
-		fix += " --until " + shell.Quote(a.untilArg)
+		cmd += " --until " + shell.Quote(a.untilArg)
 	}
 	for _, p := range a.paths {
-		fix += " " + shell.Quote(p)
+		cmd += " " + shell.Quote(p)
 	}
-	log.Error("move needs a terminal to ask", "fix", fix)
-	return 2, false
+	return cmd
 }
 
 // moveQuestion is the question before a move: "Move 3 files (1.20G)
@@ -702,8 +711,10 @@ func keepUntil(t *mover.Target, d config.Dataset, now time.Time) (until time.Tim
 // the space guard cut entirely, and with full (the SSD was above its
 // data limit, nothing moved) only for those already there. To the HDDs,
 // the entries of the targets go. Expired entries are dropped. A corrupt
-// list is replaced with a warning.
-func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *planned, full bool, now time.Time) {
+// list is replaced with a warning. A list that cannot be written is an
+// error (1): the next night would move the files back; its fix repeats
+// the move a, which then only writes the list.
+func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *planned, full bool, now time.Time, a moveArgs) int {
 	d := pd.d
 	var add, remove []mover.KeepEntry
 	until, keep := keepUntil(t, d, now)
@@ -720,20 +731,21 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *plann
 		}
 	}
 	if len(add) == 0 && len(remove) == 0 {
-		return
+		return 0
 	}
 	corrupt, err := mover.UpdateKeep(cfg.StateDir, add, remove, now)
 	if corrupt != nil {
 		log.Warn("keep list unreadable: replaced", "err", corrupt)
 	}
 	if err != nil {
-		log.Warn("cannot save the keep list: the next night may move them back", "err", err)
-		return
+		log.Error(keepSaveMsg, "err", err, "fix", moveCommand(a)+keepSaveFixNote)
+		return 1
 	}
 	for _, e := range add {
 		log.Info("kept on the SSD", "dataset", d.Name, "target", e.Path,
 			"until", e.Until.Local().Format(logx.Minute))
 	}
+	return 0
 }
 
 // kept reports whether target i of a move to the SSD planned in pd gets
@@ -763,6 +775,13 @@ func keptAny(t *mover.Target, pd *planned) bool {
 	return false
 }
 
+const (
+	// keepSaveMsg: the keep list cannot be written after a move.
+	keepSaveMsg = "cannot save the keep list: the next night may move them back"
+	// keepSaveFixNote follows the repeated move in the fix.
+	keepSaveFixNote = "   # once the error is fixed"
+)
+
 // moveUsage checks the move flags (parseCLI): --to ssd|hdd, either
 // --dataset or paths, --yes and --dry-run not together, --until only
 // to the SSD.
@@ -784,13 +803,20 @@ func moveUsage(to, dataset string, paths []string, yes, dry, until bool) string 
 	return ""
 }
 
+// maxUntilYears bounds --until: more is a typo, and the keep list
+// cannot store years past 9999.
+const maxUntilYears = 100
+
 // parseUntil parses --until: a duration from now ("30d", like
 // min_age), a date (kept through that day, until the next local
-// midnight) or an RFC 3339 time. It must lie after now.
+// midnight) or an RFC 3339 time. It must lie after now and at most
+// maxUntilYears ahead.
 func parseUntil(s string, now time.Time) (time.Time, error) {
 	var t time.Time
 	if d, err := config.ParseDuration(s); err == nil {
 		t = now.Add(time.Duration(d))
+	} else if errors.Is(err, config.ErrDurationTooLong) {
+		return time.Time{}, untilTooFar(s)
 	} else if day, err := time.ParseInLocation(time.DateOnly, s, time.Local); err == nil {
 		t = day.AddDate(0, 0, 1)
 	} else if t, err = time.Parse(time.RFC3339, s); err != nil {
@@ -799,7 +825,15 @@ func parseUntil(s string, now time.Time) (time.Time, error) {
 	if !t.After(now) {
 		return time.Time{}, fmt.Errorf("--until %s is not in the future: give a later date or a duration like 30d", s)
 	}
+	if t.After(now.AddDate(maxUntilYears, 0, 0)) {
+		return time.Time{}, untilTooFar(s)
+	}
 	return t, nil
+}
+
+// untilTooFar is the error of an --until s beyond maxUntilYears.
+func untilTooFar(s string) error {
+	return fmt.Errorf("--until %s is more than %d years ahead: give an earlier date", s, maxUntilYears)
 }
 
 // logTargetError logs a target that cannot be used: the path first,

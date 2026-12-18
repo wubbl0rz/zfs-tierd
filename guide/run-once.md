@@ -33,7 +33,10 @@ The hooks of the config run before and after it (see
 [config](config.md)). It runs until the schedule ends (finishing the
 running batch); outside the schedule only with `--now`. While it runs,
 the daemon skips its own run for this night. Without datasets it only closes crashed
-windows and warns.
+windows and warns. Outside the schedule without `--now` it only closes
+crashed windows and corrects what is left of an earlier night; with
+nothing to correct it is no run: no hooks, no history entry, and the
+problems of the last run stay for [status](status.md).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -76,7 +79,7 @@ planning (`zdb` inventory).
 | `pinned` | `pinned` | matches a `pinned` pattern |
 | `kept on SSD` | `kept_on_ssd` | moved there by `move --to ssd`, not expired yet |
 | `small`, `large` | `below_min_size`, `above_max_size` | outside `min_size` / `max_size` |
-| `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing, or changed during the run: tried again |
+| `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing or leased by another process (Samba oplocks), or changed during the run: tried again |
 | `in metadata` | `in_metadata` | too small to have a data block: never moved |
 | `in snapshot`, `in clone origin` | `shared_with_snapshot`, `shared_with_clone_origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
 | `cloned` | `block_cloned` | block-cloned blocks `zfs rewrite -C` skips |
@@ -90,8 +93,9 @@ planning (`zdb` inventory).
 
 - It changes nothing in ZFS and takes no lock: it may run while the
   daemon moves files; datasets of a running run are left out. Its
-  warnings and errors go to `problems.json` in the state directory,
-  for [status](status.md).
+  warnings and errors go to `problems-dry-run.json` in the state
+  directory, apart from those of the real runs: [status](status.md)
+  shows them only while no real run recorded any.
 - It ignores the schedule; `--now` changes nothing.
 - It logs the same warnings as a night, `check`'s findings included.
 - Files of up to about 112 bytes may be stored inside the metadata on
@@ -186,8 +190,8 @@ zfs-tierd run-once --dry-run --json | jq '.total.move_bytes'
 
 ## What it changes
 
-With `--dry-run` nothing on the pools: `problems.json` in the state
-directory keeps its warnings and errors for [status](status.md).
+With `--dry-run` nothing on the pools: `problems-dry-run.json` in the
+state directory keeps its warnings and errors for [status](status.md).
 Otherwise only where file blocks are;
 contents, times and attributes stay. During a window
 `special_small_blocks` is 0 (the old value in `zfs-tierd:window`).
@@ -206,8 +210,8 @@ HDDs; `problems.json` its warnings and errors.
 - 1: a dataset could not be processed or planned, a `zfs rewrite`
   failed, or the config cannot be read.
 - 2: usage error or a start inside a container.
-- 130 or 143: stopped by SIGINT or SIGTERM after closing the window
-  (1 if an error was logged before).
+- 130 or 143: stopped by SIGINT or SIGTERM after closing the window,
+  also if an error was logged before (the log has it).
 
 ## See also
 

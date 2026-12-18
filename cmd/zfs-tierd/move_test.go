@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -247,6 +249,8 @@ func TestMoveUntilFlag(t *testing.T) {
 		"2027-01-31":                time.Date(2027, 2, 1, 0, 0, 0, 0, time.Local),
 		"2026-12-17":                time.Date(2026, 12, 18, 0, 0, 0, 0, time.Local),
 		"2027-01-31T08:30:00+01:00": time.Date(2027, 1, 31, 7, 30, 0, 0, time.UTC),
+		"36500d":                    now.Add(36500 * 24 * time.Hour),
+		"2126-12-16":                time.Date(2126, 12, 17, 0, 0, 0, 0, time.Local),
 	} {
 		if got, err := parseUntil(in, now); err != nil || !got.Equal(want) {
 			t.Errorf("%s: %s %v, want %s", in, got, err, want)
@@ -260,6 +264,12 @@ func TestMoveUntilFlag(t *testing.T) {
 		"never":      `invalid value "never" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
 		"31.01.2027": `invalid value "31.01.2027" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
 		"":           `invalid value "" for --until DURATION|DATE (e.g. 30d, 2027-01-31)`,
+		// More than 100 years: refused before anything moves; the keep
+		// list cannot store a year past 9999.
+		"9999-12-31": "--until 9999-12-31 is more than 100 years ahead: give an earlier date",
+		"2126-12-17": "--until 2126-12-17 is more than 100 years ahead: give an earlier date",
+		"36600d":     "--until 36600d is more than 100 years ahead: give an earlier date",
+		"213504d":    "--until 213504d is more than 100 years ahead: give an earlier date",
 	} {
 		if _, err := parseUntil(in, now); err == nil || err.Error() != want {
 			t.Errorf("%q: %v, want %q", in, err, want)
@@ -313,26 +323,44 @@ func TestMoveUntilKeep(t *testing.T) {
 		return es
 	}
 
-	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now) // min_age 0, no --until: nothing
+	if code := updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	} // min_age 0, no --until: nothing
 	if es := kept(); len(es) != 0 {
 		t.Fatalf("min_age 0 kept: %+v", es)
 	}
 	tg.Until = now.Add(30 * 24 * time.Hour)
-	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now)
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) || es[0].Inode != 10 {
 		t.Fatalf("--until with min_age 0: %+v", es)
 	}
 	d.Rules.MinAge = config.Duration(7 * 24 * time.Hour)
 	tg.Until = now.Add(24 * time.Hour)
-	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now)
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) {
 		t.Fatalf("shorter --until does not replace the entry: %+v", es)
 	}
 	tg.Until = time.Time{}
-	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now)
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(now.Add(7*24*time.Hour)) {
 		t.Fatalf("without --until: %+v", es)
 	}
+
+	// A keep list that cannot be written is an error, exit 1, with the
+	// move again as its fix: else the next night moves the files back.
+	cfg.StateDir = filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(cfg.StateDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	tg.Until = now.Add(24 * time.Hour)
+	code := updateKeep(slog.New(slog.NewTextHandler(&logs, nil)), cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now,
+		moveArgs{to: mover.ToSSD, untilArg: "1d", paths: []string{"/tank/d/proj"}})
+	if code != 1 || !strings.Contains(logs.String(), `level=ERROR msg="cannot save the keep list: the next night may move them back"`) ||
+		!strings.Contains(logs.String(), `fix="zfs-tierd move --yes --to ssd --until 1d /tank/d/proj   # once the error is fixed"`) {
+		t.Errorf("unwritable keep list: exit %d\n%s", code, logs.String())
+	}
+	cfg.StateDir = t.TempDir()
 
 	// The overview: until the first schedule after --until.
 	d.Rules.MinAge = 0
@@ -402,14 +430,14 @@ func TestMoveToSSDNoRoom(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	updateKeep(log, cfg, tg, pd, false, now)
+	updateKeep(log, cfg, tg, pd, false, now, moveArgs{})
 	if got := inodes(); !slices.Equal(got, []uint64{2, 3}) {
 		t.Errorf("kept %v, want 2 3 (not the target that did not move)", got)
 	}
 	// The SSD filled up before the move: nothing moved, only what was
 	// there already is kept.
 	cfg.StateDir = t.TempDir()
-	updateKeep(log, cfg, tg, pd, true, now)
+	updateKeep(log, cfg, tg, pd, true, now, moveArgs{})
 	if got := inodes(); !slices.Equal(got, []uint64{2}) {
 		t.Errorf("full: kept %v, want 2", got)
 	}

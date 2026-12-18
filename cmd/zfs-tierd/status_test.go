@@ -20,6 +20,7 @@ import (
 	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
+	"zfs-tierd/internal/zfs/zfstest"
 )
 
 const gib = 1 << 30
@@ -41,7 +42,8 @@ func statusCfg(t *testing.T) *config.Config {
 func fakeSources() statusSources {
 	return statusSources{
 		space: func(context.Context, string) (poolSpace, error) {
-			return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib}, nil
+			return poolSpace{ssd: mover.Special{Size: 100 * gib, Alloc: 30 * gib}, hddUsed: 200 * gib, hddSize: 1000 * gib,
+				state: "ONLINE"}, nil
 		},
 		windows:  func(context.Context) ([]zfs.OpenWindow, error) { return nil, nil },
 		markers:  func(context.Context, string) ([]zfs.Marked, error) { return nil, nil },
@@ -92,6 +94,75 @@ schedule:  02:00-06:00, next Wed 16 Dec 02:00
 	got, _ = runStatus(t, statusCfg(t), fakeSources(), 0, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
 	if want := "next Fri 1 Jan 2027 02:00\n"; !strings.Contains(got, want) {
 		t.Errorf("new year: got\n%s\nwant %q", got, want)
+	}
+}
+
+// A SUSPENDED pool: zfs get leaves it out, so its windows and markers
+// are unknown. status names it with recover's words and the fix of
+// check, in every form, does not ask zfs for its markers, and exits 1
+// like recover.
+func TestStatusSuspended(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	src := fakeSources()
+	space := src.space
+	src.space = func(ctx context.Context, pool string) (poolSpace, error) {
+		sp, err := space(ctx, pool)
+		sp.state = "SUSPENDED"
+		return sp, err
+	}
+	src.markers = func(context.Context, string) ([]zfs.Marked, error) {
+		t.Error("markers read on a suspended pool")
+		return nil, nil
+	}
+	got, code := runStatus(t, statusCfg(t), src, 0, now)
+	want := "\npool:      tank is SUSPENDED: its windows are closed once it is back\n  zpool status -v tank\nlast run:"
+	if code != 1 || !strings.Contains(got, want) {
+		t.Errorf("code %d, want %q in:\n%s", code, want, got)
+	}
+
+	var out, logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	if code := statusShortWith(context.Background(), log, &out, statusCfg(t), src, now); code != 1 ||
+		!strings.HasPrefix(out.String(), "tank: SSD 30%, pool SUSPENDED, HDDs 20%, ") {
+		t.Errorf("short: code %d %q", code, out.String())
+	}
+	out.Reset()
+	if code := statusJSONWith(context.Background(), log, &out, statusCfg(t), src, 0, now); code != 1 ||
+		!strings.Contains(out.String(), `"pool":"tank","error":null,"state":"SUSPENDED",`+
+			`"problem":"pool tank is SUSPENDED: its windows are closed once it is back","fixes":["zpool status -v tank"]`) {
+		t.Errorf("json: code %d\n%s", code, out.String())
+	}
+	logs.Reset()
+	if code := statusWith(context.Background(), log, nil, statusCfg(t), src, 0, false, now); code != 1 ||
+		!strings.Contains(logs.String(), `level=WARN msg="pool tank is SUSPENDED: its windows are closed once it is back" pool=tank state=SUSPENDED fix="zpool status -v tank"`) {
+		t.Errorf("log: code %d\n%s", code, logs.String())
+	}
+
+	// ONLINE and DEGRADED pools are readable: no line, exit 0.
+	for _, st := range []string{"ONLINE", "DEGRADED"} {
+		src.space = func(ctx context.Context, pool string) (poolSpace, error) {
+			sp, err := space(ctx, pool)
+			sp.state = st
+			return sp, err
+		}
+		src.markers = fakeSources().markers
+		if got, code := runStatus(t, statusCfg(t), src, 0, now); code != 0 || strings.Contains(got, "pool:") {
+			t.Errorf("%s: code %d\n%s", st, code, got)
+		}
+	}
+}
+
+// readSpace takes the state from the same zpool status -j as the
+// space: one call, also for a SUSPENDED pool.
+func TestReadSpaceState(t *testing.T) {
+	js := testdata(t, "zpool-status-j.json")
+	for _, st := range []string{"ONLINE", "SUSPENDED"} {
+		f := zfstest.New(t)
+		f.On("zpool status -j --json-int tiertest", strings.Replace(js, `"state":"ONLINE"`, `"state":"`+st+`"`, 1))
+		sp, err := readSpace(context.Background(), &zfs.Client{R: f}, "tiertest")
+		if err != nil || sp.state != st || sp.hddSize == 0 || len(f.Calls) != 1 {
+			t.Errorf("%s: %+v %v %q", st, sp, err, f.Calls)
+		}
 	}
 }
 
@@ -423,17 +494,20 @@ func TestStatusDatasets(t *testing.T) {
 	}
 }
 
-// The problems of the last run: one is shown with its own fix (or
+// The problems of the last run: one is shown with all its own fixes (or
 // status -v), several are counted with status -v as the fix, which
-// lists every message with its fix; none is no line.
+// lists every message with its fixes; none is no line. A dry run's
+// counts are named as such in --short.
 func TestStatusProblems(t *testing.T) {
 	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
 	run := time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC)
+	fixes := []string{"zfs get special_small_blocks tank/x   # value before the window",
+		"zfs set special_small_blocks=VALUE tank/x", "zfs inherit zfs-tierd:window tank/x"}
 	one := runlog.Problems{Kind: runlog.KindNight, Started: run, Warnings: 1,
-		List: []runlog.Problem{{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"}}}
+		List: []runlog.Problem{{Level: "warn", Message: "tank/x: window journal unreadable: dataset skipped", Fixes: fixes}}}
 	two := runlog.Problems{Kind: runlog.KindDryRun, Started: run, Warnings: 2, Errors: 1,
 		List: []runlog.Problem{{Level: "error", Message: "tank: cannot read", Err: "boom"},
-			{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"}}}
+			{Level: "warn", Message: "tank/x: window journal unreadable: dataset skipped", Fixes: fixes}}}
 	oneErr := runlog.Problems{Kind: runlog.KindManual, Started: run, Errors: 1,
 		List: []runlog.Problem{{Level: "error", Message: "tank/x: cannot be planned", Err: "no such dataset"}}}
 	for _, c := range []struct {
@@ -445,14 +519,21 @@ func TestStatusProblems(t *testing.T) {
 		{"none", &runlog.Problems{Kind: runlog.KindNight, Started: run}, false,
 			"last run:  no run recorded yet\ndaemon:"},
 		{"one", &one, false,
-			"last run:  no run recorded yet\nproblems:  tank/data: open window, run of Thu 17 Dec 02:00\n  zfs-tierd recover\ndaemon:"},
+			"last run:  no run recorded yet\nproblems:  tank/x: window journal unreadable: dataset skipped, run of Thu 17 Dec 02:00\n" +
+				"  zfs get special_small_blocks tank/x   # value before the window\n" +
+				"  zfs set special_small_blocks=VALUE tank/x\n  zfs inherit zfs-tierd:window tank/x\ndaemon:"},
 		{"one -v", &one, true,
-			"problems:  tank/data: open window, run of Thu 17 Dec 02:00\n  zfs-tierd recover\ndaemon:"},
+			"problems:  tank/x: window journal unreadable: dataset skipped, run of Thu 17 Dec 02:00\n" +
+				"  zfs get special_small_blocks tank/x   # value before the window\n" +
+				"  zfs set special_small_blocks=VALUE tank/x\n  zfs inherit zfs-tierd:window tank/x\ndaemon:"},
 		{"several", &two, false,
 			"last run:  no run recorded yet\nproblems:  1 error, 2 warnings, dry run of Thu 17 Dec 02:00\n  zfs-tierd status -v\ndaemon:"},
 		{"several -v", &two, true,
 			"problems:  1 error, 2 warnings, dry run of Thu 17 Dec 02:00\n           tank: cannot read: boom\n" +
-				"           tank/data: open window\n             zfs-tierd recover\ndaemon:"},
+				"           tank/x: window journal unreadable: dataset skipped\n" +
+				"             zfs get special_small_blocks tank/x   # value before the window\n" +
+				"             zfs set special_small_blocks=VALUE tank/x\n" +
+				"             zfs inherit zfs-tierd:window tank/x\ndaemon:"},
 		{"one error", &oneErr, false,
 			"problems:  tank/x: cannot be planned, run of Thu 17 Dec 02:00\n  zfs-tierd status -v\ndaemon:"},
 		{"one error -v", &oneErr, true,
@@ -469,7 +550,7 @@ func TestStatusProblems(t *testing.T) {
 		var out bytes.Buffer
 		statusShortWith(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), &out, cfg, fakeSources(), now)
 		short := map[string]string{"none": "no run yet, daemon", "one": "no run yet, 1 warning, daemon",
-			"several": "no run yet, 1 error, 2 warnings, daemon", "one error": "no run yet, 1 error, daemon"}[strings.TrimSuffix(c.name, " -v")]
+			"several": "no run yet, dry run: 1 error, 2 warnings, daemon", "one error": "no run yet, 1 error, daemon"}[strings.TrimSuffix(c.name, " -v")]
 		if !strings.Contains(out.String(), short) {
 			t.Errorf("%s: short %q lacks %q", c.name, out.String(), short)
 		}
@@ -486,8 +567,10 @@ func TestStatusProblems(t *testing.T) {
 	var out bytes.Buffer
 	statusJSONWith(context.Background(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), &out, cfg, fakeSources(), 0, now)
 	want := `"problems":{"kind":"dry-run","started":"2026-12-17T02:00:00Z","warnings":2,"errors":1,` +
-		`"messages":[{"level":"error","message":"tank: cannot read","error":"boom","fix":null},` +
-		`{"level":"warn","message":"tank/data: open window","error":null,"fix":"zfs-tierd recover"}]}`
+		`"messages":[{"level":"error","message":"tank: cannot read","error":"boom","fixes":[]},` +
+		`{"level":"warn","message":"tank/x: window journal unreadable: dataset skipped","error":null,` +
+		`"fixes":["zfs get special_small_blocks tank/x   # value before the window",` +
+		`"zfs set special_small_blocks=VALUE tank/x","zfs inherit zfs-tierd:window tank/x"]}]}`
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("json lacks %s:\n%s", want, &out)
 	}

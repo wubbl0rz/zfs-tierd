@@ -73,6 +73,10 @@ until the first schedule after it expires
 into it later. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
 An unreadable keep list is ignored: the nights may move the files back.
+A keep list that cannot be written after the move is an error (exit 1):
+the files are on the SSD, but the next night may move them back. The
+fix line repeats the move; run it once the error is fixed, it then only
+writes the entry.
 
 `--until` sets when the entry expires instead of `min_age`, also with
 `min_age: 0`:
@@ -83,7 +87,8 @@ An unreadable keep list is ignored: the nights may move the files back.
   `kept on SSD through Sun 31 Jan 2027, moves Mon 1 Feb 2027 02:00`.
 - `--until 2027-01-31T08:00:00+01:00`: an RFC 3339 time.
 
-It must lie in the future and works only with `--to ssd`. A new
+It must lie in the future, at most 100 years ahead, and works only with
+`--to ssd`; anything else is a usage error before anything moves. A new
 `move --to ssd` of a target already kept replaces its entry, also with
 an earlier time; without `--until` the new entry ends after `min_age`.
 For files that stay on the SSD for good, use `rules.pinned` (see
@@ -114,12 +119,12 @@ guard, output) but ignores the schedule: a move may run for days.
 ## Exit status
 
 - 0: moved, or nothing to move.
-- 1: a failure, no room on the SSD, another run holds the lock, or the
-  answer was no.
+- 1: a failure, no room on the SSD, the keep list cannot be written,
+  another run holds the lock, or the answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
-- 130 or 143: stopped by SIGINT or SIGTERM (1 if an error was logged
-  before).
+- 130 or 143: stopped by SIGINT or SIGTERM, also if an error was
+  logged before; the table's `STATUS` says `stopped`.
 
 ## See also
 

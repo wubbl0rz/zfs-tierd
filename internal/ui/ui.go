@@ -190,6 +190,34 @@ func Safe(s string) string {
 	return s
 }
 
+// Escape returns s with control characters (C0 but tab, DEL, C1) and
+// invalid UTF-8 written as Go escapes (\x1b, \n), without quotes: for text
+// that must stay readable, such as a log message, but may carry a file
+// name or a tool's output that must not reach the terminal raw.
+func Escape(s string) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, escaped) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && n == 1:
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case escaped(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteString(s[i : i+n])
+		}
+		i += n
+	}
+	return b.String()
+}
+
+// escaped: Escape writes r as an escape. A tab does no harm.
+func escaped(r rune) bool { return r != '\t' && unicode.IsControl(r) }
+
 // NewTable returns a table on o.
 func (o *Out) NewTable(cols ...Col) *Table {
 	cs := make([]Col, len(cols))

@@ -14,25 +14,57 @@
     `datasets:` line. Runs record these numbers from now on; runs
     recorded before have none.
   - `problems:` shows the warnings and errors of the last run (nightly
-    run, `run-once` or `run-once --dry-run`): one problem as its
-    message with its own fix below, several as counts; without an own
-    fix the line below is `zfs-tierd status -v`, which lists every
-    message with its error and fix. Runs and dry runs keep them in
-    `problems.json` in the state directory, so `--dry-run` (of
-    `run-once` and `move`) now says "change nothing in ZFS".
+    run, emergency run or `run-once`): one problem as its message with
+    all its own fixes below, several as counts; without an own fix the
+    line below is `zfs-tierd status -v`, which lists every message with
+    its error and fixes. Runs keep them in `problems.json` in the state
+    directory, dry runs apart in `problems-dry-run.json`: a dry run's
+    show only while no real run recorded any, never instead of the
+    night's. So `--dry-run` (of `run-once` and `move`) now says "change
+    nothing in ZFS".
+  - A pool that is SUSPENDED (FAULTED, UNAVAIL) gets the line
+    `pool: tank is SUSPENDED: its windows are closed once it is back`
+    with `zpool status -v tank` below, `pool SUSPENDED` in `--short`,
+    `state`, `problem` and `fixes` per pool in `--json`, and exit
+    status 1, like `recover`. Status reads it from `zpool status` only.
   - The forecast cells show `-` instead of `after 2 nights`; a
     `forecast:` line below the table says after which nightly run each
     column is known, or `needs nightly runs` without a running daemon.
   - `--short` adds `HDDs 10%` and the last run's warnings and errors
-    (`1 error, 2 warnings`).
+    (`1 error, 2 warnings`; `dry run: 1 error` while only a dry run
+    recorded any).
   - `--json` adds `hdd_size_bytes`, `hdd_used_bytes`,
     `hdd_fill_percent` per pool, `placement[]` per dataset (with
-    `enabled`) and `problems`; `check --json` adds `ssd_used_bytes` and
+    `enabled`) and `problems` (each message with `fixes[]`); `check --json` adds `ssd_used_bytes` and
     `data_limit_bytes` per pool row.
 
 - `move --to ssd --until 30d|2027-01-31` keeps the files on the SSD
   until then instead of for `min_age`, also with `min_age: 0`. A date
   shows as the last day kept: `kept on SSD through Sun 31 Jan 2027`.
+  More than 100 years ahead is a usage error, before anything moves.
+
+- `move`: a keep list that cannot be written after the move is an
+  ERROR with exit status 1 (was a warning, exit 0); its fix repeats the
+  move. A `move --to ssd` stopped by a signal shows `stopped`, not
+  `done`.
+
+- A command stopped by SIGINT or SIGTERM always exits 130 or 143, also
+  if it logged an ERROR before (was 1 then): scripts tell "stopped"
+  from "failed" by the code alone.
+
+- A `run-once` without `--now` outside the schedule with nothing to
+  correct is no run: no hooks, no history entry, and the problems of
+  the last run stay.
+
+- Durations (`min_age`, `--until 30d`, …) longer than `106751d` are an
+  error instead of wrapping around to a short or negative one;
+  `1d-1h` is an error.
+
+- Control characters (escape sequences, carriage returns) in a log
+  message, scope or fix on a terminal, in `check`'s findings and in
+  hook output are written as `\x1b`, `\r`; a symlink target in a
+  `move` error is quoted. A file name could change the terminal or
+  fake a line before.
 
 - `run-once` (also with `--dry-run`) and the daemon's nightly run log
   what only `check` reported before, with its fix: `special_small_blocks`
@@ -116,6 +148,10 @@
   they no longer run `zdb` on every imported pool (which woke all
   HDDs). guide/check.md says that `check` reads every disk of the
   configured pools; use `status` for monitoring.
+
+- A file another process holds a lease on (`F_SETLEASE`, Samba with
+  kernel oplocks) is skipped as `open` at once; before, each one cost
+  3 s, and a few made the watchdog fail the dataset for the night.
 
 ## 0.1.0-beta.1 - 2026-12-16
 

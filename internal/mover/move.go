@@ -551,6 +551,10 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		if finished && ctx.Err() == nil {
 			e.nightCorrected(ctx, opt, p.Dataset.Name, p, &res, res.night)
 		}
+		if !finished && ctx.Err() != nil && res.Stopped == "" {
+			// Stopped during the correction run: all of move --to ssd.
+			res.Stopped = "interrupted"
+		}
 	}
 	e.finish(p, &res)
 	if !opt.Flags.SkipCloned {
@@ -1060,7 +1064,7 @@ type verdict int
 const (
 	verdictOK      verdict = iota
 	verdictChanged         // gone or replaced since the plan: skipped as changed
-	verdictOpen            // a running program (ETXTBSY): skipped as open
+	verdictOpen            // a running program (ETXTBSY), a lease (EAGAIN): skipped as open
 	verdictRefused         // can never be rewritten: skipped with a reason
 	verdictFailed
 )
@@ -1113,10 +1117,10 @@ func (e *Env) judge(p *Plan, c *Candidate, o rewrite.Outcome, res *Result) (verd
 	case o.Op == rewrite.OpOpen && (o.Errno == syscall.ENOENT || o.Errno == syscall.ENOTDIR):
 		return verdictChanged, ""
 	case o.Op == rewrite.OpOpen && o.Errno == syscall.EAGAIN:
-		// Another holder's lease (an NFSv4 delegation, Samba with kernel
-		// oplocks) was not given back within seconds: in use, next night.
-		e.Log.Debug("skip: another lease holder did not let go of the file", "path", c.shown())
-		return verdictChanged, ""
+		// Another holder's lease (a process, Samba with kernel oplocks,
+		// an NFSv4 delegation): in use, like a writer; next night.
+		e.Log.Debug("skip: file leased by another process", "path", c.shown())
+		return verdictOpen, ""
 	}
 	if o.Errno == syscall.ETXTBSY {
 		// A running program: the lease probe cannot see it (it denies
