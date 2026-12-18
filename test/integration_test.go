@@ -137,12 +137,12 @@ func TestOpenFiles(t *testing.T) {
 	if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", prog.Process.Pid)); err != nil || exe != mp+"/prog" {
 		t.Fatalf("prog is not running during the run: exe %q, %v", exe, err)
 	}
-	// The writers are seen by the lease probe at plan time; the running
-	// program only when its rewrite fails (ETXTBSY).
-	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.open_for_writing"), "2 ") {
+	// The writers and the running program (rewrite.Running) are seen by
+	// the probe at plan time, so the dry run plans the same.
+	if p := r.must(t, "plan"); !strings.HasPrefix(p.str("skipped.open_for_writing"), "3 ") {
 		t.Errorf("plan: %v", p)
 	}
-	if d := r.must(t, "mover done"); d.num("skipped.open_for_writing") != 1 || d.num("skipped.failed") != 0 {
+	if d := r.must(t, "mover done"); d.num("skipped.open_for_writing") != 0 || d.num("skipped.failed") != 0 {
 		t.Errorf("mover done: %v", d)
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"w.bin": onSSD, "ns.bin": onSSD, "r.bin": onHDD, "prog": onSSD})
