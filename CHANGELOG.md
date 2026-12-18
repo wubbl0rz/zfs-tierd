@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0-beta.2 - 2026-12-18
+
 - Commands that change the config (`config set`, `dataset add`,
   `dataset remove`, the save of `config edit`) take turns: run in
   parallel, each now applies on top of the one before (before, all

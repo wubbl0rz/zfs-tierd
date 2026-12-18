@@ -7,6 +7,8 @@ are absolute.
 
 ## Unreleased
 
+## 0.1.0-beta.2 - 2026-12-18
+
 Since 0.1.0-beta.1: `status` shows what is where, `move --to ssd --until`,
 safer windows, and many fixes from chaos and Proxmox tests.
 
