@@ -20,26 +20,9 @@ Needs a pool with a special vdev, OpenZFS 2.4.1+ and root.
 
 ### Install
 
-```bash
-apt update && apt install ca-certificates curl
-install -d -m 0755 /etc/apt/keyrings
-curl -fsSLo /etc/apt/keyrings/zfs-tierd.asc https://wubbl0rz.github.io/zfs-tierd/zfs-tierd.asc
-tee /etc/apt/sources.list.d/zfs-tierd.sources >/dev/null <<'EOF'
-Types: deb
-URIs: https://wubbl0rz.github.io/zfs-tierd/deb/
-Suites: ./
-Signed-By: /etc/apt/keyrings/zfs-tierd.asc
-EOF
-tee /etc/apt/sources.list.d/debian-backports.sources >/dev/null <<'EOF'
-Types: deb
-URIs: http://deb.debian.org/debian
-Suites: trixie-backports
-Components: main contrib
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
-EOF
-apt update && apt install linux-headers-amd64
-apt install -t trixie-backports zfs-dkms zfs-tierd
-```
+Debian 13, Proxmox VE 9 and Ubuntu 26.04 LTS: see the
+[install guide](./guide/install.md). OpenZFS comes first, and the way
+to get 2.4.1+ differs: on Proxmox VE keep its own ZFS packages.
 
 ### Example ZFS Pool
 

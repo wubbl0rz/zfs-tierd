@@ -15,12 +15,23 @@ it needs `/dev/zfs`, every disk of the pool and the host's processes).
 ### OpenZFS first
 
 The package needs `zfsutils-linux` 2.4.1 or newer; check with
-`zfs version`.
+`zfs version`. HDD spin-down needs 2.4.5.
 
-- Proxmox VE 9: `apt full-upgrade`.
-- Debian 13: enable `trixie-backports` (with `contrib`), then:
+- Proxmox VE 9: `apt update && apt full-upgrade`. Keep Proxmox's own
+  ZFS packages: do not install ZFS from Debian's `trixie-backports`
+  there, it replaces them.
+- Debian 13: OpenZFS from `trixie-backports` (`contrib`), built by DKMS
+  for the running kernel:
 
 ```
+tee /etc/apt/sources.list.d/trixie-backports.sources >/dev/null <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main contrib
+Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp
+EOF
+apt update && apt install linux-headers-amd64
 apt install -t trixie-backports zfsutils-linux zfs-dkms
 ```
 
