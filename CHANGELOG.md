@@ -129,6 +129,11 @@
   - `recover` exits 1 while it leaves a window of zfs-tierd open, and
     says `left 1 open window outside the configured trees` with the fix
     instead of `no open windows`.
+  - A dataset removed from the config with its window still open keeps
+    its night state until the window is closed. Before, the next run
+    dropped it; then `recover` called the window not its own, exited 0
+    and suggested `zfs inherit zfs-tierd:window DATASET`, which leaves
+    `special_small_blocks` at 0.
 - A tree member renamed with `zfs rename -u` during a window: the run
   says `member renamed during a window` with
   `zfs unmount NEW && zfs mount NEW` (was "member unmounted" with

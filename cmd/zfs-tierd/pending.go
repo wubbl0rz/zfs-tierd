@@ -39,6 +39,17 @@ func keptLevel(k mover.SkippedMember) slog.Level {
 // window open, under whatever name (dataset GUID); true if that cannot
 // be told.
 func nightWindowOpen(ctx context.Context, c *zfs.Client, n *night.Night) bool {
+	var guids []uint64
+	for _, d := range n.Datasets {
+		guids = append(guids, d.GUID)
+	}
+	return windowOpen(ctx, c, guids)
+}
+
+// windowOpen reports whether a dataset with one of the GUIDs (0:
+// unknown, never matches) has a window open, under whatever name; true
+// if that cannot be told.
+func windowOpen(ctx context.Context, c *zfs.Client, guids []uint64) bool {
 	ws, err := c.OpenWindows(ctx)
 	if err != nil {
 		return true
@@ -50,13 +61,13 @@ func nightWindowOpen(ctx context.Context, c *zfs.Client, n *night.Night) bool {
 	if len(names) == 0 {
 		return false
 	}
-	guids, err := c.GUIDs(ctx, names)
+	open, err := c.GUIDs(ctx, names)
 	if err != nil {
 		return true
 	}
-	for _, d := range n.Datasets {
-		for _, g := range guids {
-			if d.GUID != 0 && g == d.GUID {
+	for _, want := range guids {
+		for _, g := range open {
+			if want != 0 && g == want {
 				return true
 			}
 		}
@@ -169,6 +180,11 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 		for _, ds := range n.Pending() {
 			d, ok := configured[ds]
 			if !ok {
+				if windowOpen(ctx, c, []uint64{n.Datasets[ds].GUID}) {
+					// It tells recovery the window is zfs-tierd's own.
+					log.Debug("night state of a removed dataset kept: its window is open", "dataset", ds)
+					continue
+				}
 				log.Info("unfinished night of a removed dataset: correction dropped", "dataset", ds)
 				if _, err := store.Corrected(n, ds); err != nil {
 					log.Warn("cannot update the night state", "dataset", ds, "err", err)

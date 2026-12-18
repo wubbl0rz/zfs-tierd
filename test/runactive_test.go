@@ -102,6 +102,9 @@ func TestRecoverRenamedPool(t *testing.T) {
 		t.Errorf("recover exit %d, want 1", r.code)
 	}
 	warned("run-once", cliEnv(t, seen, nil, "--config", cfg, "--now", "run-once"))
+	if h := humanWith(t, seen, "--config", cfg, "status"); !strings.Contains(h.stdout, moved+"\n  "+zfs.AllFix+"\n") {
+		t.Errorf("status does not name %q:\n%s", zfs.AllFix, h)
+	}
 	r = cliEnv(t, seen, nil, "--config", cfg, "check")
 	found := false
 	for _, rec := range r.logs {
