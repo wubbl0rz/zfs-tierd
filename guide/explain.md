@@ -20,7 +20,8 @@ For a file it shows:
 - `next run`: what the next run does with it: moves it, or why it stays
   on the SSD, with the word of the `skipped:` line of
   [run-once](run-once.md): `young` (with its ctime), `pinned`,
-  `kept on SSD` (moved there by `move --to ssd`), `open`,
+  `kept on SSD` (moved there by `move --to ssd`), `pinned on SSD`
+  (by [pin](pin.md), never moves), `open`,
   `in metadata`, `small`, `large`, ...
 - `moves`: when a young or kept file will move: the first schedule
   start after its `min_age` (counted from its ctime) or its keep entry.
@@ -130,7 +131,8 @@ follow:
   [run-once](run-once.md#dry-run)); `moves_at` (`null`: not by itself),
   `next_run` (the next run moves it), `changed` (its ctime),
   `move_bytes`, `partial`, `pinned` (the pattern), `kept_path` and
-  `kept_until` (keep list), `shared_bytes`, `shared_reason`,
+  `kept_until` (keep list; `kept_until` is `null` for a pin, `reason`
+  `pinned_on_ssd`), `shared_bytes`, `shared_reason`,
   `shared_with`, `to_ssd_bytes`. `new_writes`: `ssd` or `hdd`,
   `new_writes_reason`: `above_special_small_blocks` or `ssd_full`.
 - `directory` (also a mountpoint): `files`, `size_bytes`, `ssd_bytes`,

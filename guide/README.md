@@ -47,6 +47,9 @@ imports the pool (not in a container).
 - [`explain`](explain.md): say why files are on the SSD or the HDDs
 - [`run-once`](run-once.md): run the nightly mover now (all datasets, by the rules)
 - [`move`](move.md): move paths or a dataset now, ignoring the schedule and min_age
+- [`pin`](pin.md): move paths to the SSD now and keep them there for good
+- [`unpin`](unpin.md): end the pin of paths, the nightly runs move them by the rules
+- [`pins`](pins.md): list pinned and kept paths and where their files are
 
 ### Other
 
@@ -99,8 +102,8 @@ systemctl enable --now zfs-tierd
 - On a terminal: tables and readable lines, warnings and errors on
   stderr. Under systemd and with `--log-format text` or `json`: log
   records.
-- `--json` of `dataset`, `config`, `check`, `status`, `explain` and
-  `run-once --dry-run`: one JSON document on stdout for scripts; each
+- `--json` of `dataset`, `config`, `check`, `status`, `explain`, `pins`
+  and `run-once --dry-run`: one JSON document on stdout for scripts; each
   page describes its fields.
 - Every line a run logs names the run: `run=night` (the daemon's
   nightly run), `run=emergency`, `run=manual` (`run-once`),
@@ -152,6 +155,8 @@ writable by others; otherwise every command refuses them
 [zfs-tierd dataset](dataset.md), [zfs-tierd config](config.md),
 [zfs-tierd check](check.md), [zfs-tierd status](status.md),
 [zfs-tierd explain](explain.md), [zfs-tierd run-once](run-once.md),
-[zfs-tierd move](move.md), [zfs-tierd daemon](daemon.md),
+[zfs-tierd move](move.md), [zfs-tierd pin](pin.md),
+[zfs-tierd unpin](unpin.md), [zfs-tierd pins](pins.md),
+[zfs-tierd daemon](daemon.md),
 [zfs-tierd recover](recover.md), [zfs-tierd completion](completion.md),
 [zfs-tierd help](help.md), zfs(8), zpool(8), zfsprops(7).

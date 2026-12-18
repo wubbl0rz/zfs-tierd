@@ -97,8 +97,15 @@ type Env struct {
 	// keep is the keep list (StateDir, read once per Env).
 	keep     []KeepEntry
 	keepRead bool
-	pveConf  *pve.Config
-	pveRead  bool
+	// PruneKeep: the run holds the mover lock and applies the keep list
+	// (runs, the daemon): RefreshKeep removes the entries whose target is
+	// gone and records where the files of the others are.
+	PruneKeep bool
+	// keepPlaces maps the dataset GUIDs of a pool's filesystems to where
+	// they are (nil: KeepPlaces).
+	keepPlaces func(ctx context.Context, pool string) (map[uint64]KeepPlace, error)
+	pveConf    *pve.Config
+	pveRead    bool
 	// pending holds the plans made ahead (or why they failed), by
 	// dataset; planned the datasets planned in this run; committed what
 	// the plans of each pool will use (space guard).
@@ -535,6 +542,9 @@ type Plan struct {
 	ProbeTime time.Duration
 	// keep is the keep list the selection used (KeptMsg).
 	keep []KeepEntry
+	// keepFound is what the scan found of the entries of keep of this
+	// dataset, by index (PruneKeep only; nil: not looked).
+	keepFound map[int]keepFound
 }
 
 // placement is what a re-inventory of the plan's pool needs (the block
@@ -1030,6 +1040,9 @@ func (e *Env) markMembers(p *Plan) {
 			m.kept = cover(m.Tree, ms, whole)
 		}
 	}
+	if e.PruneKeep {
+		p.keepFound = e.findKept(p, at)
+	}
 }
 
 // planInventory runs the inventory of the members of plans, all of one
@@ -1189,6 +1202,7 @@ func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, skipCloned, reco
 			Target:         m.target,
 			ToSSD:          m.toSSD,
 			Kept:           m.kept,
+			KeptPin:        p.keptPin,
 		}
 		if m.Below {
 			in.Base = m.Base
@@ -1296,7 +1310,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	var skipped []any
 	for _, r := range []Reason{SkipPinned, SkipImmutable, SkipAppendOnly, SkipQuota, SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged,
-		SkipUnparseable, SkipIndirect, SkipLinkUnread, SkipSpace, SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned, SkipKept, SkipBudget} {
+		SkipUnparseable, SkipIndirect, SkipLinkUnread, SkipSpace, SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned, SkipKept, SkipPinnedOnSSD, SkipBudget} {
 		if t := s.SkippedTally(r); t.Files > 0 {
 			skipped = append(skipped, string(r), fmt.Sprintf("%d (%s)", t.Files, ui.Bytes(t.Bytes)))
 		}
@@ -1337,6 +1351,10 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	e.logCut(p)
 	for _, i := range slices.Sorted(maps.Keys(s.Kept)) {
 		k := p.keep[i]
+		if k.Pinned {
+			e.Log.Info(PinnedMsg, "dataset", p.Dataset.Name, "target", k.Path, "member", k.Member, "files", s.Kept[i])
+			continue
+		}
 		e.Log.Info(KeptMsg, "dataset", p.Dataset.Name, "target", k.Path, "member", k.Member, "until", k.Until.Local().Format(logx.Second),
 			"files", s.Kept[i])
 	}

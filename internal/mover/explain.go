@@ -249,7 +249,7 @@ var reasonWords = sync.OnceValue(func() map[string]Reason {
 // word ("no access") map back to the first of them.
 var SkipReasons = []Reason{SkipPinned, SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged, SkipUnparseable,
 	SkipImmutable, SkipAppendOnly, SkipQuota, SkipPermission, SkipReadOnly, SkipAccess, SkipMountChanged,
-	SkipIndirect, SkipSpace, SkipBlockCloned, SkipLinkUnread, SkipKept, SkipInMetadata, SkipSharedClone,
+	SkipIndirect, SkipSpace, SkipBlockCloned, SkipLinkUnread, SkipKept, SkipPinnedOnSSD, SkipInMetadata, SkipSharedClone,
 	SkipSharedSnapshot, SkipBudget}
 
 // with names what blocks shared for reason r are shared with: the

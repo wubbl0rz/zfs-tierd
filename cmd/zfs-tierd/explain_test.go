@@ -112,6 +112,16 @@ func TestExplainWords(t *testing.T) {
 		t.Errorf("kept note at midnight: %q, want %q", got, want)
 	}
 
+	// A pin: its own word, never moves, the note names the pin.
+	pin := mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinnedOnSSD,
+		Kept: &mover.KeepEntry{Path: "/tank/data/db", Pinned: true}}
+	if v := x.verdict(d, pin); v.stay != "pinned on SSD" || !v.at.IsZero() || nextText(v) != "stays: pinned on SSD" {
+		t.Errorf("pin: %+v %q", v, nextText(v))
+	}
+	if got, want := extraLines(pin, now), [][2]string{{"pinned on SSD", "/tank/data/db until zfs-tierd unpin"}}; !slices.Equal(got, want) {
+		t.Errorf("pin note: %q, want %q", got, want)
+	}
+
 	// Kept, but young for longer than the entry: min_age decides.
 	kept.File, kept.Kept.Until = file(now), time.Date(2026, 12, 16, 10, 0, 0, 0, time.Local)
 	if v := x.verdict(d, kept); !v.at.Equal(time.Date(2026, 12, 18, 2, 0, 0, 0, time.Local)) {

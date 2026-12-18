@@ -27,7 +27,8 @@ directory; it runs no `zdb` and reads no files of the datasets.
 - the daemon (`systemctl` state and status line, or the daemon lock
   without systemd), a run in progress, the schedule and its next start;
 - open windows, correction markers and unfinished nights, if any;
-- the paths kept on the SSD by `move --to ssd`, if any (see below).
+- the paths pinned by `pin` and kept on the SSD by `move --to ssd`, if
+  any (see below).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -146,8 +147,13 @@ The unit comes with the package; see [install](install.md).
 ## Kept on SSD
 
 ```
-kept on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
+pinned on SSD:  2 paths
+kept on SSD:    3 paths, until Fri 18 Dec 02:00 (first)
 ```
+
+`pinned on SSD`: the pins of [`pin`](pin.md); they never expire. `-v`
+lists them. [`pins`](pins.md) shows both lists with where their files
+are.
 
 The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
 schedule start after the earliest of them expires (`(first)` when they
@@ -295,6 +301,7 @@ signal), stdout stays empty; the exit status is the same as without
   "correction_markers": [],
   "unfinished_nights": [],
   "kept_on_ssd": [],
+  "pinned_on_ssd": [],
   "days": 0,
   "runs": []
 }
@@ -338,8 +345,8 @@ signal), stdout stays empty; the exit status is the same as without
   `messages[]` with `level` (`warn`, `error`), `message`, its `error`
   and `fixes` (every fix line in order, `[]` if none), the first 20,
   each once. Counts of 0 mean the run had none.
-- `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
-  without `-v`.
+- `kept_on_ssd[]`: `path`, `until`: every timed path of the keep list,
+  also without `-v`; `pinned_on_ssd[]`: `path`: every pin.
 
 ## Results
 

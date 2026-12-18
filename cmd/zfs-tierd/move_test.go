@@ -198,11 +198,11 @@ func TestMoveOverview(t *testing.T) {
 		!strings.Contains(s, "\nkept on SSD until "+held(72*time.Hour)+": tank/e\n") {
 		t.Errorf("SSD overview with two min_ages:\n%s", s)
 	}
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the SSD?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg); q != "Move 2 files (2M) to the SSD?" {
 		t.Errorf("question: %q", q)
 	}
 	tg.To = mover.ToHDD
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the HDDs?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg); q != "Move 2 files (2M) to the HDDs?" {
 		t.Errorf("question: %q", q)
 	}
 }

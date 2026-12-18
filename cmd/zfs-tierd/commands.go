@@ -333,6 +333,47 @@ now. Show an overview first and ask; without a terminal, pass --yes.`,
 		flags: []flagSpec{flagTo, flagDataset, flagUntil, flagYes, flagDryRun, flagVerbose},
 	},
 	{
+		name: "pin", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
+		group: groupDaily,
+		short: "move paths to the SSD now and keep them there for good",
+		long: `Move files and directories of a configured tree to the SSD now and pin
+them: the nightly runs leave them there until zfs-tierd unpin. A
+mountpoint pins its whole filesystem. Show an overview first and ask;
+without a terminal, pass --yes.`,
+		examples: []string{
+			"zfs-tierd pin /tank/data/project",
+			"zfs-tierd pin --yes /tank/data/db /tank/vm/images",
+			"zfs-tierd pin --dry-run -v /tank/data/project",
+		},
+		flags: []flagSpec{flagYes, flagDryRun, flagVerbose},
+	},
+	{
+		name: "unpin", args: "PATH ...", nargs: -1, minArgs: 1, values: "file",
+		group: groupDaily,
+		short: "end the pin of paths, the nightly runs move them by the rules",
+		long: `Remove the pins of files and directories, and the keep entries of
+move --to ssd for them. Move nothing now: the nightly runs move the
+files to the HDDs by the rules. To move them now, run
+zfs-tierd move --to hdd PATH.`,
+		examples: []string{
+			"zfs-tierd unpin /tank/data/project",
+		},
+	},
+	{
+		name:  "pins",
+		group: groupDaily,
+		short: "list pinned and kept paths and where their files are",
+		long: `List the pins of zfs-tierd pin and the paths kept by move --to ssd,
+each with where its files were at the last run, and the rules.pinned
+patterns of each dataset. Read the keep list and look at the paths, not
+at the blocks: take no lock and change nothing.`,
+		examples: []string{
+			"zfs-tierd pins",
+			"zfs-tierd pins --json",
+		},
+		flags: []flagSpec{flagJSON},
+	},
+	{
 		name:  "daemon",
 		group: groupOther,
 		short: "run the mover every night (systemd service)",
