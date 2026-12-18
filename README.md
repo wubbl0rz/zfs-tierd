@@ -22,14 +22,11 @@
 
 Needs a pool with a special vdev, OpenZFS 2.4.1+ (2.4.5 for HDD spin-down) and root.
 
-**Experimental** until Proxmox VE ships OpenZFS 2.4.5. Use at your own risk.
+**Experimental** until Proxmox VE ships OpenZFS 2.4.5.
 
 ## 👀 How it works
 
-Every night zfs-tierd moves older files from the SSD to the HDDs. A bit
-like the Unraid Mover (if you know it). But it stays inside ZFS and uses
-only ZFS features. No extra layer: no FUSE, no overlay, no copies. Paths
-stay the same. It is all plain ZFS.
+New files land on the SSD: the dataset gets `special_small_blocks=16M`. This means ZFS will put all its data and not only the metadata on the SSD. At night zfs-tierd moves older files to the HDDs via `zfs rewrite`.
 
 ```
 writes ──▶ SSD (special vdev) ── every night ──▶ HDDs
@@ -37,9 +34,11 @@ writes ──▶ SSD (special vdev) ── every night ──▶ HDDs
               └────────── move --to ssd ──────────┘
 ```
 
-New files land on the SSD: the dataset gets `special_small_blocks=16M`. This means ZFS will put all its data and not only the metadata on the SSD. At night zfs-tierd moves older files to the HDDs via `zfs rewrite`.
-
 If the SSD fills up during the day (90% by default) then an emergency run moves files older than an hour until it is below 75%.
+
+It works a bit like the Unraid Mover (if you know it) but stays inside
+ZFS and uses only ZFS features. No extra layer: no FUSE, no overlay, no
+copies. Paths stay the same. It is all plain ZFS.
 
 ## 🚀 Quick start
 
