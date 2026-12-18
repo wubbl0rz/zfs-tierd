@@ -272,9 +272,9 @@ func TestSigtermAndResume(t *testing.T) {
 	}
 }
 
-// A real failure wins over a stop: a dataset
-// that failed (ERROR) before the SIGTERM makes the exit code 1, the
-// WARN `stopped by signal` is still logged.
+// A stop always exits 128 + the signal: a dataset that failed (ERROR)
+// before the SIGTERM does not change it to 1, the WARN `stopped by
+// signal` names the code.
 func TestSigtermAfterFailure(t *testing.T) {
 	t.Parallel()
 	ds, mp := dataset(t, "sigfail")
@@ -296,7 +296,8 @@ func TestSigtermAfterFailure(t *testing.T) {
 	if d := r.must(t, "mover done"); d.str("stopped") != "interrupted" {
 		t.Fatalf("mover done: %v", d)
 	}
-	if s := r.must(t, "stopped by signal"); r.code != 1 || s.str("level") != "WARN" || s.num("exit_code") != 1 {
+	if s := r.must(t, "stopped by signal"); r.code != 143 || s.str("level") != "WARN" || s.num("exit_code") != 143 ||
+		!strings.Contains(r.raw, `"level":"ERROR"`) {
 		t.Errorf("exit %d, %v", r.code, s)
 	}
 	expectClosed(t, ds)

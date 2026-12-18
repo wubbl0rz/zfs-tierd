@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -135,6 +136,12 @@ func (p Percent) String() string { return strconv.FormatFloat(float64(p), 'f', -
 // Duration accepts Go durations plus days ("30d", "1d12h") and "0".
 type Duration time.Duration
 
+// ErrDurationTooLong: a duration does not fit into a Duration.
+var ErrDurationTooLong = errors.New("too long")
+
+// maxDays is the longest whole number of days a Duration holds.
+const maxDays = math.MaxInt64 / int64(24*time.Hour)
+
 // ParseDuration parses a duration with an optional leading day count.
 func ParseDuration(s string) (Duration, error) {
 	s = strings.TrimSpace(s)
@@ -144,11 +151,12 @@ func ParseDuration(s string) (Duration, error) {
 	if s == "0" {
 		return 0, nil
 	}
+	in := s
 	var days int64
 	if i := strings.IndexByte(s, 'd'); i > 0 {
 		d, err := strconv.ParseInt(s[:i], 10, 64)
 		if err != nil {
-			return 0, fmt.Errorf("invalid duration %q", s)
+			return 0, fmt.Errorf("invalid duration %q", in)
 		}
 		days, s = d, s[i+1:]
 	}
@@ -160,11 +168,14 @@ func ParseDuration(s string) (Duration, error) {
 			return 0, fmt.Errorf("invalid duration %q (e.g. 24h, 7d, 0)", s)
 		}
 	}
-	d := time.Duration(days)*24*time.Hour + rest
-	if d < 0 {
-		return 0, fmt.Errorf("negative duration %q", s)
+	if days < 0 || rest < 0 {
+		return 0, fmt.Errorf("negative duration %q", in)
 	}
-	return Duration(d), nil
+	// time.Duration ends at about 292 years: more would wrap around.
+	if days > maxDays || time.Duration(days)*24*time.Hour > math.MaxInt64-rest {
+		return 0, fmt.Errorf("duration %q %w (at most %dd)", in, ErrDurationTooLong, maxDays)
+	}
+	return Duration(time.Duration(days)*24*time.Hour + rest), nil
 }
 
 // String writes d the way the config does: "0", "90s", "2h", "1h30m",

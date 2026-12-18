@@ -62,9 +62,9 @@ func printCheck(out *ui.Out, r *check.Report) {
 				scope = "error"
 			}
 		}
-		out.Printf("%s: %s\n", scope, f.Text())
+		out.Printf("%s: %s\n", ui.Escape(scope), ui.Escape(f.Text()))
 		for _, fix := range f.Fix {
-			out.Printf("  %s\n", fix)
+			out.Printf("  %s\n", ui.Escape(fix))
 		}
 		shown = true
 	}

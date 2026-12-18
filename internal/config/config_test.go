@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -79,9 +80,19 @@ func TestParseDuration(t *testing.T) {
 			t.Errorf("%q: got %v, %v", in, time.Duration(got), err)
 		}
 	}
-	for _, in := range []string{"", "d", "1x", "-1h", "3"} {
+	for _, in := range []string{"", "d", "1x", "-1h", "3", "-1d", "1d-1h"} {
 		if _, err := ParseDuration(in); err == nil {
 			t.Errorf("%q accepted", in)
+		}
+	}
+	// The longest that fits; more must not wrap around to a short or
+	// negative duration.
+	if got, err := ParseDuration("106751d"); err != nil || time.Duration(got) != 106751*24*time.Hour {
+		t.Errorf("106751d: %v, %v", time.Duration(got), err)
+	}
+	for _, in := range []string{"106752d", "213504d", "100000000d", "106751d24h", "9223372036854775807d"} {
+		if got, err := ParseDuration(in); err == nil || err.Error() != fmt.Sprintf("duration %q too long (at most 106751d)", in) {
+			t.Errorf("%q: %v, %v", in, time.Duration(got), err)
 		}
 	}
 }

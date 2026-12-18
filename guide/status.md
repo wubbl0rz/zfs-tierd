@@ -15,7 +15,9 @@ layout (`zpool status`), a few properties (`zfs get`) and the state
 directory; it runs no `zdb` and reads no files of the datasets.
 
 - one row per pool: the SSD fill against its data limit, the HDD fill,
-  the forecast and the emergency runs (see below);
+  the forecast and the emergency runs (see below); a pool whose
+  datasets cannot be read gets a line of its own (see
+  [Pool state](#pool-state));
 - one row per dataset: its data on the SSD and on the HDDs after the
   last run (see [Data per dataset](#data-per-dataset));
 - the last run: kind, start, duration, result, moved files and bytes,
@@ -68,6 +70,22 @@ value is known. `WRITES/DAY` is `none` if nothing stays on the SSD
 between the runs; `ROOM` is then `-`. `check` and the nightly log
 report the same trend.
 
+## Pool state
+
+```
+pool:      tank is SUSPENDED: its windows are closed once it is back
+  zpool status -v tank
+```
+
+A pool that is SUSPENDED, FAULTED or UNAVAIL: `zfs get` cannot read
+its datasets, so its open windows and correction markers are unknown.
+The words are those of `recover` and the runs; the fix is `check`'s.
+Status takes the state from `zpool status`, which answers at once also
+for a suspended pool, and asks nothing else of it. Exit status 1, as
+with `recover`. Once the pool is back, `recover` or the next run closes
+its windows. A DEGRADED pool is readable: no line here, `check` and the
+runs report it.
+
 ## Data per dataset
 
 ```
@@ -89,14 +107,20 @@ problems:  1 error, 2 warnings, run of Thu 17 Dec 02:00
   zfs-tierd status -v
 ```
 
-The warnings and errors the last run logged: the nightly run,
-`run-once` or `run-once --dry-run`, whichever came last. A run without
-warnings or errors shows no line.
+The warnings and errors the last run logged: the nightly run, an
+emergency run or a `run-once` that ran, whichever came last. A run
+without warnings or errors shows no line.
+
+A dry run (`run-once --dry-run`) keeps its problems apart: they show
+(`dry run of …`) only while no real run has recorded any, and never
+replace those of a real run. A `run-once` without `--now` outside the
+schedule with nothing to correct is no run: no hooks, no history, the
+problems stay.
 
 - One problem: the line shows its message; below it the problem's own
-  fix, or `zfs-tierd status -v` if it has none.
+  fixes, each on its own line, or `zfs-tierd status -v` if it has none.
 - Several: the counts, with `zfs-tierd status -v` below.
-- `-v` lists every message with its error, each with its fix below it.
+- `-v` lists every message with its error, each with its fixes below it.
 
 The log of the run has the details: `journalctl -u zfs-tierd` for the
 daemon.
@@ -138,6 +162,7 @@ it too.
 $ zfs-tierd status --short
 tank: SSD 62%, HDDs 41%, last run ok 41G, next Thu 17 Dec 02:00
 fast: SSD 97%, full, HDDs 80%, last run failed, 1 error, daemon failed
+slow: SSD 40%, pool SUSPENDED, HDDs 20%, last run ok 2G, next Thu 17 Dec 02:00
 ```
 
 One line per pool for MOTD, tmux or a status bar: the SSD fill in
@@ -147,8 +172,12 @@ lines in a pipe and on a terminal, in every `--log-format`.
 
 Trouble shows as words on the line:
 
+- `pool SUSPENDED` (or `FAULTED`, `UNAVAIL`): see
+  [Pool state](#pool-state) (exit status 1).
 - `full`: no room left on the SSD (`SSD FULL` is `full`).
 - `last run partial`, `last run failed`.
+- `dry run: 1 error`: the counts come from a dry run, no real run
+  recorded any.
 - `daemon failed`, `daemon not running` instead of the next start.
 - `config invalid`: the daemon keeps a previous config.
 - `open window`, `correction marker`, `unfinished night`.
@@ -176,6 +205,9 @@ signal), stdout stays empty; the exit status is the same as without
     {
       "pool": "tank",
       "error": null,
+      "state": "ONLINE",
+      "problem": null,
+      "fixes": [],
       "has_ssd": true,
       "ssd_size_bytes": 107374182400,
       "ssd_used_bytes": 32212254720,
@@ -253,7 +285,7 @@ signal), stdout stays empty; the exit status is the same as without
         "level": "warn",
         "message": "tank/data: pool skipped tonight",
         "error": "pool is resilvering",
-        "fix": null
+        "fixes": []
       }
     ]
   },
@@ -267,6 +299,9 @@ signal), stdout stays empty; the exit status is the same as without
 ```
 
 - `pools[]`: the row of each pool. `error` if its SSD cannot be read;
+  `state` from `zpool status` (`null` if unknown); `problem` names a
+  pool whose datasets cannot be read (see [Pool state](#pool-state),
+  `null` otherwise) with its `fixes` (`[]` if none);
   `has_ssd` false without a special vdev. `fill_percent` of
   `data_limit_bytes`; `hdd_fill_percent` of `hdd_size_bytes` (`null`
   without normal vdevs). The forecast (`writes_per_day_bytes`,
@@ -296,9 +331,10 @@ signal), stdout stays empty; the exit status is the same as without
   that run's `run_started`; all three `null` if no run did or the
   dataset is disabled.
 - `problems` (`null` if none recorded): the last run's `kind` (`night`,
-  `emergency`, `manual`, `dry-run`), `started`, the counts `warnings`
-  and `errors`, and `messages[]` with `level` (`warn`, `error`),
-  `message`, its `error` and `fix` (`null` if none), the first 20,
+  `emergency`, `manual`; `dry-run` only while no real run recorded
+  any), `started`, the counts `warnings` and `errors`, and
+  `messages[]` with `level` (`warn`, `error`), `message`, its `error`
+  and `fixes` (every fix line in order, `[]` if none), the first 20,
   each once. Counts of 0 mean the run had none.
 - `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
   without `-v`.
@@ -338,8 +374,9 @@ Nothing.
 ## Exit status
 
 - 0: shown.
-- 1: the config or a state file cannot be read, or ZFS is missing,
-  not loaded or too old.
+- 1: the config or a state file cannot be read, a pool's datasets
+  cannot be read (SUSPENDED …), or ZFS is missing, not loaded or too
+  old.
 - 2: usage error, or a start inside a container.
 
 ## See also

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/runlog"
 )
 
@@ -171,6 +172,18 @@ func TestRunOutputLimited(t *testing.T) {
 	}
 }
 
+// A hook's output lines reach the terminal without their control
+// characters: no escape sequence, no carriage return over the line.
+func TestRunOutputEscaped(t *testing.T) {
+	p := script(t, `printf 'a\033[2J\033]0;owned\007b\rerror: fake\r\n' >&2`+"\n")
+	var buf bytes.Buffer
+	r := Runner{Log: slog.New(logx.NewPretty(&buf, slog.LevelInfo, false)), Environ: func() []string { return []string{"PATH=/usr/bin:/bin"} }}
+	r.Run(context.Background(), Before, p, 5*time.Second, nil)
+	if s := buf.String(); strings.ContainsAny(s, "\x1b\a\r") || !strings.Contains(s, `warning: before hook: a\x1b[2J\x1b]0;owned\ab\rerror: fake`+"\n") {
+		t.Errorf("got %q", s)
+	}
+}
+
 // A script that cannot run is skipped with a warning naming why.
 func TestRunSkipped(t *testing.T) {
 	dir := t.TempDir()
@@ -242,18 +255,25 @@ func TestCounterProblems(t *testing.T) {
 	log.Warn("open window", "dataset", "tank/data", "fix", "zfs-tierd recover")
 	log.With("pool", "tank").Error("cannot read", "err", errors.New("boom"))
 	log.Warn("plain")
+	// Every fix line, in order: a window journal needs all three.
+	log.Error("window journal unreadable: dataset skipped", "dataset", "tank/x",
+		"fix", "zfs get special_small_blocks tank/x   # value before the window",
+		"fix", "zfs set special_small_blocks=VALUE tank/x", "fix", "zfs inherit zfs-tierd:window tank/x")
 	for range runlog.MaxProblems {
 		log.Warn("more")
 		log.Warn("other")
 	}
 	want := []runlog.Problem{
-		{Level: "warn", Message: "tank/data: open window", Fix: "zfs-tierd recover"},
+		{Level: "warn", Message: "tank/data: open window", Fixes: []string{"zfs-tierd recover"}},
 		{Level: "error", Message: "tank: cannot read", Err: "boom"},
 		{Level: "warn", Message: "plain"},
+		{Level: "error", Message: "tank/x: window journal unreadable: dataset skipped", Fixes: []string{
+			"zfs get special_small_blocks tank/x   # value before the window",
+			"zfs set special_small_blocks=VALUE tank/x", "zfs inherit zfs-tierd:window tank/x"}},
 		{Level: "warn", Message: "more"},
 		{Level: "warn", Message: "other"},
 	}
-	if got := c.Problems(); !slices.Equal(got, want) {
+	if got := c.Problems(); !slices.EqualFunc(got, want, runlog.Problem.Equal) {
 		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 	for i := range runlog.MaxProblems {

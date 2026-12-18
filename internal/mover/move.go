@@ -550,6 +550,10 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		if finished && ctx.Err() == nil {
 			e.nightCorrected(ctx, opt, p.Dataset.Name, p, &res, res.night)
 		}
+		if !finished && ctx.Err() != nil && res.Stopped == "" {
+			// Stopped during the correction run: all of move --to ssd.
+			res.Stopped = "interrupted"
+		}
 	}
 	e.finish(p, &res)
 	if !opt.Flags.SkipCloned {

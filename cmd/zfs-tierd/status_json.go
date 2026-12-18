@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"zfs-tierd/internal/config"
@@ -42,8 +43,13 @@ type statusDoc struct {
 // fields are null while the samples are too few (the *_nights_needed
 // fields say how many nightly runs are missing) or nothing grows.
 type poolDoc struct {
-	Pool               string         `json:"pool"`
-	Error              *string        `json:"error"`
+	Pool  string  `json:"pool"`
+	Error *string `json:"error"`
+	// State is the pool's state (null: unknown); Problem names a pool
+	// whose datasets cannot be read (SUSPENDED …), with its Fixes.
+	State              *string        `json:"state"`
+	Problem            *string        `json:"problem"`
+	Fixes              []string       `json:"fixes"`
 	HasSSD             bool           `json:"has_ssd"`
 	SSDSizeBytes       uint64         `json:"ssd_size_bytes"`
 	SSDUsedBytes       uint64         `json:"ssd_used_bytes"`
@@ -123,10 +129,10 @@ type problemsDoc struct {
 
 // problemDoc is one warning or error of the last run.
 type problemDoc struct {
-	Level   string  `json:"level"` // warn or error
-	Message string  `json:"message"`
-	Error   *string `json:"error"`
-	Fix     *string `json:"fix"`
+	Level   string   `json:"level"` // warn or error
+	Message string   `json:"message"`
+	Error   *string  `json:"error"`
+	Fixes   []string `json:"fixes"` // in order, [] if none
 }
 
 // keptDoc is one path of the keep list.
@@ -153,7 +159,7 @@ func statusJSONWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *con
 	for _, err := range si.errs {
 		log.Error("cannot read the state", "err", err)
 	}
-	if len(si.errs) > 0 {
+	if len(si.errs) > 0 || si.unreachable() {
 		code = 1
 	}
 	return code
@@ -178,7 +184,7 @@ func (si *statusInfo) doc() statusDoc {
 			Messages: []problemDoc{}}
 		for _, m := range p.List {
 			d.Problems.Messages = append(d.Problems.Messages, problemDoc{Level: m.Level, Message: m.Message, Error: optString(m.Err),
-				Fix: optString(m.Fix)})
+				Fixes: nonNil(slices.Clone(m.Fixes))})
 		}
 	}
 	if si.inWindow {
@@ -220,7 +226,10 @@ func (si *statusInfo) doc() statusDoc {
 // that say "after 2 nights", "none" or "-" are null.
 func (ps poolStatus) doc() poolDoc {
 	d := poolDoc{Pool: ps.pool, WritesNightsNeeded: ps.writeNights(), FullNightsNeeded: ps.fullNights(),
-		EmergencyRuns: []emergencyDoc{}}
+		EmergencyRuns: []emergencyDoc{}, State: optString(ps.state), Fixes: []string{}}
+	if u := ps.unreachable(); u != nil {
+		d.Problem, d.Fixes = optString(u.Msg()), []string{unreachableFix(ps.pool)}
+	}
 	if ps.err != nil {
 		d.Error = optString(ps.err.Error())
 	} else {

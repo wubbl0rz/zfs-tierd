@@ -2,15 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -308,7 +307,7 @@ func TestSignalContextHangup(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("not cancelled")
 	}
-	if sig, ok := stopSignalOf(ctx); !ok || sig != syscall.SIGHUP || signalName(sig) != "SIGHUP" || stopExitCode(0, sig, false) != 129 {
+	if sig, ok := stopSignalOf(ctx); !ok || sig != syscall.SIGHUP || signalName(sig) != "SIGHUP" || stoppedExit(ctx, slog.New(slog.DiscardHandler), "run-once", 0) != 129 {
 		t.Errorf("signal %v %v", sig, ok)
 	}
 	time.Sleep(100 * time.Millisecond) // the second SIGHUP was caught too
@@ -341,37 +340,33 @@ func TestClosedStdout(t *testing.T) {
 	}
 }
 
-// A real failure wins over a stop: an ERROR logged during the command
-// keeps its exit code (at least 1); without one the stop exits 128 +
-// the signal.
-func TestStopExitCode(t *testing.T) {
+// A command stopped by a signal exits 128 + the signal, also after it
+// logged an ERROR or returned 1: a wrapper tells "stopped" from
+// "failed" by the code alone. Without a stop the code stays.
+func TestStoppedExit(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	if got := stoppedExit(context.Background(), log, "run-once", 1); got != 1 || logs.Len() != 0 {
+		t.Errorf("not stopped: %d\n%s", got, logs.String())
+	}
 	for _, tc := range []struct {
-		code   int
-		sig    syscall.Signal
-		failed bool
-		want   int
+		code int
+		sig  syscall.Signal
+		want int
 	}{
-		{0, syscall.SIGTERM, false, 143},
-		{1, syscall.SIGINT, false, 130}, // e.g. "stopped before planning"
-		{0, syscall.SIGTERM, true, 1},
-		{1, syscall.SIGINT, true, 1},
-		{2, syscall.SIGTERM, true, 2},
+		{0, syscall.SIGTERM, 143},
+		{1, syscall.SIGINT, 130}, // e.g. "stopped before planning", or after an ERROR
+		{2, syscall.SIGTERM, 143},
+		{1, syscall.SIGHUP, 129},
 	} {
-		if got := stopExitCode(tc.code, tc.sig, tc.failed); got != tc.want {
-			t.Errorf("stopExitCode(%d, %v, %v) = %d, want %d", tc.code, tc.sig, tc.failed, got, tc.want)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(stopSignal{tc.sig})
+		logs.Reset()
+		log.Error("special vdev mirror-2 is DEGRADED")
+		if got := stoppedExit(ctx, log, "run-once", tc.code); got != tc.want ||
+			!strings.Contains(logs.String(), fmt.Sprintf(`level=WARN msg="stopped by signal" command=run-once signal=%s exit_code=%d`, signalName(tc.sig), tc.want)) {
+			t.Errorf("code %d, %v: %d, want %d\n%s", tc.code, tc.sig, got, tc.want, logs.String())
 		}
-	}
-
-	seen := &atomic.Bool{}
-	log := slog.New(errorSeen{slog.NewTextHandler(io.Discard, nil), seen}).With("a", 1).WithGroup("g")
-	log.Warn("w")
-	log.Info("i")
-	if seen.Load() {
-		t.Fatal("ERROR seen without one")
-	}
-	log.Error("e")
-	if !seen.Load() {
-		t.Fatal("ERROR not seen")
 	}
 }
 

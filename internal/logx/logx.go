@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"zfs-tierd/internal/ui"
 )
 
 // Formats for --log-format.
@@ -266,9 +268,9 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 			// A command's own output: the user knows what they ran.
 			// The daemon's (with a time) interleaves runs and keeps it.
 		case scopeKeys[a.Key]:
-			scope = append(scope, a.Value.String())
+			scope = append(scope, ui.Escape(a.Value.String()))
 		case a.Key == fixKey:
-			fixes = append(fixes, a.Value.String())
+			fixes = append(fixes, ui.Escape(a.Value.String()))
 		case a.Value.Kind() == slog.KindGroup:
 			if flat := flatten("", a.Value.Group()); len(flat) > 0 {
 				groups = append(groups, group{a.Key, strings.Join(flat, " ")})
@@ -288,7 +290,8 @@ func (h *PrettyHandler) Handle(_ context.Context, r slog.Record) error {
 		b.WriteString(h.paint(bold, strings.Join(scope, " ")))
 		b.WriteString(": ")
 	}
-	b.WriteString(r.Message)
+	// The message may carry a file name or a hook's output.
+	b.WriteString(ui.Escape(r.Message))
 	if len(rest) > 0 {
 		b.WriteString("  ")
 		b.WriteString(h.paint(dim, strings.Join(rest, " ")))

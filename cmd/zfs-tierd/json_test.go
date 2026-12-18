@@ -383,7 +383,7 @@ func TestJSONFieldNames(t *testing.T) {
 		v    any
 		want string
 	}{
-		{statusDoc{}, `version time pools pools.pool pools.error pools.has_ssd pools.ssd_size_bytes pools.ssd_used_bytes
+		{statusDoc{}, `version time pools pools.pool pools.error pools.state pools.problem pools.fixes pools.has_ssd pools.ssd_size_bytes pools.ssd_used_bytes
 			pools.data_limit_bytes pools.fill_percent pools.hdd_size_bytes pools.hdd_used_bytes pools.hdd_fill_percent
 			pools.writes_per_day_bytes pools.writes_nights_needed pools.room_bytes
 			pools.room_days pools.full pools.full_in_days pools.full_nights_needed pools.emergency_runs
@@ -395,7 +395,7 @@ func TestJSONFieldNames(t *testing.T) {
 			daemon.running daemon.pid daemon.fix daemon.config_invalid_since run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets placement placement.dataset placement.enabled placement.ssd_bytes placement.hdd_bytes placement.run_started
 			problems problems.kind problems.started problems.warnings problems.errors problems.messages
-			problems.messages.level problems.messages.message problems.messages.error problems.messages.fix open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
+			problems.messages.level problems.messages.message problems.messages.error problems.messages.fixes open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
 			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
 			runs.exit_code runs.moved_files runs.moved_bytes runs.to_ssd_files runs.skipped runs.warnings runs.errors`},
 		{dryDoc{}, `version time min_age_override_seconds datasets datasets.dataset datasets.status datasets.detail
