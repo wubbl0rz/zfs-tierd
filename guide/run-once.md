@@ -196,7 +196,9 @@ Otherwise only where file blocks are;
 contents, times and attributes stay. During a window
 `special_small_blocks` is 0 (the old value in `zfs-tierd:window`).
 `night-POOL.jsonl` in the state directory records the moved files until
-the correction is done, so a crash is corrected at the next start. Pools
+the correction is done, so a crash is corrected at the next start. If it
+cannot be written (state directory full, read-only or immutable), no
+window opens: the dataset fails for this run (exit 1). Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
 skipped. `runs.jsonl` keeps a summary of every run for
 [status](status.md), with the data of each dataset on the SSD and the
