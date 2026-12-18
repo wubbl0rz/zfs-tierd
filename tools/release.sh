@@ -24,11 +24,13 @@
 #
 # A version is X.Y.Z or a pre-release X.Y.Z-alpha.N, -beta.N or -rc.N
 # (tools/repo-site.sh). After "go on?", for a new version (a pre-release
-# too), CHANGELOG.md's "## Unreleased" (it needs entries) becomes
-# "## VERSION - YYYY-MM-DD" under a new empty "## Unreleased", committed
-# as "CHANGELOG: VERSION": a final's section holds the changes since the
-# last pre-release. A section "## VERSION" made by hand is taken as it
-# is. Then HEAD is tagged vVERSION, here only, and built. If it fails
+# too), the "## Unreleased" of CHANGELOG.md (it needs entries) and of
+# RELEASE-NOTES.md (it needs text) becomes "## VERSION - YYYY-MM-DD"
+# under a new empty "## Unreleased", committed as "CHANGELOG: VERSION":
+# a final's section holds the changes since the last pre-release. A
+# section "## VERSION" made by hand is taken as it is. The release's
+# notes on GitHub are the RELEASE-NOTES.md section and a link to
+# CHANGELOG.md. Then HEAD is tagged vVERSION, here only, and built. If it fails
 # later, the error says how to undo.
 #
 # No secret key is ever here. One gpg key, the repository key (public
@@ -319,11 +321,11 @@ if [ -n "$apt" ] && [ -n "$latest_missing" ]; then
 		"git fetch --tags ${remote:-<github remote>}"
 fi
 
-# --- the changelog: the release's notes ---
-# section VERSION: the text under "## VERSION" (a date or more may follow
-# on the line) in HEAD's CHANGELOG.md.
+# --- the changelog and the release notes ---
+# section VERSION [FILE]: the text under "## VERSION" (a date or more may
+# follow on the line) in HEAD's FILE (CHANGELOG.md).
 section() {
-	git show HEAD:CHANGELOG.md 2>/dev/null | awk -v v="$1" '
+	git show "HEAD:${2:-CHANGELOG.md}" 2>/dev/null | awk -v v="$1" '
 		/^## / { if (on) exit; h = $2; sub(/^v/, "", h); on = (h == v); next }
 		on && /./ { for (; blank > 0; blank--) if (n) print ""; print; n++; next }
 		on { blank++ }'
@@ -356,6 +358,16 @@ if [ -z "$build_only" ]; then
 		notes_sec=$version
 		[ -n "$branch" ] || err "HEAD is detached: the commit \"CHANGELOG: $version\" would be on no branch" \
 			"git switch BRANCH, then run it again"
+	fi
+	# The release notes: what users must do, what they can try.
+	if [ -n "$notes_sec" ] && [ -z "$changelog_new" ] && [ "$notes_sec" != Unreleased ]; then
+		section "$notes_sec" RELEASE-NOTES.md | grep -q . ||
+			err "RELEASE-NOTES.md has no section \"## $notes_sec\"" \
+				"add \"## $notes_sec - YYYY-MM-DD\" with the notes, commit"
+	elif [ -n "$notes_sec" ]; then
+		section Unreleased RELEASE-NOTES.md | grep -q . ||
+			err "RELEASE-NOTES.md's \"## Unreleased\" is empty" \
+				"write there what users must do and what they can try, commit"
 	fi
 fi
 
@@ -473,7 +485,7 @@ fi
 echo "release ${tag:-(no version yet)}${build_only:+ (--build-only, not signed)}"
 [ -n "$build_only" ] || echo "  tag        ${tagline:-$tag}"
 echo "  tree       $tree"
-[ -n "$build_only" ] || echo "  notes      CHANGELOG.md ${notes_from:-?}"
+[ -n "$build_only" ] || echo "  notes      RELEASE-NOTES.md and CHANGELOG.md ${notes_from:-?}"
 echo "  checks     $checks"
 echo "  key        $keyline"
 echo "  repo       $repoline"
@@ -501,14 +513,16 @@ fi
 # --- the changelog commit and the tag, here only ---
 tag_made=
 if [ -n "$changelog_new" ]; then
-	awk -v head="## $version - $date" '
-		!done && $0 == "## Unreleased" { print; print ""; print head; done = 1; next }
-		{ print }' CHANGELOG.md >CHANGELOG.md.new
-	mv CHANGELOG.md.new CHANGELOG.md
-	undo="git checkout -- CHANGELOG.md"
-	git commit -q -m "CHANGELOG: $version" -- CHANGELOG.md || die "git commit failed (above)"
+	for f in CHANGELOG.md RELEASE-NOTES.md; do
+		awk -v head="## $version - $date" '
+			!done && $0 == "## Unreleased" { print; print ""; print head; done = 1; next }
+			{ print }' "$f" >"$f.new"
+		mv "$f.new" "$f"
+	done
+	undo="git checkout -- CHANGELOG.md RELEASE-NOTES.md"
+	git commit -q -m "CHANGELOG: $version" -- CHANGELOG.md RELEASE-NOTES.md || die "git commit failed (above)"
 	undo="git reset --keep HEAD^"
-	echo "CHANGELOG.md: \"## Unreleased\" is \"## $version - $date\" now (commit $(git rev-parse --short HEAD), here only)"
+	echo "CHANGELOG.md, RELEASE-NOTES.md: \"## Unreleased\" is \"## $version - $date\" now (commit $(git rev-parse --short HEAD), here only)"
 fi
 if [ -n "$tag_new" ]; then
 	git tag -a "$tag" -m "zfs-tierd $version" || die "git tag failed (above)"
@@ -542,7 +556,7 @@ if [ -n "$build_only" ]; then
 	exit 0
 fi
 {
-	section "$notes_sec"
+	section "$notes_sec" RELEASE-NOTES.md
 	printf '\n---\n\nAll changes: [CHANGELOG.md](%s/blob/%s/CHANGELOG.md)\n' "$homepage" "$tag"
 } >"$out/NOTES.md"
 
@@ -723,7 +737,7 @@ work=
 
 # --- publish, by hand ---
 echo
-echo "release $tag in $out (notes: $out/NOTES.md, from CHANGELOG.md):"
+echo "release $tag in $out (notes: $out/NOTES.md, from RELEASE-NOTES.md):"
 for f in $assets; do
 	echo "  $f ($(du -h "$out/$f" | cut -f1))"
 done
