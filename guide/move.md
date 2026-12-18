@@ -94,7 +94,7 @@ an earlier time; without `--until` the new entry ends after `min_age`.
 For files that stay on the SSD for good, use `rules.pinned` (see
 [config](config.md)).
 
-What does not fit below the SSD's data limit (less 5 %, at least
+What does not fit below the SSD's data limit (less 5%, at least
 16M) or the quota is cut, with a warning; if nothing fits, move refuses
 (exit 1), also when the SSD is at or above its data limit. A target
 whose files were all cut, or not moved because the SSD filled up
