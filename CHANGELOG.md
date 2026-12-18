@@ -198,6 +198,11 @@
   every run warned for 7 days.
 - The daemon's `config reloaded` line names the time zone in effect
   after a time zone change; before, it named the old one.
+- RELEASE-NOTES.md: per release what users must do and what they can
+  try. `tools/release.sh` takes a release's notes on GitHub from there
+  (with a link to CHANGELOG.md), dates its "## Unreleased" with
+  CHANGELOG.md's in the commit "CHANGELOG: VERSION", and stops in the
+  preflight while it is empty.
 
 ## 0.1.0-beta.1 - 2026-12-16
 

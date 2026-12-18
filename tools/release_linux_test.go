@@ -117,6 +117,9 @@ exit 0
 
 const sandboxChangelog = "# Changelog\n\n## Unreleased\n\n- next\n- more\n\n## 9.9.8 - 2026-12-01\n\n- old\n"
 
+// sandboxNotes is the RELEASE-NOTES.md of the sandbox.
+const sandboxNotes = "# Release notes\n\n## Unreleased\n\nTry the new thing.\n\n## 9.9.8 - 2026-12-01\n\nOld notes.\n"
+
 type sandbox struct {
 	dir, repo, bin, log, gh string
 }
@@ -154,6 +157,7 @@ func newSandbox(t *testing.T) *sandbox {
 	}
 	write(t, filepath.Join(r, "guide/install.md"), install, 0o644)
 	write(t, filepath.Join(r, "CHANGELOG.md"), sandboxChangelog, 0o644)
+	write(t, filepath.Join(r, "RELEASE-NOTES.md"), sandboxNotes, 0o644)
 	write(t, filepath.Join(r, ".gitignore"), "/dist/\n", 0o644)
 	s.git(t, "init", "-q", "-b", "main")
 	s.git(t, "add", "-A")
@@ -292,7 +296,7 @@ func TestReleaseNoTerminal(t *testing.T) {
 	s.untouched(t)
 	out, err = s.run(t, nil, "--dry-run", "9.9.9")
 	if err != nil || strings.Contains(out, "--yes") || !strings.Contains(out, "key        repository key "+testFpr) ||
-		!strings.Contains(out, `notes      CHANGELOG.md ## Unreleased (2 entries), becomes "## 9.9.9 - `) || !strings.Contains(out, "checks     gofmt, go vet") {
+		!strings.Contains(out, `notes      RELEASE-NOTES.md and CHANGELOG.md ## Unreleased (2 entries), becomes "## 9.9.9 - `) || !strings.Contains(out, "checks     gofmt, go vet") {
 		t.Errorf("--dry-run: %v\n%s", err, out)
 	}
 	s.untouched(t)
@@ -305,6 +309,21 @@ func TestReleaseNoTerminal(t *testing.T) {
 	}
 }
 
+// A new version needs text under the release notes' Unreleased: the
+// notes on GitHub come from there.
+func TestReleaseNotesEmpty(t *testing.T) {
+	s := newSandbox(t)
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 9.9.8 - 2026-12-01\n\nOld notes.\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "no notes")
+	out, err := s.run(t, nil, "--dry-run", "9.9.9")
+	mustFail(t, out, err, "error: RELEASE-NOTES.md's \"## Unreleased\" is empty\n  write there what users must do and what they can try, commit")
+	s.git(t, "rm", "-q", "RELEASE-NOTES.md")
+	s.git(t, "commit", "-q", "-m", "no file")
+	out, err = s.run(t, nil, "--dry-run", "9.9.9")
+	mustFail(t, out, err, "error: RELEASE-NOTES.md's \"## Unreleased\" is empty")
+	s.untouched(t)
+}
+
 // The preflight says every problem at once and builds nothing: the
 // placeholder key, no changelog section, a dirty tree, another Go, the
 // stage check.
@@ -312,6 +331,7 @@ func TestReleasePreflightAll(t *testing.T) {
 	s := newSandbox(t)
 	copyFile(t, "deploy/apt/zfs-tierd.asc", filepath.Join(s.repo, "deploy/apt/zfs-tierd.asc"), 0o644)
 	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.8\n\n- old\n", 0o644)
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 9.9.8\n\nOld.\n", 0o644)
 	df := filepath.Join(s.repo, "tools/release/Dockerfile")
 	write(t, df, strings.Replace(string(read(t, df)), "\nARG GO_VERSION=", "\nARG GO_VERSION=1.0.", 1), 0o644)
 	s.git(t, "commit", "-q", "-am", "broken")
@@ -342,7 +362,8 @@ func TestReleaseVersion(t *testing.T) {
 	}
 	s.tagOld(t, "9.9.9")
 	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\n- x\n", 0o644)
-	s.git(t, "add", "CHANGELOG.md")
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\nx\n", 0o644)
+	s.git(t, "add", "CHANGELOG.md", "RELEASE-NOTES.md")
 	s.git(t, "commit", "-q", "-m", "x")
 	out, err := s.run(t, nil, "--dry-run", "9.9.9")
 	mustFail(t, out, err, "error: tag v9.9.9 exists, at ")
@@ -437,7 +458,7 @@ func TestReleaseFinal(t *testing.T) {
 	}
 	rel := filepath.Join(s.repo, "dist/v9.9.9")
 	if got, want := string(read(t, filepath.Join(rel, "NOTES.md"))),
-		"- next\n- more\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/zfs-tierd/blob/v9.9.9/CHANGELOG.md)\n"; got != want {
+		"Try the new thing.\n\n---\n\nAll changes: [CHANGELOG.md](https://github.com/wubbl0rz/zfs-tierd/blob/v9.9.9/CHANGELOG.md)\n"; got != want {
 		t.Errorf("NOTES.md:\n%s\nwant:\n%s", got, want)
 	}
 	if got := string(read(t, filepath.Join(rel, "SHA256SUMS.asc"))); got != fakeSig(testFpr, "10", read(t, filepath.Join(rel, "SHA256SUMS"))) {
@@ -461,7 +482,11 @@ func TestReleaseFinal(t *testing.T) {
 		"\n\n- next\n- more\n\n## 9.9.8 - 2026-12-01\n\n- old\n"; got != want {
 		t.Errorf("CHANGELOG.md:\n%s\nwant:\n%s", got, want)
 	}
-	if got := s.git(t, "log", "-1", "--format=%s|%an", "--name-only"); got != "CHANGELOG: 9.9.9|t\n\nCHANGELOG.md\n" {
+	if got, want := s.git(t, "show", "HEAD:RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 9.9.9 - "+today+
+		"\n\nTry the new thing.\n\n## 9.9.8 - 2026-12-01\n\nOld notes.\n"; got != want {
+		t.Errorf("RELEASE-NOTES.md:\n%s\nwant:\n%s", got, want)
+	}
+	if got := s.git(t, "log", "-1", "--format=%s|%an", "--name-only"); got != "CHANGELOG: 9.9.9|t\n\nCHANGELOG.md\nRELEASE-NOTES.md\n" {
 		t.Errorf("the commit: %q", got)
 	}
 	if got := s.git(t, "rev-parse", "v9.9.9^{commit}"); got != s.git(t, "rev-parse", "HEAD") {
@@ -510,7 +535,7 @@ func TestReleasePrerelease(t *testing.T) {
 	t.Log(out)
 	for _, w := range []string{
 		"repo       apt: the new .debs and those of v10.0.0-alpha.1 v9.9.7 (older tags here",
-		`notes      CHANGELOG.md ## Unreleased (2 entries), becomes "## 10.0.0-beta.1 - `,
+		`notes      RELEASE-NOTES.md and CHANGELOG.md ## Unreleased (2 entries), becomes "## 10.0.0-beta.1 - `,
 		"v10.0.0-alpha.1: from GitHub", "v10.0.0-alpha.1: SHA256SUMS signed by the repository key, .debs match",
 		"the site checked into", "versions 10.0.0-beta.1 10.0.0-alpha.1 9.9.7,",
 		"nothing is pushed. To publish (a pre-release: GitHub marks it \"latest\" unless you add --prerelease; it is in the apt repository either way):\n",
@@ -533,7 +558,7 @@ func TestReleasePrerelease(t *testing.T) {
 		"deb/zfs-tierd_9.9.7_amd64.deb deb/zfs-tierd_9.9.7_arm64.deb zfs-tierd.asc zfs-tierd.gpg"; names != want {
 		t.Errorf("the repository tarball: %s\nwant: %s", names, want)
 	}
-	if string(read(t, filepath.Join(rel, "NOTES.md")))[:15] != "- next\n- more\n\n" {
+	if !strings.HasPrefix(string(read(t, filepath.Join(rel, "NOTES.md"))), "Try the new thing.\n\n---\n") {
 		t.Error("NOTES.md is not Unreleased")
 	}
 	// Unreleased is the pre-release's section now, committed, tagged.
@@ -542,7 +567,7 @@ func TestReleasePrerelease(t *testing.T) {
 		"\n\n- next\n- more\n\n## 9.9.8 - 2026-12-01\n\n- old\n"; got != want {
 		t.Errorf("CHANGELOG.md:\n%s\nwant:\n%s", got, want)
 	}
-	if got := s.git(t, "log", "-1", "--format=%s", "--name-only"); got != "CHANGELOG: 10.0.0-beta.1\n\nCHANGELOG.md\n" {
+	if got := s.git(t, "log", "-1", "--format=%s", "--name-only"); got != "CHANGELOG: 10.0.0-beta.1\n\nCHANGELOG.md\nRELEASE-NOTES.md\n" {
 		t.Errorf("the commit: %q", got)
 	}
 	if s.git(t, "rev-parse", "v10.0.0-beta.1^{commit}") != s.git(t, "rev-parse", "HEAD") {
@@ -680,10 +705,11 @@ func TestReleaseSuggest(t *testing.T) {
 	}
 	s := newSandbox(t)
 	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 1.2.3 - 2026-12-16\n\n- x\n", 0o644)
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 1.2.3 - 2026-12-16\n\nx\n", 0o644)
 	s.git(t, "commit", "-q", "-am", "1.2.3")
 	s.git(t, "tag", "-a", "v1.2.3", "-m", "x")
 	if out, err := s.run(t, nil, "--dry-run"); err != nil || !strings.Contains(out, "release v1.2.3\n  tag        v1.2.3 exists at HEAD") ||
-		!strings.Contains(out, "notes      CHANGELOG.md ## 1.2.3\n") {
+		!strings.Contains(out, "notes      RELEASE-NOTES.md and CHANGELOG.md ## 1.2.3\n") {
 		t.Errorf("HEAD's tag: %v\n%s", err, out)
 	}
 }
@@ -777,15 +803,20 @@ func TestReleaseChangelog(t *testing.T) {
 	mustFail(t, out, err, "error: HEAD is detached: the commit \"CHANGELOG: 9.9.9-rc.1\" would be on no branch")
 	s.git(t, "checkout", "-q", "main")
 	write(t, filepath.Join(s.repo, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\n- by hand\n", 0o644)
+	// The release notes need their section by hand too.
 	s.git(t, "commit", "-q", "-am", "by hand")
+	out, err = s.run(t, nil, "--dry-run", "9.9.9")
+	mustFail(t, out, err, "error: RELEASE-NOTES.md has no section \"## 9.9.9\"\n  add \"## 9.9.9 - YYYY-MM-DD\" with the notes, commit")
+	write(t, filepath.Join(s.repo, "RELEASE-NOTES.md"), "# Release notes\n\n## Unreleased\n\n## 9.9.9 - 2026-12-16\n\nBy hand.\n", 0o644)
+	s.git(t, "commit", "-q", "-am", "notes by hand")
 	r := s.start(t, nil, "--yes", "--sig-wait", "60", "9.9.9")
 	r.waitFor(t, "waiting for SHA256SUMS.asc")
 	out = r.out.String()
-	if !strings.Contains(out, "notes      CHANGELOG.md ## 9.9.9\n") || strings.Contains(out, "is \"## 9.9.9") {
+	if !strings.Contains(out, "notes      RELEASE-NOTES.md and CHANGELOG.md ## 9.9.9\n") || strings.Contains(out, "is \"## 9.9.9") {
 		t.Errorf("the section by hand:\n%s", out)
 	}
-	if n := strings.TrimSpace(s.git(t, "rev-list", "--count", "HEAD")); n != "2" {
-		t.Errorf("%s commits, want 2", n)
+	if n := strings.TrimSpace(s.git(t, "rev-list", "--count", "HEAD")); n != "3" {
+		t.Errorf("%s commits, want 3", n)
 	}
 	there(t, filepath.Join(s.repo, "dist/v9.9.9/NOTES.md"))
 }
@@ -801,7 +832,7 @@ func TestReleaseUndo(t *testing.T) {
 		"or go on with v9.9.9: run tools/release.sh again\n")
 	// Run again: HEAD's tag, its section.
 	if out, err := s.run(t, nil, "--dry-run"); err != nil || !strings.Contains(out, "release v9.9.9\n  tag        v9.9.9 exists at HEAD") ||
-		!strings.Contains(out, "notes      CHANGELOG.md ## 9.9.9\n") {
+		!strings.Contains(out, "notes      RELEASE-NOTES.md and CHANGELOG.md ## 9.9.9\n") {
 		t.Errorf("again: %v\n%s", err, out)
 	}
 	s.git(t, "tag", "-d", "v9.9.9")

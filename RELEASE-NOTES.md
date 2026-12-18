@@ -1,0 +1,66 @@
+# Release notes
+
+What each zfs-tierd release brings, newest first: what you need to do,
+then what you can try. Every change is in [CHANGELOG.md](CHANGELOG.md).
+A release's notes on GitHub are its section here; links in a section
+are absolute.
+
+## Unreleased
+
+Since 0.1.0-beta.1: `status` shows what is where, `move --to ssd --until`,
+safer windows, and many fixes from chaos and Proxmox tests.
+
+### ⚠️ Before you update
+
+Only for scripts and hooks; the config needs no change.
+
+- "correct" is "to SSD" everywhere: `correct_files` and
+  `corrected_files` in the JSON output are `to_ssd_files`, the after
+  hook's `ZFS_TIERD_CORRECTED_FILES` is `ZFS_TIERD_TO_SSD_FILES`.
+- A command stopped with Ctrl-C or SIGTERM exits 130 or 143.
+
+### 📊 What is where
+
+```
+zfs-tierd status            # SSD and HDD fill, data per dataset, problems
+zfs-tierd status --short    # one line per pool
+zfs-tierd dataset --json    # dataset, config and check take --json too
+```
+
+### 📌 Keep files on the SSD for a while
+
+```
+zfs-tierd move --to ssd --until 30d ~/projects/current
+zfs-tierd move --to ssd --until 2027-01-31 /tank/data/games
+```
+
+Kept files stay on the SSD through a `zfs rename` of their dataset.
+
+### 🛡️ Safer windows
+
+- Files a program holds a lease on (Samba with oplocks) or runs are
+  skipped at once, and the dry run plans them the same way.
+- No window opens unless the night state was saved; `check` tests that
+  the state directory is writable.
+- The correction run stops when the SSD is full instead of sending
+  files to the HDDs.
+- Windows left behind by a crash on a renamed dataset or a pool imported
+  under another name are found and closed by `zfs-tierd recover --all`.
+
+### 🩹 Fixed
+
+- `config set` and `dataset add` run at the same time no longer lose
+  changes.
+- `dataset add` and `explain` no longer wake the HDDs of other pools.
+- Error messages of `zfs`, `zpool` and `zdb` are short; `--debug` shows
+  the full command.
+
+### 📦 Which file?
+
+- Debian 13, Proxmox VE 9, Ubuntu 26.04: the apt repository, see
+  [the install guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/install.md).
+- A `.deb` by hand: `zfs-tierd_VERSION_amd64.deb` (or `arm64`).
+- Anything else: `zfs-tierd_VERSION_linux_amd64.tar.gz`, one static
+  binary.
+- Check downloads with `SHA256SUMS`, signed with the repository key
+  (`SHA256SUMS.asc`, see the install guide).
