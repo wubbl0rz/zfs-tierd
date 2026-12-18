@@ -21,6 +21,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/metrics"
 	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/sdnotify"
 	"zfs-tierd/internal/zfs"
@@ -123,6 +124,15 @@ type daemon struct {
 	invalidSince time.Time
 	// markPath tells status about invalidSince ("": nowhere).
 	markPath string
+	// metrics serves /metrics of the config in use (nil: never).
+	metrics metricsServing
+}
+
+// metricsServing is the daemon's metrics endpoint (metricsServer).
+type metricsServing interface {
+	// apply serves the metrics of cfg (nil: off) at its metrics.listen.
+	apply(cfg *config.Config)
+	close()
 }
 
 // cmdDaemon runs the daemon until SIGTERM/SIGINT.
@@ -150,6 +160,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 	defer signal.Stop(sigs)
 
 	watch := &poolWatch{}
+	mark := metricsMarkPath(lockPath)
 	d := &daemon{
 		log: log, clock: realClock{}, notify: n,
 		recoverInterval: interval, stopTimeout: stopTimeout,
@@ -165,7 +176,7 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 			return func() { l.Unlock() }, nil
 		},
 		move: func(ctx context.Context, cfg *config.Config, deadline time.Time, status func(string)) int {
-			return daemonRun(ctx, log, c, cfg, deadline, status)
+			return daemonRun(ctx, log, c, cfg, lockPath, deadline, status)
 		},
 		recover: func(ctx context.Context, scope *zfs.Scope) { daemonRecover(ctx, log, c, lockPath, scope, watch) },
 		pending: hasPending,
@@ -181,6 +192,9 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 		stat:              func() fileStamp { return statFile(cfgPath) },
 		markPath:          configMarkPath(lockPath),
 		zfsCheck:          func(ctx context.Context) (zfs.Versions, error) { return c.Check(ctx, zfsProbe) },
+		metrics: newMetricsServer(log, mark, func(ctx context.Context, cfg *config.Config) []byte {
+			return metrics.Format(gatherMetrics(ctx, log, c, cfg, time.Now()))
+		}),
 	}
 	d.configPoll, d.configSettle = configPoll()
 	defer d.writeMark(configMark{})
@@ -189,11 +203,12 @@ func cmdDaemon(log *slog.Logger, c *zfs.Client, cfgPath, stateDir, lockPath stri
 
 // daemonRun is one scheduled mover run: like run-once, but the window,
 // the config and the mover lock come from the daemon.
-func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config,
+func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config, lockPath string,
 	deadline time.Time, status func(string)) (code int) {
 	s, ctx, log := newRunSum(ctx, log, runlog.KindNight, "daemon")
 	s.begin(ctx, cfg, nil)
 	defer func() { s.end(ctx, code) }()
+	logMetricsFindings(ctx, log, cfg, lockPath)
 	if n, err := c.Recover(ctx, log, check.Scope(cfg), nil); err != nil {
 		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return 1
@@ -318,6 +333,10 @@ func (d *daemon) run(sigs <-chan os.Signal) int {
 		d.log.Warn("config unreadable: recovering windows on all pools")
 		cfg = nil
 	}
+	if d.metrics != nil {
+		d.metrics.apply(cfg)
+		defer d.metrics.close()
+	}
 	// Recovery before readiness: smbd, nfs and guests wait for it.
 	d.notify.Status("recovering open windows")
 	ctx, cancel := context.WithTimeout(context.Background(), recoverTimeout)
@@ -391,6 +410,9 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		now, switched := d.checkZone(cfg, d.now(), running || recovering || lockWait)
 		if reloaded {
 			d.logReloaded(cfg, now)
+			if d.metrics != nil {
+				d.metrics.apply(cfg)
+			}
 		}
 		if switched && active(cfg) {
 			// In the new zone now may lie in a window again whose night

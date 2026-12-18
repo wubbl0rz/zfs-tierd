@@ -58,7 +58,7 @@ func TestRunKindLines(t *testing.T) {
 		starts     int // "run started" lines
 	}{
 		{"daemon", runlog.KindNight, func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
-			return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now().Add(time.Hour), func(string) {})
+			return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, "", time.Now().Add(time.Hour), func(string) {})
 		}, 1},
 		{"daemon correction", runlog.KindNight, func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) int {
 			if _, err := (night.Store{Dir: cfg.StateDir}).Begin("elsewhere", 1, 10, time.Unix(1765000000, 0), "elsewhere/x", 6); err != nil {

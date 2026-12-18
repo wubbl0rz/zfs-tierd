@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Prometheus metrics: with `metrics.listen` set (e.g.
+  `127.0.0.1:10067`; off by default) the daemon serves `/metrics`: SSD
+  and HDD fill, the SSD forecast, the data of each dataset on SSD and
+  HDDs, the last run of each kind, files and bytes moved and emergency
+  runs as counters, skipped files, problems, open windows and the keep
+  list. A scrape runs what `status` runs and wakes no disk; answers are
+  reused for 10 s. A changed address applies with the config; one the
+  daemon cannot use is an error in its log, retried every 30 s, and
+  shown by `status` and `check`. `check` and the runs warn about an
+  address beyond localhost. The counters live in `metrics-totals.json`
+  in the state directory. `status` and `config` show the address,
+  `config --json` has `metrics.listen`.
+- `zfs-tierd.service`: no `PrivateNetwork=` any more; IP sockets are
+  allowed with `IPAddressDeny=any` and `IPAddressAllow=localhost`, so
+  only localhost can connect (hooks too). Remote scraping takes a
+  drop-in with `IPAddressAllow=`.
+
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files
   next to the config and in `/run` and the commands with `--json`;

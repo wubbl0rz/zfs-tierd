@@ -273,6 +273,9 @@ func printConfig(out *ui.Out, path string, cfg *config.Config) {
 	for _, h := range hookList(cfg) {
 		out.Printf("  %-13s  %s, timeout %s\n", "hooks."+h[0], h[1], *cfg.Hooks.Timeout)
 	}
+	if l := cfg.Metrics.Listen; l != "" {
+		out.Printf("  %-13s  %s\n", "metrics", metricsURL(l))
+	}
 	if cfg.Off() {
 		out.Printf("  %-13s  %s\n    %s\n", "datasets", "none", config.OffFix)
 		return
@@ -311,6 +314,9 @@ func logConfig(log *slog.Logger, path string, cfg *config.Config) {
 		"datasets", len(cfg.Datasets))
 	for _, h := range hookList(cfg) {
 		log.Info("configured hook", "hook", h[0], "path", h[1], "timeout", cfg.Hooks.Timeout.String())
+	}
+	if l := cfg.Metrics.Listen; l != "" {
+		log.Info("metrics", "url", metricsURL(l))
 	}
 }
 

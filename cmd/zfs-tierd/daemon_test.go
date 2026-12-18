@@ -180,6 +180,8 @@ type harness struct {
 	markPath string
 	// zfsCheck: the daemon's precheck (nil: none).
 	zfsCheck func(context.Context) (zfs.Versions, error)
+	// metrics: the daemon's metrics endpoint (nil: none).
+	metrics metricsServing
 }
 
 type emergencyCall struct {
@@ -287,6 +289,9 @@ func (h *harness) start(n *sdnotify.Notifier) {
 		}
 	}
 	d.zfsCheck = h.zfsCheck
+	if h.metrics != nil {
+		d.metrics = h.metrics
+	}
 	if h.emergency {
 		d.emergencyInterval = 5 * time.Minute
 		d.emergency = func(ctx context.Context, _ *config.Config, deadline time.Time, status func(string)) int {

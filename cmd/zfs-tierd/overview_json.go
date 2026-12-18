@@ -191,6 +191,7 @@ type configDoc struct {
 	Emergency    *emergencyCfgDoc `json:"emergency"`
 	RewriteFlags *rewriteDoc      `json:"rewrite_flags"`
 	Hooks        *hooksDoc        `json:"hooks"`
+	Metrics      *metricsDoc      `json:"metrics"`
 	Datasets     []string         `json:"datasets"`
 }
 
@@ -219,6 +220,10 @@ type hooksDoc struct {
 	Timeout int64   `json:"timeout_seconds"`
 }
 
+type metricsDoc struct {
+	Listen *string `json:"listen"`
+}
+
 // configDocOf is the config overview at now; cfg nil: there is none.
 func configDocOf(path string, cfg *config.Config, now time.Time) configDoc {
 	d := configDoc{Version: jsonVersion, Time: jsonTime(now), Path: path, Exists: cfg != nil, Datasets: []string{}}
@@ -239,6 +244,7 @@ func configDocOf(path string, cfg *config.Config, now time.Time) configDoc {
 		MinAge: sec(e.MinAge), Cooldown: sec(e.Cooldown)}
 	d.RewriteFlags = &rewriteDoc{Physical: cfg.RewriteFlags.Physical, SkipCloned: cfg.RewriteFlags.SkipCloned}
 	d.Hooks = &hooksDoc{Before: optString(h.Before), After: optString(h.After), Timeout: sec(h.Timeout)}
+	d.Metrics = &metricsDoc{Listen: optString(cfg.Metrics.Listen)}
 	d.Datasets = cfg.Names()
 	return d
 }

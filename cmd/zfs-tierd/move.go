@@ -62,7 +62,7 @@ type moveArgs struct {
 // yes the lock is taken, open windows are recovered, unfinished nights
 // corrected, and everything is planned again under the lock (the moves
 // use that plan; files changed meanwhile are skipped as always).
-func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, a moveArgs) int {
+func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, a moveArgs) (code int) {
 	if code, ok := mayAsk(log, out, a, stdinTerminal()); !ok {
 		return code
 	}
@@ -131,9 +131,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return 1
 	}
 	defer l.Unlock()
-	// Collects the totals of "run finished"; a move is no run of the
-	// history and runs no hooks (never begun).
-	_, ctx, log = newRunSum(ctx, log, runlog.KindMove, "move")
+	// Collects the totals of "run finished" and of the metrics; a move
+	// is no run of the history and runs no hooks (never begun).
+	s, ctx, log := newRunSum(ctx, log, runlog.KindMove, "move")
 	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, nil, configPath, stateDir, nil)
 	if !ok {
 		return 1
@@ -143,6 +143,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return code
 	}
 	start := time.Now()
+	defer func() { s.endMove(ctx, cfg.StateDir, start, code) }()
 	log.Info("run started", "until", start.Add(moveRun).Format(logx.Minute),
 		"move_to", string(target.To), "targets", targetArgs(target))
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, start.Add(moveRun), nil, target, false)

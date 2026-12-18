@@ -203,7 +203,8 @@ window opens: the dataset fails for this run (exit 1). Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
 skipped. `runs.jsonl` keeps a summary of every run for
 [status](status.md), with the data of each dataset on the SSD and the
-HDDs; `problems.json` its warnings and errors.
+HDDs; `problems.json` its warnings and errors; `metrics-totals.json`
+the counters of the [metrics](daemon.md#metrics).
 
 ## Exit status
 

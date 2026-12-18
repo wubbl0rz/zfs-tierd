@@ -23,6 +23,8 @@ it by hand. At start it closes windows left open by a crash
   emergency run on a pool above `emergency.start_at` (see
   [config](config.md)). The check wakes no disk.
 - every `--recover-interval`, closes windows of crashed manual runs.
+- with `metrics.listen` set, serves Prometheus metrics (see
+  [Metrics](#metrics)).
 
 Its runs run the hooks of the config (see [config](config.md)).
 
@@ -92,10 +94,96 @@ again every 2 minutes. It closes no windows and runs nothing until
 then; once ZFS is there it logs `ZFS 2.4.5 found` and starts as usual.
 See [install](install.md#troubleshooting).
 
+## Metrics
+
+With `metrics.listen` set, the daemon serves Prometheus metrics at
+`http://HOST:PORT/metrics`; `127.0.0.1:10067` is the suggested
+address. Only the daemon serves them, not `run-once` or `status`.
+
+```
+zfs-tierd config set metrics.listen 127.0.0.1:10067
+curl -s http://127.0.0.1:10067/metrics
+```
+
+- A scrape runs what `status` runs (`zpool status`, `zfs get`) and
+  reads the state files: it wakes no disk. Scrapes within 10 s get the
+  same answer.
+- Only `GET /metrics`; other paths are 404.
+- A changed `metrics.listen` applies with the config, no restart.
+- An address it cannot use (taken, not up yet) is an error in the log,
+  `metrics not served: retrying every 30s`; tiering goes on. `status`
+  shows `metrics: ADDRESS, not served since ...`, `check` the error.
+- An address beyond localhost is a warning in `check` and the log.
+
+| Metric | Labels | Value |
+|---|---|---|
+| `zfs_tierd_build_info` | `version` | always 1 |
+| `zfs_tierd_ssd_used_bytes` | `pool` | bytes on the SSD (`SSD FILL` of `status`) |
+| `zfs_tierd_ssd_limit_bytes` | `pool` | the SSD's data limit |
+| `zfs_tierd_hdd_used_bytes` | `pool` | bytes on the HDDs (`HDD FILL`) |
+| `zfs_tierd_hdd_size_bytes` | `pool` | size of the HDDs |
+| `zfs_tierd_ssd_full_days` | `pool` | `SSD FULL`: 0 full, `+Inf` not growing, none while unknown |
+| `zfs_tierd_open_windows` | `pool` | open windows; above 0 outside a run: a crash left one |
+| `zfs_tierd_dataset_bytes` | `pool`, `dataset`, `tier` | `ON SSD` (`ssd`), `ON HDD` (`hdd`) |
+| `zfs_tierd_dataset_placement_timestamp_seconds` | `pool`, `dataset` | start of the run they are from |
+| `zfs_tierd_last_run_timestamp_seconds` | `kind` | end of the last run |
+| `zfs_tierd_last_run_success` | `kind` | 1 `ok`; 0 `partial`, `failed`, `stopped` |
+| `zfs_tierd_last_run_duration_seconds` | `kind` | its duration |
+| `zfs_tierd_moved_files_total` | `pool`, `direction` | counter: files moved, `to_hdd` or `to_ssd` |
+| `zfs_tierd_moved_bytes_total` | `pool`, `direction` | counter: bytes moved |
+| `zfs_tierd_skipped_files` | `pool`, `reason` | files the last run skipped (`young`, `kept_on_ssd`, ...) |
+| `zfs_tierd_emergency_runs_total` | `pool` | counter: emergency runs |
+| `zfs_tierd_problems` | `level` | warnings (`warn`) and errors (`error`) of the last run |
+| `zfs_tierd_pinned_entries` | | paths kept on the SSD by `move --to ssd` |
+
+- `kind`: `night`, `emergency`, `manual` (`run-once`) or `move`.
+- A pool whose disks cannot be read has no fill metrics.
+- The counters keep counting across restarts and the end of the run
+  history (`metrics-totals.json` in the state directory); removing
+  that file resets them.
+
+`prometheus.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: zfs-tierd
+    static_configs:
+      - targets: ["127.0.0.1:10067"]
+```
+
+Alerts:
+
+```yaml
+groups:
+  - name: zfs-tierd
+    rules:
+      - alert: ZfsTierdWindowOpen
+        expr: zfs_tierd_open_windows > 0
+        for: 15m
+      - alert: ZfsTierdNoNightRun
+        expr: time() - zfs_tierd_last_run_timestamp_seconds{kind="night"} > 36 * 3600
+      - alert: ZfsTierdSSDFillsUp
+        expr: zfs_tierd_ssd_full_days < 7
+```
+
+The unit lets only localhost connect. To scrape from another host,
+listen on an address it reaches and allow the Prometheus server
+(`systemctl edit zfs-tierd`, then `systemctl restart zfs-tierd`):
+
+```
+zfs-tierd config set metrics.listen 0.0.0.0:10067
+```
+
+```
+[Service]
+IPAddressAllow=192.0.2.10
+```
+
 ## Hardening
 
-The unit has no network; zfs-tierd drops every capability it does not
-need, also when run from a shell.
+The unit reaches only localhost (`IPAddressDeny=any`,
+`IPAddressAllow=localhost`); zfs-tierd drops every capability it does
+not need, also when run from a shell.
 
 - Without `CAP_SYS_PTRACE` it cannot tell whose a `zfs send` is: it
   warns and waits for every one.
@@ -127,7 +215,9 @@ ExecStopPost=/usr/sbin/zfs-tierd --config PATH --state-dir DIR recover
 
 ## What it changes
 
-Only what its runs change; see [run-once](run-once.md).
+Only what its runs change; see [run-once](run-once.md). With
+`metrics.listen` set it keeps `/run/zfs-tierd-metrics.json` for
+`status` and `check`.
 
 ## Exit status
 
