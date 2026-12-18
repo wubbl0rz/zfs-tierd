@@ -94,17 +94,24 @@ func printCheck(out *ui.Out, r *check.Report) {
 func printRecovered(out *ui.Out, ws []zfs.Recovered, us []zfs.Unclosed, incomplete bool) {
 	defer func() {
 		// Each one was logged above with its fix.
-		ours, other := 0, 0
+		ours, unreadable, other := 0, 0, 0
 		for _, u := range us {
-			if u.Ours {
+			switch {
+			case u.Ours:
 				ours++
-			} else {
+			case u.Error():
+				unreadable++
+			default:
 				other++
 			}
 		}
 		if ours > 0 {
 			out.Println(fmt.Sprintf("left %s outside the configured trees", ui.Plural(ours, "open window")))
 			out.Println("  " + zfs.AllFix)
+		}
+		if unreadable > 0 {
+			out.Println(fmt.Sprintf("left %s with an unreadable journal: see the fixes above",
+				ui.Plural(unreadable, "open window")))
 		}
 		if other > 0 {
 			out.Println(fmt.Sprintf("ignored %s", ui.Plural(other, "window journal")))
