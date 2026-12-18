@@ -213,6 +213,12 @@ writes still go to the SSD. Undo the SSD setting with the printed
   Other comments and the file mode stay.
 - Each new entry gets a comment naming its tree when added; children
   created later join by themselves.
+- Commands that change the config (`config set`, `config edit` when it
+  saves, `dataset add`, `dataset remove`) take turns: run at the same
+  time, each applies on top of the one before. One that waits more
+  than 10 seconds (another is still asking a question) writes nothing
+  and names the command to run again (exit 1); `config edit` keeps its
+  copy.
 - The daemon reads the changed config within a minute (see
   [daemon](daemon.md#config-changes)); run `check` and
   `run-once --dry-run` to see what it will do.

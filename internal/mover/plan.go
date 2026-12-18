@@ -1012,8 +1012,20 @@ func (e *Env) markMembers(p *Plan) {
 			e.Log.Warn(KeepUnreadableMsg, "err", err, "fix", "rm "+filepath.Join(e.StateDir, KeepFile)+"   # drops all keep entries")
 		}
 	}
+	at := map[uint64]KeepPlace{}
+	for _, sk := range p.SkippedMembers {
+		if sk.GUID != 0 {
+			at[sk.GUID] = KeepPlace{Name: sk.Name}
+		}
+	}
 	for _, m := range p.Members {
-		ms, whole := keepMarks(e.keep, p.Dataset.Name, m.Name, e.Now())
+		if m.GUID != 0 {
+			at[m.GUID] = KeepPlace{Name: m.Name, Mountpoint: m.Mountpoint}
+		}
+	}
+	p.keep = keepIn(e.keep, p.Dataset.Name, at)
+	for _, m := range p.Members {
+		ms, whole := keepMarks(p.keep, p.Dataset.Name, m.Name, e.Now())
 		if len(ms) > 0 || whole >= 0 {
 			m.kept = cover(m.Tree, ms, whole)
 		}
@@ -1141,7 +1153,6 @@ func (e *Env) planSelect(p *Plan) error {
 		e.committed[p.Pool] = use
 	}
 	e.choose(p, open, use, e.SkipCloned, e.RecordFiles, true)
-	p.keep = e.keep
 	return nil
 }
 

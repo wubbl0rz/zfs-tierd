@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Commands that change the config (`config set`, `dataset add`,
+  `dataset remove`, the save of `config edit`) take turns: run in
+  parallel, each now applies on top of the one before (before, all
+  said done and only one change was kept). One that waits more than
+  10 seconds writes nothing and names the command to run again.
+
+- Paths and datasets kept on the SSD by `move --to ssd` follow a
+  `zfs rename` of their filesystem: the nights keep them on the SSD,
+  and `explain` and `status` show the new path (before, the nights
+  moved them to the HDDs while `status` still listed them). An entry
+  whose filesystem is destroyed no longer counts as kept on SSD.
+  Entries written before this version still match by name.
+
 - `status` answers how full the disks are, what is where and whether
   the last run found problems; its line in the general help says so:
   - `SSD FILL` shows used of the data limit with the percent,

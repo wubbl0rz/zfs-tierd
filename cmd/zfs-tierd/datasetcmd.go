@@ -300,10 +300,15 @@ func showPoolFindings(out *ui.Out, fs []check.Finding) {
 // special_small_blocks is set up after a confirmation (--yes: without
 // one); any other dataset that is not ready refuses the whole call.
 func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, path string, yes bool, args []string) int {
-	f, ok := openConfigFile(log, path)
+	again := "zfs-tierd dataset add "
+	if yes {
+		again += "--yes "
+	}
+	f, unlock, ok := openConfigForWrite(log, path, again+quoteArgs(args))
 	if !ok {
 		return 1
 	}
+	defer unlock()
 	names, argsOK := datasetArgs(log, args)
 	sc, code, ok := scanPools(ctx, log, out, c, poolsOf(names...))
 	if !ok {
@@ -368,12 +373,8 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	}
 	if len(toSet) > 0 && !yes && !stdinTerminal() {
 		// The question needs a terminal; --yes answers it.
-		quoted := make([]string, len(args))
-		for i, a := range args {
-			quoted[i] = shell.Quote(a)
-		}
 		log.Error(fmt.Sprintf("%s %s %s=%s, no terminal to ask", joinNames(candNames(toSet)), needVerb(len(toSet)),
-			zfs.PropSpecialSmallBlocks, addSSB.ZFS()), "fix", "zfs-tierd dataset add --yes "+strings.Join(quoted, " "))
+			zfs.PropSpecialSmallBlocks, addSSB.ZFS()), "fix", "zfs-tierd dataset add --yes "+quoteArgs(args))
 		return 2
 	}
 
@@ -463,10 +464,11 @@ func needVerb(n int) string {
 // cmdDatasetRemove removes datasets from the config, with the comment
 // lines above their entries. It never changes ZFS and never asks.
 func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, path string, args []string) int {
-	f, ok := openConfigFile(log, path)
+	f, unlock, ok := openConfigForWrite(log, path, "zfs-tierd dataset remove "+quoteArgs(args))
 	if !ok {
 		return 1
 	}
+	defer unlock()
 	if f.old == nil {
 		log.Error(noConfigMsg(f.path), "fix", NoConfigFix)
 		return 1

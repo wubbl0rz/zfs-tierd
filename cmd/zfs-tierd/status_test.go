@@ -432,6 +432,44 @@ func TestStatusKeptOneDate(t *testing.T) {
 	}
 }
 
+// Keep entries follow a rename of their member (by GUID): the path
+// under the new name. One whose member is gone, or renamed out of every
+// configured tree, is not kept on SSD. An entry without a GUID, or of a
+// pool that cannot be read, shows as stored.
+func TestStatusKeptRenamed(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	cfg := statusCfg(t)
+	until := now.Add(2 * 24 * time.Hour)
+	writeKeep(t, cfg, now,
+		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data/sub", GUID: 7, Path: "/tank/data/sub/ks", Rel: "ks", Inode: 2, Until: until},
+		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data/w", GUID: 8, Path: "tank/data/w", Whole: true, Inode: 3, Until: until},
+		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data/gone", GUID: 9, Path: "/tank/data/gone/f", Rel: "f", Inode: 4, Until: until},
+		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data/out", GUID: 10, Path: "/tank/data/out/f", Rel: "f", Inode: 5, Until: until},
+		mover.KeepEntry{Dataset: "tank/data", Member: "tank/data", Path: "/tank/data/legacy", Inode: 6, Until: until},
+		mover.KeepEntry{Dataset: "other/data", Member: "other/data", GUID: 11, Path: "/other/data/f", Rel: "f", Inode: 7, Until: until})
+	src := fakeSources()
+	src.places = func(_ context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
+		if pool != "tank" {
+			return nil, errors.New("no such pool")
+		}
+		return map[uint64]mover.KeepPlace{
+			7:  {Name: "tank/data/sub-r", Mountpoint: "/tank/data/sub-r"},
+			8:  {Name: "tank/data/w2", Mountpoint: "/tank/data/w2"},
+			10: {Name: "tank/elsewhere", Mountpoint: "/tank/elsewhere"},
+		}, nil
+	}
+	got, code := runStatusV(t, cfg, src, 0, true, now)
+	want := `kept on SSD:  4 paths, until Fri 18 Dec 02:00
+              Fri 18 Dec 02:00  /tank/data/sub-r/ks
+              Fri 18 Dec 02:00  tank/data/w2
+              Fri 18 Dec 02:00  /tank/data/legacy
+              Fri 18 Dec 02:00  /other/data/f
+`
+	if code != 0 || !strings.HasSuffix(got, want) {
+		t.Errorf("code %d, want at the end:\n%s\ngot:\n%s", code, want, got)
+	}
+}
+
 // A corrupt keep list is one warning; status goes on and exits 0.
 func TestStatusKeptUnreadable(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)

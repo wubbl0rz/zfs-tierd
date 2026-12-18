@@ -131,7 +131,10 @@ type statusSources struct {
 	systemd  func(ctx context.Context) (map[string]string, error)
 	holder   func(path string) (int, bool)
 	// mark reads the daemon's config marker (nil: none).
-	mark     func(path string) (configMark, bool)
+	mark func(path string) (configMark, bool)
+	// places maps the dataset GUIDs of a pool's filesystems to where
+	// they are now (nil: unknown).
+	places   func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error)
 	lockPath string
 }
 
@@ -214,12 +217,31 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		unclosed: func(ctx context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed {
 			return c.Unclosed(ctx, s, ws, true)
 		},
-		markers:  c.Markers,
-		systemd:  systemctlShow,
-		holder:   func(p string) (int, bool) { return runActive(log, p) },
-		mark:     readConfigMark,
+		markers: c.Markers,
+		systemd: systemctlShow,
+		holder:  func(p string) (int, bool) { return runActive(log, p) },
+		mark:    readConfigMark,
+		places: func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
+			return keepPlaces(ctx, c, pool)
+		},
 		lockPath: lockPath,
 	}
+}
+
+// keepPlaces maps the dataset GUIDs of pool's filesystems to their
+// names and mountpoints.
+func keepPlaces(ctx context.Context, c *zfs.Client, pool string) (map[uint64]mover.KeepPlace, error) {
+	names, props, err := c.FilesystemProps(ctx, pool, "guid", "mountpoint")
+	if err != nil {
+		return nil, err
+	}
+	m := map[uint64]mover.KeepPlace{}
+	for _, n := range names {
+		if g, err := strconv.ParseUint(props[n]["guid"].Value, 10, 64); err == nil {
+			m[g] = mover.KeepPlace{Name: n, Mountpoint: props[n]["mountpoint"].Value}
+		}
+	}
+	return m, nil
 }
 
 // readSpace reads the state, the SSD and the HDDs of pool from one
@@ -383,10 +405,30 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	if err != nil {
 		log.Warn(mover.KeepUnreadableMsg, "err", err)
 	}
+	places := map[string]map[uint64]mover.KeepPlace{}
 	for _, e := range keep {
-		if !e.Until.Before(now) {
-			si.kept = append(si.kept, keptPath{path: e.Path, back: movesAt(cfg.Schedule, e.Until, now)})
+		if e.Until.Before(now) {
+			continue
 		}
+		if e.GUID != 0 && src.places != nil {
+			pool, _, _ := strings.Cut(e.Member, "/")
+			m, ok := places[pool]
+			if !ok {
+				if m, err = src.places(ctx, pool); err != nil {
+					log.Debug("cannot read the filesystems of the keep list", "pool", pool, "err", err)
+				}
+				places[pool] = m
+			}
+			if m != nil {
+				pl, ok := m[e.GUID]
+				if !ok || !inConfigured(cfg, pl.Name) {
+					// Destroyed or renamed out of every tree: keeps nothing.
+					continue
+				}
+				e = e.At(pl)
+			}
+		}
+		si.kept = append(si.kept, keptPath{path: e.Path, back: movesAt(cfg.Schedule, e.Until, now)})
 	}
 	slices.SortStableFunc(si.kept, func(a, b keptPath) int { return a.back.Compare(b.back) })
 	nights, bad, err := night.Store{Dir: cfg.StateDir}.All()
@@ -401,6 +443,14 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		si.errs = append(si.errs, err)
 	}
 	return si
+}
+
+// inConfigured reports whether the filesystem name is a configured
+// dataset or below one.
+func inConfigured(cfg *config.Config, name string) bool {
+	return slices.ContainsFunc(cfg.Datasets, func(d config.Dataset) bool {
+		return name == d.Name || strings.HasPrefix(name, d.Name+"/")
+	})
 }
 
 // unreachable is the pool when its datasets cannot be read (SUSPENDED,

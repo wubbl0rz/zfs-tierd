@@ -194,7 +194,7 @@ func TestConfigEditChangedMeanwhile(t *testing.T) {
 // start.
 func TestConfigEditLocked(t *testing.T) {
 	path := writeConfigFile(t, existing, 0o600)
-	unlock, err := lockEdit(filepath.Join(filepath.Dir(path), ".config.yaml.edit.lock"))
+	unlock, err := lockConfig(filepath.Join(filepath.Dir(path), ".config.yaml.edit.lock"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

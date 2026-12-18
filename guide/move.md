@@ -70,7 +70,8 @@ the SSD for the dataset's `min_age`: the keep list (`keep.json` in the
 state directory) has one entry per target, and nightly runs skip it
 until the first schedule after it expires
 (`kept on SSD until Fri 18 Dec 02:00`). A directory covers files moved
-into it later. With `min_age: 0` there is
+into it later. An entry follows its filesystem through `zfs rename`;
+once the filesystem is destroyed, it keeps nothing. With `min_age: 0` there is
 no entry and the next night moves the files back (move warns).
 An unreadable keep list is ignored: the nights may move the files back.
 A keep list that cannot be written after the move is an error (exit 1):

@@ -151,7 +151,9 @@ kept on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
 
 The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
 schedule start after the earliest of them expires (`(first)` when they
-do not all expire together). Expired entries are not counted. `-v`
+do not all expire together). Expired entries are not counted, nor
+entries whose filesystem is destroyed or no longer in a configured
+tree; after a `zfs rename` the path has the new name. `-v`
 lists every path with its date. No size: status does not look at the paths.
 A keep list that cannot be read is one warning; the nightly runs ignore
 it too.
