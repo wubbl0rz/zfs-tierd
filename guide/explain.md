@@ -175,6 +175,7 @@ Nothing; it runs `zpool sync` on the pool.
 - 1: a dataset could not be planned, or a path cannot be explained: it
   does not exist or leads through a symlink.
 - 2: usage error, or a start inside a container.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 

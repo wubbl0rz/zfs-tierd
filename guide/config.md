@@ -406,6 +406,7 @@ option; neither changes ZFS. `get` changes nothing.
   meanwhile), or an error; the config stays as it was.
 - 2: usage error (also an unknown key of `get` or `set`), `edit` without a
   terminal, or a start inside a container.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 

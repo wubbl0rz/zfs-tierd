@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Guide and man pages: every command's exit status names 129, 130 and
+  143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files
+  next to the config and in `/run` and the commands with `--json`;
+  `status` describes the `--days` table; `daemon` names its warning
+  without datasets; `completion` names the keys of `config get`/`set`.
+
 ## 0.1.0-beta.2 - 2026-12-18
 
 - Commands that change the config (`config set`, `dataset add`,

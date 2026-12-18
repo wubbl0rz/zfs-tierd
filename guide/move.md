@@ -46,7 +46,8 @@ Then it asks, for example,
 `Move 3 files (1.20G) to the HDDs? [y/N]`.
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
-- `--dry-run`: the overview only; with `-v` also the files.
+- `--dry-run`: the overview only; with `-v` also the files. It
+  excludes `--yes`.
 
 In the log (`--log-format text`, journald) every line of the move
 carries `run=move`, with `--dry-run` `run=dry-run`.
@@ -125,8 +126,8 @@ guard, output) but ignores the schedule: a move may run for days.
   another run holds the lock, or the answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
-- 130 or 143: stopped by SIGINT or SIGTERM, also if an error was
-  logged before; the table's `STATUS` says `stopped`.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM, also if an
+  error was logged before; the table's `STATUS` says `stopped`.
 
 ## See also
 

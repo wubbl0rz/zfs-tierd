@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -401,5 +402,42 @@ func TestNotRoot(t *testing.T) {
 	want := "error: explain needs root\n  sudo zfs-tierd explain '/tank/data/my file'\n"
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}
+
+// Every flag the command table lists for a command (help, guide page,
+// completions) is one the parser takes for it, with a value of its
+// completion where it has one.
+func TestTableFlagsParse(t *testing.T) {
+	sample := map[string]string{"file": "/x", "dir": "/x", "dataset": "tank/a"}
+	for _, c := range allCommands() {
+		for _, f := range append(slices.Clone(c.flags), globalFlags...) {
+			if f.name == "version" {
+				continue // prints the version, see TestVersionFlag
+			}
+			var spellings []string
+			for _, s := range []string{"--" + f.name, "-" + f.short} {
+				if s == "-" {
+					continue
+				}
+				if f.arg != "" {
+					v, ok := sample[f.values]
+					if !ok {
+						v = strings.Fields(f.values + " X")[0]
+					}
+					s += "=" + v
+				}
+				spellings = append(spellings, s)
+			}
+			for _, s := range spellings {
+				args := append(strings.Fields(c.fullName()), s)
+				_, _, _, _, errs := parse(args...)
+				for _, bad := range []string{"unknown flag", "not valid for", "invalid value", "needs a value", "invalid boolean"} {
+					if strings.Contains(errs, bad) {
+						t.Errorf("%v: %s", args, strings.SplitN(errs, "\n", 2)[0])
+					}
+				}
+			}
+		}
 	}
 }

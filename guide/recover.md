@@ -65,6 +65,7 @@ datasets with an open window.
   could not be closed, or a window of zfs-tierd stays open outside the
   trees (the unit's `ExecStopPost` and the package removal show it).
 - 2: usage error or a start inside a container.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 
