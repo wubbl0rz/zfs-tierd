@@ -662,7 +662,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 	switch {
 	case errors.As(err, &ps):
 		row.Status = "stopped: " + ps.Reason
-	case err != nil || res.Failed > 0 || res.FailedFiles() > 0 || res.Blind > 0 || res.ChildFailed > 0:
+	case err != nil || res.Failed > 0 || res.FailedFiles() > 0 || res.Blind > 0 || res.ChildFailed > 0 || res.NightFailed:
 		row.Status = "failed"
 	case res.Stopped != "":
 		row.Status = "stopped"
@@ -692,9 +692,10 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		showProgress(out, "")
 		log.Error("mover stopped for dataset", "dataset", d.Name, "err", err)
 		r.failed++
-	case res.Blind > 0 || res.ChildFailed > 0:
-		// The ERROR was logged; files left out for blind detection, and
-		// a rewrite child that died on its own, fail the run.
+	case res.Blind > 0 || res.ChildFailed > 0 || res.NightFailed:
+		// The ERROR was logged; files left out for blind detection, a
+		// rewrite child that died on its own, and a night state that
+		// could not be saved fail the run.
 		r.failed++
 	}
 	r.rep.add(row)

@@ -152,6 +152,9 @@
 - A file another process holds a lease on (`F_SETLEASE`, Samba with
   kernel oplocks) is skipped as `open` at once; before, each one cost
   3 s, and a few made the watchdog fail the dataset for the night.
+- A night state that cannot be written opens no window: ERROR with a
+  fix, the dataset fails (exit 1); was a WARN, and a crash then left
+  the window writes on the HDDs.
 
 ## 0.1.0-beta.1 - 2026-12-16
 

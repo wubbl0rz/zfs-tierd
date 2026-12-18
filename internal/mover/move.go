@@ -185,6 +185,9 @@ type Result struct {
 	// told to (killed from outside, crashed): an ERROR, the dataset fails
 	// (exit 1).
 	ChildFailed int
+	// NightFailed: the night state could not be written before a
+	// window (an ERROR); the rest of the dataset waits, it fails (exit 1).
+	NightFailed bool
 
 	// poolStop: a rewrite hit an I/O error or found the pool full; no
 	// more work on the pool tonight.
@@ -193,7 +196,6 @@ type Result struct {
 	// night is tonight's window state, nil until the first window.
 	night      *nightRun
 	nightState *night.Night
-	nightWarn  bool // a write of the night state failed (warned once)
 
 	failed      map[key]bool
 	reached     map[key]bool        // planned moves the rewrite child reached (Moved.Files: those neither failed nor skipped)
@@ -437,8 +439,12 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 			continue
 		}
 		// The night state before the window: a crash from here on is
-		// corrected at the next start.
-		if err := e.recordBatch(ctx, p, opt, batch, &res); err != nil {
+		// corrected at the next start. Without it no window opens; the
+		// correction run still covers the windows already closed.
+		if err := e.recordBatch(ctx, p, opt, batch, &res); errors.Is(err, errNightSave) {
+			res.Stopped = err.Error()
+			break
+		} else if err != nil {
 			e.finish(p, &res)
 			return res, err
 		}

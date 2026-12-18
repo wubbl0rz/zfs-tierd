@@ -335,3 +335,37 @@ func TestCloneManyRanges(t *testing.T) {
 	}
 	expectPlaces(t, placement(t, ds+"/c1", mp+"/c1"), map[string]place{"disk.img": onHDD})
 }
+
+// A state directory the night state cannot be written to: no window
+// opens, the dataset fails (exit 1) with the ERROR, nothing is on the
+// HDDs.
+func TestNightStateUnwritable(t *testing.T) {
+	t.Parallel()
+	ds, mp := dataset(t, "nostate")
+	writeRandom(t, mp+"/a.bin", 64*MiB)
+	poolSync(t)
+	cfg := config(t, ds, "")
+	dir := filepath.Dir(cfg)
+	if out, err := exec.Command("chattr", "+i", dir).CombinedOutput(); err != nil {
+		t.Skipf("chattr +i: %v %s", err, out)
+	}
+	t.Cleanup(func() { exec.Command("chattr", "-i", dir).Run() })
+	before := hddAlloc(t)
+	r := cli(t, nil, "--config", cfg, "--now", "run-once")
+	if r.code != 1 {
+		t.Errorf("exit %d", r.code)
+	}
+	e := r.must(t, mover.NightSaveMsg)
+	if e["level"] != "ERROR" || e.str("dataset") != ds || e.str("fix") == "" {
+		t.Errorf("night state error: %v", e)
+	}
+	if d := r.must(t, "mover done"); d.num("windows.count") != 0 || d.num("moved.files") != 0 {
+		t.Errorf("mover done: %v", d)
+	}
+	if v, src := prop(t, ds, "special_small_blocks"); v != "1048576" || src != "local" {
+		t.Errorf("special_small_blocks %s (%s)", v, src)
+	}
+	if after := hddAlloc(t); after > before+8*MiB {
+		t.Errorf("HDDs grew by %d MiB", (after-before)/MiB)
+	}
+}

@@ -12,19 +12,24 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/night"
+	"zfs-tierd/internal/shell"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
-// NightSaveMsg warns that the night state cannot be written.
-const NightSaveMsg = "cannot save the night state: a crash now leaves window writes on the HDDs"
+// NightSaveMsg: the night state could not be written before a window,
+// so the window stays closed and the rest of the dataset waits.
+const NightSaveMsg = "cannot save the night state: window not opened, dataset skipped"
+
+// errNightSave stops the batches of a dataset (Result.NightFailed).
+var errNightSave = errors.New("night state not saved")
 
 // recordBatch keeps the night state before a batch's window opens: at the
 // first window of the dataset it reads the night start txg and creates (or
 // extends) the entry of the pool, then it appends the files of the batch,
-// which the correction run never pulls back. A failing write is a warning:
-// the run goes on, only the correction after a crash depends on it. An
-// error only for a failing zpool sync.
+// which the correction run never pulls back. A failing write returns
+// errNightSave (logged): without it a crash would leave the window's
+// writes on the HDDs. Other errors: a failing zpool sync.
 func (e *Env) recordBatch(ctx context.Context, p *Plan, opt Options, batch []unit, res *Result) error {
 	if res.night == nil {
 		if err := e.beginNight(ctx, p, opt, res); err != nil {
@@ -32,18 +37,21 @@ func (e *Env) recordBatch(ctx context.Context, p *Plan, opt Options, batch []uni
 		}
 	}
 	byMember := map[int][]uint64{}
+	fresh := map[key]bool{}
 	for _, u := range batch {
 		k := u.c.key()
-		if !res.night.Moved[k] {
-			res.night.Moved[k] = true
+		if !res.night.Moved[k] && !fresh[k] {
+			fresh[k] = true
 			byMember[k.m] = append(byMember[k.m], k.ino)
 		}
 	}
-	for m, inos := range byMember {
-		if err := opt.Night.Moved(res.nightState, p.Dataset.Name, p.Members[m].Name, inos); err != nil {
-			e.nightSaveFailed(res, err)
+	for _, m := range slices.Sorted(maps.Keys(byMember)) {
+		if err := opt.Night.Moved(res.nightState, p.Dataset.Name, p.Members[m].Name, byMember[m]); err != nil {
+			return e.nightSaveFailed(p, opt, res, err)
 		}
 	}
+	// Only files whose record is saved are left out of the correction run.
+	maps.Copy(res.night.Moved, fresh)
 	return nil
 }
 
@@ -59,16 +67,13 @@ func (e *Env) beginNight(ctx context.Context, p *Plan, opt Options, res *Result)
 		return err
 	}
 	started := e.Now()
-	guid, gerr := e.ZFS.PoolGUID(ctx, p.Pool)
-	st := opt.Night
-	if gerr != nil {
-		e.nightSaveFailed(res, gerr)
-		st = night.Store{}
-	}
-	n, err := st.Begin(p.Pool, guid, txg, started, p.Dataset.Name, p.GUID)
+	guid, err := e.ZFS.PoolGUID(ctx, p.Pool)
 	if err != nil {
-		e.nightSaveFailed(res, err)
-		n, _ = night.Store{}.Begin(p.Pool, guid, txg, started, p.Dataset.Name, p.GUID)
+		return err // like a failing zpool sync: no window
+	}
+	n, err := opt.Night.Begin(p.Pool, guid, txg, started, p.Dataset.Name, p.GUID)
+	if err != nil {
+		return e.nightSaveFailed(p, opt, res, err)
 	}
 	res.nightState = n
 	res.night = &nightRun{Txg: n.Txg, Since: n.Started, Moved: p.movedKeys(n)}
@@ -96,11 +101,16 @@ func (e *Env) nightTxg(p *Plan) (uint64, error) {
 	return max(p.MaxBirth, 1), nil
 }
 
-func (e *Env) nightSaveFailed(res *Result, err error) {
-	if !res.nightWarn {
-		res.nightWarn = true
-		e.Log.Warn(NightSaveMsg, "err", err)
+// nightSaveFailed logs NightSaveMsg and marks the dataset failed.
+func (e *Env) nightSaveFailed(p *Plan, opt Options, res *Result, err error) error {
+	res.NightFailed = true
+	attrs := []any{"dataset", p.Dataset.Name, "err", err}
+	if d := opt.Night.Dir; d != "" {
+		q := shell.Quote(d)
+		attrs = append(attrs, "state_dir", d, "fix", "df -h "+q+"; lsattr -d "+q+"   # full or immutable?")
 	}
+	e.Log.Error(NightSaveMsg, attrs...)
+	return errNightSave
 }
 
 // awayMember is a member of a plan that is away at the end of a night.
