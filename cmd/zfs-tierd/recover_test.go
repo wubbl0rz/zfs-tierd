@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/runlog"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
 )
@@ -56,7 +59,7 @@ func TestRecoverUnreachablePools(t *testing.T) {
 		f.OnReceived("")
 		var logs bytes.Buffer
 		log := slog.New(slog.NewTextHandler(&logs, nil))
-		code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false)
+		code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false)
 		if code != tc.code {
 			t.Errorf("%s: exit %d, want %d\n%s", tc.name, code, tc.code, logs.String())
 		}
@@ -75,7 +78,7 @@ func TestRecoverUnreachablePools(t *testing.T) {
 	f.OnWindows("")
 	f.OnReceived("")
 	var logs bytes.Buffer
-	if code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false); code != 1 ||
+	if code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false); code != 1 ||
 		!strings.Contains(logs.String(), "cannot check whether the pools are imported and readable") {
 		t.Errorf("failing check: exit %d\n%s", code, logs.String())
 	}
@@ -95,7 +98,7 @@ func TestRecoverReportsReceivedJournals(t *testing.T) {
 		f.OnReceived("tank/copy\tzfs-tierd:window\t16777216,local\ntank/copy\tspecial_small_blocks\t0\n" +
 			"backup/a\tzfs-tierd:window\t0,inherited\n")
 		var logs bytes.Buffer
-		code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), all)
+		code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), all)
 		got := logs.String()
 		if code != 0 || !strings.Contains(got, `level=WARN msg="received an open window`) ||
 			!strings.Contains(got, `dataset=tank/copy journal=16777216,local special_small_blocks=0 fix="zfs set special_small_blocks=16777216 tank/copy" fix="zfs inherit zfs-tierd:window tank/copy"`) {
@@ -175,7 +178,7 @@ func TestRecoverOnlyConfiguredDatasets(t *testing.T) {
 		f.On("zfs set special_small_blocks=1048576 tank/b", "")
 		f.On("zfs inherit zfs-tierd:window tank/b", "")
 		var logs bytes.Buffer
-		code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false)
+		code := cmdRecover(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false)
 		got := logs.String()
 		if code != tc.code || !strings.Contains(got, `level=WARN msg="closed window left open by a crash" dataset=tank/a`) ||
 			!strings.Contains(got, `level=WARN msg="`+zfs.ForeignWindowMsg+`" dataset=tank/vm journal=16777216,local`) {
@@ -192,9 +195,12 @@ func TestRecoverOnlyConfiguredDatasets(t *testing.T) {
 	}
 }
 
-// A window on a pool that is not in the config (a configured pool
-// imported under another name after a crash): a WARN with recover --all
-// and exit 1, so ExecStopPost and boot logs show it; --all closes it.
+// A window on a pool that is not in the config. Of an unfinished night
+// (dataset GUID in the night state: a configured pool imported under
+// another name after a crash): an ERROR with recover --all and exit 1,
+// so ExecStopPost and boot logs show it; --all closes it. Without that
+// record anyone allowed to set user properties may have written it: a
+// WARN whose fix only removes the journal, exit 0.
 func TestRecoverOtherPool(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "config.yaml")
@@ -204,6 +210,7 @@ func TestRecoverOtherPool(t *testing.T) {
 		f.On(allStatusCmd, statusJSON(map[string]string{"tank": "ONLINE", "tank2": "ONLINE"}))
 		f.OnWindows("tank2/a\t1048576,local\n")
 		f.OnReceived("")
+		f.On("zfs get -H -p -o name,value guid tank2/a", "tank2/a\t42\n")
 		f.On("zfs get -H -p -o value,source special_small_blocks tank2/a", "0\tlocal\n")
 		f.On("zfs set special_small_blocks=1048576 tank2/a", "")
 		f.On("zfs inherit zfs-tierd:window tank2/a", "")
@@ -212,8 +219,19 @@ func TestRecoverOtherPool(t *testing.T) {
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
 	f := fake()
-	code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false)
-	want := `level=ERROR msg="` + zfs.OtherPoolWindowMsg + `" dataset=tank2/a journal=1048576,local fix="zfs-tierd recover --all"`
+	code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false)
+	want := `level=WARN msg="` + zfs.ForeignWindowMsg + `" dataset=tank2/a journal=1048576,local fix="zfs inherit zfs-tierd:window tank2/a"` + "\n"
+	if code != 0 || !strings.Contains(logs.String(), want) {
+		t.Errorf("exit %d\n%s\nwant %s", code, logs.String(), want)
+	}
+
+	if _, err := (night.Store{Dir: dir}).Begin("tank", 7, 100, time.Now(), "tank/a", 42); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	f = fake()
+	code = cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false)
+	want = `level=ERROR msg="` + zfs.OtherPoolWindowMsg + `" dataset=tank2/a journal=1048576,local fix="zfs-tierd recover --all"`
 	if code != 1 || !strings.Contains(logs.String(), want) {
 		t.Errorf("exit %d\n%s\nwant %s", code, logs.String(), want)
 	}
@@ -223,9 +241,35 @@ func TestRecoverOtherPool(t *testing.T) {
 		}
 	}
 	logs.Reset()
-	if code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: fake()}, cfg, filepath.Join(dir, "lock"), true); code != 0 ||
+	if code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: fake()}, cfg, dir, filepath.Join(dir, "lock"), true); code != 0 ||
 		!strings.Contains(logs.String(), `msg="closed window left open by a crash" dataset=tank2/a`) {
 		t.Errorf("--all: exit %d\n%s", code, logs.String())
+	}
+}
+
+// A configured dataset renamed while its window was open (zfs rename -u,
+// chaos 2026-12-18): recover leaves the window alone, does not say "no
+// open windows", names recover --all and exits 1.
+func TestRecoverRenamedDataset(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "config.yaml")
+	os.WriteFile(cfg, []byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/data\n"), 0o644)
+	if _, err := (night.Store{Dir: dir}).Begin("tank", 7, 100, time.Now(), "tank/data", 42); err != nil {
+		t.Fatal(err)
+	}
+	f := zfstest.New(t)
+	f.On(allStatusCmd, statusJSON(map[string]string{"tank": "ONLINE"}))
+	f.OnWindows("tank/data-r\t1048576,local\n")
+	f.OnReceived("")
+	f.On("zfs get -H -p -o name,value guid tank/data-r", "tank/data-r\t42\n")
+	var stdout, logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	code := cmdRecover(context.Background(), log, ui.New(&stdout, &stdout, false, false, false), &zfs.Client{R: f}, cfg, dir,
+		filepath.Join(dir, "lock"), false)
+	want := `level=ERROR msg="` + zfs.OutsideWindowMsg + `" dataset=tank/data-r journal=1048576,local fix="zfs-tierd recover --all"`
+	if code != 1 || !strings.Contains(logs.String(), want) || strings.Contains(stdout.String(), "no open windows") ||
+		stdout.String() != "left 1 open window outside the configured trees\n  zfs-tierd recover --all\n" {
+		t.Errorf("exit %d\nstdout:\n%s\nlog:\n%s\nwant %s", code, stdout.String(), logs.String(), want)
 	}
 }
 
@@ -257,7 +301,7 @@ func TestOffConfig(t *testing.T) {
 	f := fake()
 	var logs bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logs, nil))
-	if code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, filepath.Join(dir, "lock"), false); code != 0 ||
+	if code := cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfg, dir, filepath.Join(dir, "lock"), false); code != 0 ||
 		!strings.Contains(logs.String(), closed) {
 		t.Errorf("recover: exit %d\n%s", code, logs.String())
 	}

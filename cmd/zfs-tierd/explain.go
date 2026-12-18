@@ -320,7 +320,7 @@ func (x *explainer) whyOutside(ctx context.Context, arg string) outsideReason {
 	if fstype != "zfs" {
 		return outsideReason{key: outsideNotOnZFS, why: fmt.Sprintf("not on ZFS (%s at %s)", fstype, point)}
 	}
-	sc, err := scanCandidates(ctx, x.log, x.c, check.SystemEnv())
+	sc, err := scanCandidates(ctx, x.log, x.c, check.SystemEnv(), poolsOf(src))
 	if err != nil {
 		x.log.Debug("cannot list datasets", "err", err)
 		return outsideReason{key: outsideNotInTree, why: mover.NotInTreeMsg, ds: src}

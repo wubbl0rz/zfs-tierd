@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
@@ -193,7 +194,7 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 	s, ctx, log := newRunSum(ctx, log, runlog.KindNight, "daemon")
 	s.begin(ctx, cfg, nil)
 	defer func() { s.end(ctx, code) }()
-	if n, err := c.Recover(ctx, log, zfs.NewScope(cfg.Names()), nil); err != nil {
+	if n, err := c.Recover(ctx, log, check.Scope(cfg), nil); err != nil {
 		log.Error("recover failed: not moving anything", "closed", n, "err", err)
 		return 1
 	}
@@ -346,7 +347,7 @@ func scope(cfg *config.Config) *zfs.Scope {
 	if cfg == nil || cfg.Off() {
 		return nil
 	}
-	return zfs.NewScope(cfg.Names())
+	return check.Scope(cfg)
 }
 
 // active reports whether cfg lets the daemon move anything: a valid

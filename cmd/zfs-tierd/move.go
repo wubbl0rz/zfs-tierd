@@ -175,7 +175,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		// already on the SSD is kept there all the same).
 		keepCode := 0
 		for _, pd := range plans {
-			keepCode = max(keepCode, updateKeep(log, cfg, target, pd.d, time.Now(), a))
+			keepCode = max(keepCode, updateKeep(log, cfg, target, pd, false, time.Now(), a))
 		}
 		if out != nil {
 			out.Println("nothing to move")
@@ -195,6 +195,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		names[i] = pd.d.Name
 	}
 	r.total = newRunTotal(names)
+	full := false
 	for _, pd := range plans {
 		r.total.set(pd.d.Name, planBytes(target, pd), false)
 	}
@@ -208,10 +209,16 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		if r.move(ctx, pd) {
 			return 1
 		}
-		keepCode = max(keepCode, updateKeep(log, cfg, target, pd.d, time.Now(), a))
+		full = full || r.lastFull
+		keepCode = max(keepCode, updateKeep(log, cfg, target, pd, r.lastFull, time.Now(), a))
 	}
 	prior := max(pendingCode, keepCode)
-	return max(prior, r.finish(ctx, prior, ""))
+	code = max(prior, r.finish(ctx, prior, ""))
+	if full {
+		// Like a move refused up front: nothing fitted.
+		code = max(code, 1)
+	}
+	return code
 }
 
 // takeMoveLock takes the mover lock without waiting; it logs why not.
@@ -260,8 +267,12 @@ func refuseMove(log *slog.Logger, plans []*planned) (code int, done bool) {
 		log.Error("no target could be planned: nothing moved")
 		return 1, true
 	}
-	if ssdFull(plans) {
-		log.Error("nothing fits on the SSD: nothing moved")
+	if full, ssd := ssdFull(plans); full {
+		attrs := []any{}
+		if ssd {
+			attrs = append(attrs, "fix", NoRoomFix)
+		}
+		log.Error(NoRoomMsg, attrs...)
 		return 1, true
 	}
 	return 0, false
@@ -391,16 +402,27 @@ func targetArgs(t *mover.Target) []string {
 }
 
 // ssdFull reports whether a move to the SSD found no room at all: the
-// space guard cut every file and none is left.
-func ssdFull(plans []*planned) bool {
+// space guard cut every file and none is left; ssdLimit: the SSD's data
+// limit was reached (not only a quota).
+func ssdFull(plans []*planned) (full, ssdLimit bool) {
 	cut, left := false, 0
 	for _, pd := range plans {
 		s := &pd.p.Selection
 		left += len(s.Correct)
-		cut = cut || s.Cut != nil && s.Cut.ToSSD
+		if s.Cut != nil && s.Cut.ToSSD {
+			cut = true
+			ssdLimit = ssdLimit || s.Cut.SSDLimit
+		}
 	}
-	return cut && left == 0
+	return cut && left == 0, ssdLimit
 }
+
+// NoRoomMsg and NoRoomFix: move --to ssd refused, nothing fits (the
+// limits are in the overview above).
+const (
+	NoRoomMsg = "nothing fits on the SSD: nothing moved"
+	NoRoomFix = "zfs-tierd run-once --emergency   # frees SSD space"
+)
 
 // overview sums what the plans say about each target.
 type overview struct {
@@ -541,6 +563,9 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		var held [][2]string // how long, dataset
 		dates := map[string]bool{}
 		for _, pd := range plans {
+			if !keptAny(t, pd) {
+				continue // nothing of it moves
+			}
 			until, ok := keepUntil(t, pd.d, now)
 			if !ok {
 				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
@@ -680,17 +705,20 @@ func keepUntil(t *mover.Target, d config.Dataset, now time.Time) (until time.Tim
 	return now.Add(time.Duration(d.Rules.MinAge)), true
 }
 
-// updateKeep writes the keep list after the move of dataset d: to
-// the SSD, one entry per target until keepUntil (none: warned in
-// the overview); to the HDDs, the
-// entries of the targets go. Expired entries are dropped. A corrupt list
-// is replaced with a warning. A list that cannot be written is an
+// updateKeep writes the keep list after the move of the dataset of pd:
+// to the SSD, one entry until keepUntil (none: warned in the overview)
+// per target that moved or was there already (kept); none for a target
+// the space guard cut entirely, and with full (the SSD was above its
+// data limit, nothing moved) only for those already there. To the HDDs,
+// the entries of the targets go. Expired entries are dropped. A corrupt
+// list is replaced with a warning. A list that cannot be written is an
 // error (1): the next night would move the files back; its fix repeats
 // the move a, which then only writes the list.
-func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.Dataset, now time.Time, a moveArgs) int {
+func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *planned, full bool, now time.Time, a moveArgs) int {
+	d := pd.d
 	var add, remove []mover.KeepEntry
 	until, keep := keepUntil(t, d, now)
-	for _, it := range t.Items {
+	for i, it := range t.Items {
 		if it.Dataset != d.Name {
 			continue
 		}
@@ -698,7 +726,7 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 		switch {
 		case t.To == mover.ToHDD:
 			remove = append(remove, e)
-		case keep:
+		case keep && kept(pd, i, full):
 			add = append(add, e)
 		}
 	}
@@ -718,6 +746,33 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, d config.
 			"until", e.Until.Local().Format(logx.Minute))
 	}
 	return 0
+}
+
+// kept reports whether target i of a move to the SSD planned in pd gets
+// a keep entry: it moves files (none if full: nothing moved), or all of
+// them are there already. A target the space guard cut entirely moves
+// nothing and gets none.
+func kept(pd *planned, i int, full bool) bool {
+	ts := pd.p.Selection.Targets
+	if i >= len(ts) || ts[i] == nil {
+		return !full
+	}
+	x := ts[i]
+	if x.NoSpace > 0 && x.Move.Files == 0 {
+		return false
+	}
+	return !full || x.Move.Files == 0
+}
+
+// keptAny reports whether a target of the dataset of pd gets a keep
+// entry (kept).
+func keptAny(t *mover.Target, pd *planned) bool {
+	for i, it := range t.Items {
+		if it.Dataset == pd.d.Name && kept(pd, i, false) {
+			return true
+		}
+	}
+	return false
 }
 
 const (

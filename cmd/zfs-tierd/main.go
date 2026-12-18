@@ -213,7 +213,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	case "config get":
 		return cmdConfigGet(log, os.Stdout, o.config, o.args)
 	case "recover":
-		return cmdRecover(ctx, log, out, c, o.config, o.lock, o.all)
+		return cmdRecover(ctx, log, out, c, o.config, o.stateDir, o.lock, o.all)
 	case "check":
 		cfg, ok := loadConfig(log, o.config, o.stateDir)
 		if !ok {
@@ -368,10 +368,11 @@ const recoverBusyMsg = "a zfs-tierd run is in progress: recover skipped"
 
 // cmdRecover closes open windows unless a mover is running:
 // on the pools of the config, on all pools with --all or when the config
-// cannot be read. It exits 1 while it leaves a window open on a pool
-// outside the config (imported under another name?): nothing else
-// closes it, and ExecStopPost and boot logs should show it.
-func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, lockPath string, all bool) int {
+// cannot be read. It exits 1 while it leaves a window of zfs-tierd open
+// (a configured dataset renamed, or its pool imported under another
+// name: zfs.Unclosed.Error): nothing else closes it, and ExecStopPost,
+// the package's prerm and boot logs should show it.
+func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, all bool) int {
 	l, err := lock.TryLock(lockPath)
 	if errors.Is(err, lock.ErrLocked) {
 		if out != nil {
@@ -388,7 +389,7 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 
 	var sc *zfs.Scope
 	if !all {
-		sc = recoverScope(log, configPath)
+		sc = recoverScope(log, configPath, stateDir)
 	}
 	pools := sc.Pools()
 	// Pools recover cannot look into (not imported, SUSPENDED), before
@@ -400,13 +401,13 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		res, err := c.RecoverWindows(ctx, slog.New(minLevel{log.Handler(), slog.LevelWarn}), sc)
 		zfs.LogUnclosed(log, res.Unclosed, nil)
 		if len(res.Closed) > 0 || err == nil {
-			printRecovered(out, res.Closed, res.OtherPools(), len(unreach) > 0 || uerr != nil)
+			printRecovered(out, res.Closed, res.Unclosed, len(unreach) > 0 || uerr != nil)
 		}
 		if err != nil {
 			log.Error("recover failed", "closed", len(res.Closed), "err", err)
 			code = 1
 		}
-		if res.Invalid() > 0 || res.OtherPools() > 0 {
+		if res.Errors() > 0 {
 			code = 1
 		}
 	} else {
@@ -417,9 +418,9 @@ func cmdRecover(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 		case err != nil:
 			log.Error("recover failed", "closed", len(res.Closed), "err", err)
 			code = 1
-		case res.Invalid() > 0 || res.OtherPools() > 0:
+		case res.Errors() > 0:
 			code = 1
-		case len(res.Closed) == 0:
+		case len(res.Closed) == 0 && len(res.Unclosed) == 0:
 			log.Debug("no open windows")
 		}
 	}
@@ -467,16 +468,10 @@ func reportUnclosed(ctx context.Context, log *slog.Logger, c *zfs.Client, sc *zf
 	if err != nil {
 		log.Warn("cannot list open windows", "err", err)
 	}
-	pools := sc.Pools()
 	var us []zfs.Unclosed
-	for _, w := range ws {
-		switch {
-		case !pools[zfs.PoolOf(w.Dataset)]:
-			if otherPools && zfs.OtherPoolSeen(zfs.PoolOf(w.Dataset)) {
-				us = append(us, zfs.Unclosed{OpenWindow: w, OtherPool: true})
-			}
-		case !sc.Contains(w.Dataset):
-			us = append(us, zfs.Unclosed{OpenWindow: w})
+	for _, u := range c.Unclosed(ctx, sc, ws, otherPools) {
+		if !u.Inside {
+			us = append(us, u)
 		}
 	}
 	zfs.LogUnclosed(log, us, nil)
@@ -507,11 +502,16 @@ func warnUnreachable(log *slog.Logger, unreach []zfs.UnreachablePool, err error)
 // configured datasets. If the config cannot be read it returns nil (all
 // pools) – crash safety must not depend on a valid config –, and
 // without datasets (scope).
-func recoverScope(log *slog.Logger, path string) *zfs.Scope {
+func recoverScope(log *slog.Logger, path, stateDir string) *zfs.Scope {
 	cfg, err := readConfigFile(path)
 	if err != nil {
 		log.Warn("config unreadable: recovering windows on all pools", fixAttrs(err, "err", err)...)
 		return nil
+	}
+	// The night state tells its own windows outside the trees; recover
+	// works without it.
+	if dir, err := stateDirPath(stateDir); err == nil && checkStateDir(dir) == nil {
+		cfg.StateDir = dir
 	}
 	return scope(cfg)
 }

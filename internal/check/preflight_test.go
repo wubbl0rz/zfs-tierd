@@ -77,7 +77,12 @@ var runLogs = []runLog{
 	// Windows, received journals, correction markers, unfinished
 	// nights: recovery at the start, reportUnclosed, reportReceived,
 	// reportMarkers, correctMarked, correctPending.
+	// Unclosed.Level: an error only for a window zfs-tierd knows as its
+	// own; anyone allowed to set user properties can write the others.
 	{zfs.OtherPoolWindowMsg, "RecoverWindows, reportUnclosed (LogUnclosed)", "ERROR"},
+	{zfs.OutsideWindowMsg, "RecoverWindows, reportUnclosed (LogUnclosed)", "ERROR"},
+	{zfs.InvalidJournalMsg, "RecoverWindows (LogUnclosed)", "ERROR"},
+	{zfs.ForeignWindowMsg, "RecoverWindows, reportUnclosed (LogUnclosed)", "WARN"},
 	{"window", "RecoverWindows, reportUnclosed", ""},
 	{zfs.ReceivedMsg, "reportReceived", ""},
 	{"correction", "reportMarkers, correctMarked", ""},

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/emergency"
 	"zfs-tierd/internal/logx"
@@ -58,7 +59,9 @@ type statusInfo struct {
 	// recorded).
 	problems                *runlog.Problems
 	windows, markers, night []string
-	badNights               []string
+	// windowFix: the commands that close each open window.
+	windowFix map[string][]string
+	badNights []string
 	// kept is the keep list of move --to ssd, unexpired entries, by
 	// the time they go back to the HDDs.
 	kept []keptPath
@@ -122,9 +125,11 @@ type daemonState struct {
 type statusSources struct {
 	space   func(ctx context.Context, pool string) (poolSpace, error)
 	windows func(ctx context.Context) ([]zfs.OpenWindow, error)
-	markers func(ctx context.Context, pool string) ([]zfs.Marked, error)
-	systemd func(ctx context.Context) (map[string]string, error)
-	holder  func(path string) (int, bool)
+	// unclosed sorts out the windows recover leaves open (nil: none).
+	unclosed func(ctx context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed
+	markers  func(ctx context.Context, pool string) ([]zfs.Marked, error)
+	systemd  func(ctx context.Context) (map[string]string, error)
+	holder   func(path string) (int, bool)
 	// mark reads the daemon's config marker (nil: none).
 	mark     func(path string) (configMark, bool)
 	lockPath string
@@ -162,6 +167,38 @@ func parseShow(b []byte) map[string]string {
 	return m
 }
 
+// windowFix returns the commands that close the open windows ws, per
+// dataset: recover for the ones it closes, else what recovery logs for
+// them (zfs.Unclosed).
+func windowFix(ctx context.Context, src statusSources, cfg *config.Config, ws []zfs.OpenWindow) map[string][]string {
+	if len(ws) == 0 {
+		return nil
+	}
+	m := map[string][]string{}
+	for _, w := range ws {
+		m[w.Dataset] = []string{"zfs-tierd recover"}
+	}
+	if src.unclosed != nil {
+		for _, u := range src.unclosed(ctx, check.Scope(cfg), ws) {
+			m[u.Dataset] = u.Fix()
+		}
+	}
+	return m
+}
+
+// windowFixes are the commands of all open windows, each once.
+func (si *statusInfo) windowFixes() []string {
+	var fix []string
+	for _, w := range si.windows {
+		for _, f := range si.windowFix[w] {
+			if !slices.Contains(fix, f) {
+				fix = append(fix, f)
+			}
+		}
+	}
+	return fix
+}
+
 // cmdStatus shows the SSD fill and its forecast per pool, the last run,
 // the daemon and the schedule; with days > 0 also the runs of the last
 // days days. Exit 1 if a state file cannot be read.
@@ -172,8 +209,11 @@ func cmdStatus(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 // statusSourcesFor are the readers of status on the system.
 func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSources {
 	return statusSources{
-		space:    func(ctx context.Context, pool string) (poolSpace, error) { return readSpace(ctx, c, pool) },
-		windows:  c.OpenWindows,
+		space:   func(ctx context.Context, pool string) (poolSpace, error) { return readSpace(ctx, c, pool) },
+		windows: c.OpenWindows,
+		unclosed: func(ctx context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed {
+			return c.Unclosed(ctx, s, ws, true)
+		},
 		markers:  c.Markers,
 		systemd:  systemctlShow,
 		holder:   func(p string) (int, bool) { return runActive(log, p) },
@@ -322,6 +362,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	for _, w := range ws {
 		si.windows = append(si.windows, w.Dataset)
 	}
+	si.windowFix = windowFix(ctx, src, cfg, ws)
 	for _, ps := range si.pools {
 		if ps.unreachable() != nil {
 			// zfs get fails on it or leaves it out; its line says so.
@@ -768,7 +809,9 @@ func printStatus(out *ui.Out, si *statusInfo) {
 		kv = append(kv, [2]string{"open window", v})
 	}
 	if len(si.windows) > 0 && !si.runActive {
-		kv = append(kv, [2]string{fixKey, "zfs-tierd recover"})
+		for _, f := range si.windowFixes() {
+			kv = append(kv, [2]string{fixKey, f})
+		}
 	}
 	for _, m := range si.markers {
 		kv = append(kv, [2]string{"correction marker", m})
@@ -914,7 +957,11 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 		if si.runActive {
 			log.Info("open window: run in progress", "dataset", w)
 		} else {
-			log.Warn("open window", "dataset", w, "fix", "zfs-tierd recover")
+			attrs := []any{"dataset", w}
+			for _, f := range si.windowFix[w] {
+				attrs = append(attrs, "fix", f)
+			}
+			log.Warn("open window", attrs...)
 		}
 	}
 	for _, m := range si.markers {

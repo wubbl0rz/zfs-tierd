@@ -129,6 +129,9 @@ func (p *Plan) away(res *Result, nr *nightRun) []awayMember {
 			continue
 		}
 		a := awayMember{name: m.Name, guid: m.GUID}
+		if n := res.renamed[i]; n != "" {
+			a.name = n // the marker goes on the name it has now
+		}
 		if nr != nil {
 			for k := range nr.Moved {
 				if k.m == i {
@@ -200,6 +203,20 @@ func (e *Env) markAway(ctx context.Context, store night.Store, p *Plan, res *Res
 	}
 	runMarkHook(p.Pool, p.Dataset.Name)
 	return nil
+}
+
+// kept are the members a SkipError of their correction plan left out,
+// each with its own reason if the plan skipped it (else the tree's).
+func (sk *SkipError) kept(members []night.Away) []SkippedMember {
+	var out []SkippedMember
+	for _, m := range members {
+		k := SkippedMember{Name: m.Dataset, Status: sk.Status, Reason: sk.Reason, Fix: sk.Fix}
+		if i := slices.IndexFunc(sk.Members, func(s SkippedMember) bool { return s.Name == m.Dataset }); i >= 0 {
+			k = sk.Members[i]
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 // nightCorrected records that the correction run of dataset finished;
@@ -326,10 +343,7 @@ func (e *Env) CorrectMarked(ctx context.Context, d config.Dataset, configured []
 	p, err := e.planMembers(ctx, d, configured, mk.Started.Add(-ctimeTolerance), only)
 	var sk *SkipError
 	if errors.As(err, &sk) {
-		for _, m := range members {
-			kept = append(kept, SkippedMember{Name: m.Dataset, Status: sk.Status, Reason: sk.Reason, Fix: sk.Fix})
-		}
-		return res, nil, kept, nil
+		return res, nil, sk.kept(members), nil
 	}
 	if err != nil {
 		return res, nil, nil, err

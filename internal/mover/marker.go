@@ -75,6 +75,7 @@ const (
 	MarkerDroppedMsg    = "correction record dropped: outside the trees"
 	MarkerGoneMsg       = "correction record of a missing filesystem: dropped"
 	MarkerPropGoneMsg   = "correction marker removed by hand: still corrected"
+	MarkerRenamedMsg    = "member renamed, no correction marker: still corrected"
 	MarkerReguidMsg     = "pool GUID changed: member still corrected"
 	MarkerDoneMsg       = "away members corrected, marker removed"
 )
@@ -202,7 +203,13 @@ func (s MarkerState) Reports() []PatternMsg {
 	case MarkerPending:
 		out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: MarkerPendingMsg,
 			Attrs: []any{"dataset", s.Tree, "member", s.Dataset, "since", s.Value.Start.Local().Format(logx.Second), "back", s.Back}})
-		if s.Prop == nil {
+		switch {
+		case s.Prop == nil && s.Away.Dataset != s.Dataset:
+			// A rename keeps the property: it was never set (renamed
+			// during the window).
+			out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: MarkerRenamedMsg,
+				Attrs: []any{"dataset", s.Tree, "member", s.Dataset, "recorded_as", s.Away.Dataset}})
+		case s.Prop == nil:
 			out = append(out, PatternMsg{Level: slog.LevelInfo, Msg: MarkerPropGoneMsg, Attrs: []any{"dataset", s.Tree, "member", s.Dataset}})
 		}
 	case MarkerForeign:

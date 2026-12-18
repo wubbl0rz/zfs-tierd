@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/mover"
+	"zfs-tierd/internal/zfs"
 )
 
 // slowRewrite returns the environment for a zfs-tierd that sleeps 3 s
@@ -133,7 +134,7 @@ func TestWindowJournalInjection(t *testing.T) {
 			}
 			found := false
 			for _, l := range r.logs {
-				if strings.HasPrefix(l.msg(), "window journal outside the configured trees") &&
+				if l.msg() == zfs.ForeignWindowMsg &&
 					l.str("dataset") == d && l.str("journal") == want && l.str("level") == "WARN" {
 					found = true
 				}

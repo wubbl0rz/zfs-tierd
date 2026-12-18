@@ -298,7 +298,10 @@ func TestDaemonRecoverLoop(t *testing.T) {
 	run(t, "zfs", "set", "zfs-tierd:window=1048576,local", "special_small_blocks=0", other)
 	d.waitFor(t, "closed window left open by a crash", ds, 15*time.Second)
 	expectClosed(t, ds)
-	if w := d.waitFor(t, zfs.OtherPoolWindowMsg, other, 10*time.Second); w.str("level") != "ERROR" || w.str("fix") != zfs.OtherPoolFix {
+	// Set by hand, not by a night of zfs-tierd: a warning whose fix only
+	// removes the journal.
+	if w := d.waitFor(t, zfs.ForeignWindowMsg, other, 10*time.Second); w.str("level") != "WARN" ||
+		w.str("fix") != "zfs inherit zfs-tierd:window "+other {
 		t.Errorf("window on another pool: %v", w)
 	}
 	if _, src := prop(t, other, "zfs-tierd:window"); src != "local" {
@@ -330,12 +333,13 @@ func TestRecoverPoolScope(t *testing.T) {
 	}
 
 	open()
-	// Exit 1: nothing closes it by itself (ExecStopPost and boot show it).
+	// Set by hand, not by a night of zfs-tierd: a warning, exit 0
+	// (TestRecoverRenamedPool: a window of zfs-tierd exits 1).
 	b, err := exec.Command(binOf(t), withStateDir(t, []string{"--log-format", "json", "--config", cfg, "recover"})...).CombinedOutput()
-	if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
-		t.Errorf("recover with a window on another pool: %v, want exit 1", err)
+	if err != nil {
+		t.Errorf("recover with a hand-set window on another pool: %v, want exit 0", err)
 	}
-	if out := string(b); !isOpen() || !strings.Contains(out, zfs.OtherPoolWindowMsg) {
+	if out := string(b); !isOpen() || !strings.Contains(out, zfs.ForeignWindowMsg) {
 		t.Fatalf("recover closed or did not report a window outside the config:\n%s", out)
 	}
 	tierd("--config", cfg, "--now", "run-once")

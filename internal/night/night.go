@@ -227,6 +227,23 @@ func (s Store) All() ([]*Night, map[string]error, error) {
 	return out, bad, nil
 }
 
+// Owned returns the dataset GUIDs of the unfinished nights: datasets
+// whose windows zfs-tierd opened, also after a rename or an import
+// under another pool name (zfs.Scope.Owned). Unreadable files are left
+// out.
+func (s Store) Owned() map[uint64]bool {
+	nights, _, _ := s.All()
+	m := map[uint64]bool{}
+	for _, n := range nights {
+		for _, d := range n.Datasets {
+			if d.GUID != 0 {
+				m[d.GUID] = true
+			}
+		}
+	}
+	return m
+}
+
 // Begin records that dataset opens its first window tonight. If pool
 // has no entry yet, one is created with guid, txg and started. An
 // unfinished entry (an earlier night whose correction did not finish)

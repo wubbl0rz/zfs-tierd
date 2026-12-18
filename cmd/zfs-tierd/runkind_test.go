@@ -134,7 +134,7 @@ func TestRunKindNotOutside(t *testing.T) {
 	cmdRunOnceEmergency(context.Background(), log, nil, &zfs.Client{R: f}, cfgPath, dir, lockPath, nil)
 	l.Unlock()
 	log.Warn("between runs")
-	cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfgPath, lockPath, false)
+	cmdRecover(context.Background(), log, nil, &zfs.Client{R: f}, cfgPath, "", lockPath, false)
 	if n := strings.Count(logs.String(), "another zfs-tierd run is in progress"); n != 2 || strings.Contains(logs.String(), "run=") {
 		t.Errorf("lines outside a run:\n%s", &logs)
 	}

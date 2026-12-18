@@ -320,30 +320,59 @@ func TestOpenWindowSuppressesValueWarning(t *testing.T) {
 	}
 }
 
-// Windows on datasets of the pool that are not configured are reported too,
-// as warnings with the manual fix: recover leaves them open. An unreadable
-// journal of a configured dataset is an error.
+// Windows on datasets of the pool that are not configured are reported too:
+// recover leaves them open. Anyone allowed to set user properties can
+// write one, so a warning whose fix only removes the journal; an
+// unreadable journal of a configured dataset is an error with the hand
+// fix. A window of an unfinished night (dataset GUID in the night state:
+// a configured dataset renamed, its pool imported under another name)
+// is an error with recover --all, the command that closes it.
 func TestOpenWindowsOnPool(t *testing.T) {
-	f := healthy(t)
-	f.OnWindows("tiertest/other\t0,default\ntiertest/broken\txyz\ntiertest/data\tgarbage\nelse/x\t0,local\n")
-	onProps(f, "tiertest/data", props("1048576", "0", "-", "garbage"))
-	r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	var got []string
-	for _, fd := range r.Findings {
-		if strings.Contains(fd.Msg, "window") {
-			got = append(got, fd.Level.String()+" "+fd.Scope+" "+fd.Fix[len(fd.Fix)-1])
+	windows := func(c *config.Config, f *zfstest.Fake) []string {
+		f.OnWindows("tiertest/other\t0,default\ntiertest/broken\txyz\ntiertest/data\tgarbage\nelse/x\t0,local\n")
+		onProps(f, "tiertest/data", props("1048576", "0", "-", "garbage"))
+		r := run(t, f, c)
+		var got []string
+		for _, fd := range r.Findings {
+			if strings.Contains(fd.Msg, "window") {
+				got = append(got, fd.Level.String()+" "+fd.Scope+" "+strings.Join(fd.Fix, " | "))
+			}
 		}
+		return got
 	}
+	got := windows(cfg(t, "datasets:\n  - name: tiertest/data\n"), healthy(t))
 	want := []string{
 		"WARN tiertest/other zfs inherit zfs-tierd:window tiertest/other",
 		"WARN tiertest/broken zfs inherit zfs-tierd:window tiertest/broken",
-		"ERROR tiertest/data zfs inherit zfs-tierd:window tiertest/data",
-		// A pool that is not in the config (imported under another
-		// name?): nothing closes it but recover --all.
-		"ERROR else/x zfs-tierd recover --all",
+		"ERROR tiertest/data zfs get special_small_blocks tiertest/data   # value before the window | " +
+			"zfs set special_small_blocks=VALUE tiertest/data | zfs inherit zfs-tierd:window tiertest/data",
+		"WARN else/x zfs inherit zfs-tierd:window else/x",
 	}
 	if !slices.Equal(got, want) {
-		t.Fatalf("got %q\n%s", got, dump(r))
+		t.Fatalf("got %q", got)
+	}
+
+	c := cfg(t, "datasets:\n  - name: tiertest/data\n")
+	c.StateDir = t.TempDir()
+	if _, err := (night.Store{Dir: c.StateDir}).Begin("tiertest", 7, 5, time.Now(), "tiertest/data", 41); err != nil {
+		t.Fatal(err)
+	}
+	f := healthy(t)
+	f.On("zfs get -H -p -o name,value guid tiertest/other", "tiertest/other\t41\n")
+	f.On("zfs get -H -p -o name,value guid tiertest/other else/x", "tiertest/other\t41\nelse/x\t43\n")
+	got = windows(c, f)
+	want[0] = "ERROR tiertest/other zfs-tierd recover --all"
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
+	}
+	(night.Store{Dir: c.StateDir}).Begin("tiertest", 7, 5, time.Now(), "tiertest/x", 43)
+	f = healthy(t)
+	f.On("zfs get -H -p -o name,value guid tiertest/other", "tiertest/other\t41\n")
+	f.On("zfs get -H -p -o name,value guid tiertest/other else/x", "tiertest/other\t41\nelse/x\t43\n")
+	got = windows(c, f)
+	want[3] = "ERROR else/x zfs-tierd recover --all"
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
 	}
 }
 

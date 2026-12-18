@@ -90,19 +90,33 @@ func printCheck(out *ui.Out, r *check.Report) {
 }
 
 // printRecovered renders the windows recover closed and how many it left
-// open on pools not in the config.
-func printRecovered(out *ui.Out, ws []zfs.Recovered, ignored int, incomplete bool) {
+// open (us); "no open windows" only if there were none.
+func printRecovered(out *ui.Out, ws []zfs.Recovered, us []zfs.Unclosed, incomplete bool) {
 	defer func() {
-		if ignored > 0 {
-			out.Println(fmt.Sprintf("ignored %s on pools not in the config", ui.Plural(ignored, "open window")))
-			out.Println("  " + zfs.OtherPoolFix)
+		// Each one was logged above with its fix.
+		ours, other := 0, 0
+		for _, u := range us {
+			if u.Ours {
+				ours++
+			} else {
+				other++
+			}
+		}
+		if ours > 0 {
+			out.Println(fmt.Sprintf("left %s outside the configured trees", ui.Plural(ours, "open window")))
+			out.Println("  " + zfs.AllFix)
+		}
+		if other > 0 {
+			out.Println(fmt.Sprintf("ignored %s", ui.Plural(other, "window journal")))
 		}
 	}()
 	if len(ws) == 0 {
-		if incomplete {
+		switch {
+		case len(us) > 0:
+		case incomplete:
 			// Some pools could not be looked into (warnings above).
 			out.Println("no open windows on the readable pools")
-		} else {
+		default:
 			out.Println("no open windows")
 		}
 		return

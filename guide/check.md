@@ -26,6 +26,10 @@ change to the pool or the config. It reads no files; it checks:
   overlaps;
 - a trial `zdb` inventory per pool.
 
+`check` reads every disk of the configured pools (`zdb`, a few MB
+each), which wakes sleeping HDDs. For monitoring use
+[status](status.md): it causes no disk I/O.
+
 No datasets (tiering off) is a warning. Windows of a run that holds the
 mover lock count as a run in progress, not a crash. The nightly log of
 `run-once` (also with `--dry-run`) and the daemon reports the same

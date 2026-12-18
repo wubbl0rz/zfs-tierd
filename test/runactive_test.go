@@ -60,8 +60,9 @@ func TestCheckDuringRun(t *testing.T) {
 }
 
 // A window left open on a pool that is then imported under another name
-// (not in the config): recover warns with recover --all and exits 1, check
-// reports an ERROR, run-once logs the WARN; recover --all closes it.
+// (not in the config; the night state knows its dataset GUID): recover,
+// run-once and check report an ERROR with recover --all, recover exits 1;
+// recover --all closes it.
 // Not parallel: recover --all would close the windows of the parallel
 // tests' runs (they use other locks).
 func TestRecoverRenamedPool(t *testing.T) {

@@ -190,8 +190,10 @@ func TestMoveOverview(t *testing.T) {
 		t.Errorf("SSD overview with min_age:\n%s", s)
 	}
 	two := append(plans, &planned{d: config.Dataset{Name: "tank/e", Rules: config.Rules{MinAge: config.Duration(72 * time.Hour)}}, p: &mover.Plan{Pool: "tank"}})
+	tg2 := *tg
+	tg2.Items = append(slices.Clone(tg.Items), mover.TargetItem{Arg: "tank/e", Dataset: "tank/e", Whole: true})
 	buf.Reset()
-	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, tg, two)
+	showOverview(slog.New(slog.NewTextHandler(&buf, nil)), out, cfg, &tg2, two)
 	if s := buf.String(); !strings.Contains(s, "\nkept on SSD until "+held(24*time.Hour)+": tank/d\n") ||
 		!strings.Contains(s, "\nkept on SSD until "+held(72*time.Hour)+": tank/e\n") {
 		t.Errorf("SSD overview with two min_ages:\n%s", s)
@@ -321,25 +323,25 @@ func TestMoveUntilKeep(t *testing.T) {
 		return es
 	}
 
-	if code := updateKeep(log, cfg, tg, d, now, moveArgs{}); code != 0 {
+	if code := updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{}); code != 0 {
 		t.Fatalf("exit %d", code)
 	} // min_age 0, no --until: nothing
 	if es := kept(); len(es) != 0 {
 		t.Fatalf("min_age 0 kept: %+v", es)
 	}
 	tg.Until = now.Add(30 * 24 * time.Hour)
-	updateKeep(log, cfg, tg, d, now, moveArgs{})
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) || es[0].Inode != 10 {
 		t.Fatalf("--until with min_age 0: %+v", es)
 	}
 	d.Rules.MinAge = config.Duration(7 * 24 * time.Hour)
 	tg.Until = now.Add(24 * time.Hour)
-	updateKeep(log, cfg, tg, d, now, moveArgs{})
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(tg.Until) {
 		t.Fatalf("shorter --until does not replace the entry: %+v", es)
 	}
 	tg.Until = time.Time{}
-	updateKeep(log, cfg, tg, d, now, moveArgs{})
+	updateKeep(log, cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
 	if es := kept(); len(es) != 1 || !es[0].Until.Equal(now.Add(7*24*time.Hour)) {
 		t.Fatalf("without --until: %+v", es)
 	}
@@ -352,7 +354,7 @@ func TestMoveUntilKeep(t *testing.T) {
 	}
 	var logs bytes.Buffer
 	tg.Until = now.Add(24 * time.Hour)
-	code := updateKeep(slog.New(slog.NewTextHandler(&logs, nil)), cfg, tg, d, now,
+	code := updateKeep(slog.New(slog.NewTextHandler(&logs, nil)), cfg, tg, &planned{d: d, p: &mover.Plan{}}, false, now,
 		moveArgs{to: mover.ToSSD, untilArg: "1d", paths: []string{"/tank/d/proj"}})
 	if code != 1 || !strings.Contains(logs.String(), `level=ERROR msg="cannot save the keep list: the next night may move them back"`) ||
 		!strings.Contains(logs.String(), `fix="zfs-tierd move --yes --to ssd --until 1d /tank/d/proj   # once the error is fixed"`) {
@@ -390,5 +392,66 @@ func TestMoveUntilKeep(t *testing.T) {
 	s = buf.String()
 	if want := "\nkept on SSD through " + last.Format(layout) + ", moves "; !strings.HasSuffix(s, want+before+"\n") && !strings.HasSuffix(s, want+after+"\n") {
 		t.Errorf("overview with --until at midnight lacks %q:\n%s", want+before, s)
+	}
+}
+
+// move --to ssd with no room on the SSD (chaos 2026-12-18): refused with
+// exit 1 and a fix, no keep entry for a target that did not move, and
+// the overview does not say it is kept.
+func TestMoveToSSDNoRoom(t *testing.T) {
+	now := time.Now()
+	cfg := &config.Config{StateDir: t.TempDir()}
+	d := config.Dataset{Name: "tank/d", Rules: config.Rules{MinAge: config.Duration(24 * time.Hour)}}
+	tg := &mover.Target{To: mover.ToSSD, Items: []mover.TargetItem{
+		{Arg: "tank/d", Dataset: "tank/d", Whole: true, Ino: 1},
+		{Arg: "/tank/d/there", Dataset: "tank/d", Ino: 2},
+		{Arg: "/tank/d/part", Dataset: "tank/d", Ino: 3}}}
+	p := &mover.Plan{Pool: "tank"}
+	p.Selection.Targets = map[int]*mover.TargetTally{
+		0: {Files: 2, HDD: 2 << 20, NoSpace: 2},                                              // cut entirely
+		1: {Files: 1, SSD: 1 << 20, Already: 1},                                              // already there
+		2: {Files: 2, HDD: 2 << 20, NoSpace: 1, Move: mover.Tally{Files: 1, Bytes: 1 << 20}}, // partly
+	}
+	p.Selection.Cut = &mover.Cut{ToSSD: true, SSDLimit: true, Files: 3}
+	pd := &planned{d: d, p: p}
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+
+	inodes := func() []uint64 {
+		t.Helper()
+		es, err := mover.LoadKeep(cfg.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []uint64
+		for _, e := range es {
+			out = append(out, e.Inode)
+		}
+		slices.Sort(out)
+		return out
+	}
+	updateKeep(log, cfg, tg, pd, false, now, moveArgs{})
+	if got := inodes(); !slices.Equal(got, []uint64{2, 3}) {
+		t.Errorf("kept %v, want 2 3 (not the target that did not move)", got)
+	}
+	// The SSD filled up before the move: nothing moved, only what was
+	// there already is kept.
+	cfg.StateDir = t.TempDir()
+	updateKeep(log, cfg, tg, pd, true, now, moveArgs{})
+	if got := inodes(); !slices.Equal(got, []uint64{2}) {
+		t.Errorf("full: kept %v, want 2", got)
+	}
+
+	// Every file cut: refused up front with the fix, nothing kept.
+	p.Selection.Targets = map[int]*mover.TargetTally{0: {Files: 2, HDD: 2 << 20, NoSpace: 2}}
+	tg.Items = tg.Items[:1]
+	if code, done := refuseMove(log, []*planned{pd}); code != 1 || !done ||
+		!strings.Contains(logs.String(), `level=ERROR msg="`+NoRoomMsg+`" fix="zfs-tierd run-once --emergency   # frees SSD space"`) {
+		t.Errorf("refuse: %d %v\n%s", code, done, logs.String())
+	}
+	var buf bytes.Buffer
+	showOverview(log, ui.New(&buf, &buf, false, false, false), cfg, tg, []*planned{pd})
+	if strings.Contains(buf.String(), "kept on SSD") {
+		t.Errorf("overview promises to keep what does not move:\n%s", buf.String())
 	}
 }

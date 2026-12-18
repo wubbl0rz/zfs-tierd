@@ -366,6 +366,10 @@ func PoolOf(dataset string) string {
 // cannot be read).
 type Scope struct {
 	Datasets map[string]bool
+	// Owned returns the dataset GUIDs of the windows zfs-tierd opened
+	// and whose night is not finished (the night state); nil: none.
+	// Called only for a window outside the trees.
+	Owned func() map[uint64]bool
 }
 
 // Contains reports whether dataset is a configured dataset or below
@@ -385,6 +389,10 @@ func (s *Scope) Contains(dataset string) bool {
 		d = d[:i]
 	}
 }
+
+// Root reports whether dataset is a configured dataset (false for a
+// nil scope: unknown).
+func (s *Scope) Root(dataset string) bool { return s != nil && s.Datasets[dataset] }
 
 // NewScope returns the scope of the configured datasets (all of them,
 // enabled or not).
@@ -408,27 +416,49 @@ func (s *Scope) Pools() map[string]bool {
 	return m
 }
 
-// Unclosed is a window recovery reported but did not close: one on a
-// dataset that is not configured, one on a pool outside the scope, or
-// one with a journal that is not valid.
+// Unclosed is a window recovery reported but did not close: one with a
+// journal that is not valid, one outside the configured trees, or one on
+// a pool outside the scope.
+//
+// Anyone allowed to set user properties can write a journal, so only a
+// window zfs-tierd knows as its own (Ours, or an invalid journal on a
+// configured dataset) is an error with a fix that acts on it; any other
+// is a warning whose fix only removes the journal.
 type Unclosed struct {
 	OpenWindow
-	// Invalid: a dataset of the scope whose journal is not valid (an
-	// ERROR); false for a dataset outside it (a WARN, valid or not).
-	Invalid bool
+	// Inside: in a configured tree (left open only if the journal is
+	// not valid); Root: a configured dataset.
+	Inside, Root bool
 	// OtherPool: on a pool outside the scope, e.g. a configured pool
-	// imported under another name after a crash (a WARN; recover exits
-	// 1, check reports an ERROR).
+	// imported under another name after a crash.
 	OtherPool bool
+	// Ours: outside the trees, valid, and its dataset GUID is one of an
+	// unfinished night: a configured dataset renamed or imported under
+	// another pool name, or removed from the config, with its window open.
+	Ours bool
+}
+
+// Invalid reports whether the journal is not valid.
+func (u Unclosed) Invalid() bool {
+	_, err := ParseJournal(u.Raw)
+	return err != nil
+}
+
+// Error reports whether recovery logs u as an ERROR (recover exits 1):
+// a window of zfs-tierd that only recover --all or a hand fix closes.
+func (u Unclosed) Error() bool {
+	return u.Ours || u.Root && u.Invalid()
 }
 
 // Msg is the message recovery logs for it.
 func (u Unclosed) Msg() string {
 	switch {
-	case u.Invalid:
+	case u.Root && u.Invalid():
 		return InvalidJournalMsg
-	case u.OtherPool:
+	case u.Ours && u.OtherPool:
 		return OtherPoolWindowMsg
+	case u.Ours:
+		return OutsideWindowMsg
 	}
 	return ForeignWindowMsg
 }
@@ -436,32 +466,85 @@ func (u Unclosed) Msg() string {
 // Messages of Unclosed.
 const (
 	InvalidJournalMsg  = "window journal unreadable: dataset skipped"
-	ForeignWindowMsg   = "window journal outside the configured trees: not closed"
+	ForeignWindowMsg   = "window journal not from a zfs-tierd window: ignored"
+	OutsideWindowMsg   = "window open outside the configured trees: not closed"
 	OtherPoolWindowMsg = "window open on a pool not in the config: not closed"
-	// OtherPoolFix closes the windows of every pool.
-	OtherPoolFix = "zfs-tierd recover --all"
+	// AllFix closes the windows of every pool.
+	AllFix = "zfs-tierd recover --all"
 )
 
-// Fix returns the commands that close the window by hand: check the
-// value, restore it (from the journal if it is valid), remove the journal.
+// Fix returns the commands for u: recover --all for a window of
+// zfs-tierd; for an invalid journal of a configured dataset check the
+// value, restore it, remove the journal; else only remove the journal
+// (a value from it is not to be trusted).
 func (u Unclosed) Fix() []string {
 	ds := shell.Quote(u.Dataset)
-	if _, err := ParseJournal(u.Raw); err == nil && u.OtherPool {
-		return []string{OtherPoolFix}
-	}
-	fix := []string{fmt.Sprintf("zfs get special_small_blocks %s   # value before the window", ds)}
-	j, err := ParseJournal(u.Raw)
 	switch {
-	case err != nil:
-		fix = append(fix, fmt.Sprintf("zfs set special_small_blocks=VALUE %s", ds))
-	case j.Source == SourceLocal:
-		fix = append(fix, fmt.Sprintf("zfs set special_small_blocks=%d %s", j.Value, ds))
-	case j.Source == SourceReceived:
-		fix = append(fix, "zfs inherit -S special_small_blocks "+ds)
-	default:
-		fix = append(fix, "zfs inherit special_small_blocks "+ds)
+	case u.Ours:
+		return []string{AllFix}
+	case u.Root && u.Invalid():
+		return []string{
+			fmt.Sprintf("zfs get special_small_blocks %s   # value before the window", ds),
+			fmt.Sprintf("zfs set special_small_blocks=VALUE %s", ds),
+			fmt.Sprintf("zfs inherit %s %s", PropWindow, ds),
+		}
 	}
-	return append(fix, fmt.Sprintf("zfs inherit %s %s", PropWindow, ds))
+	return []string{fmt.Sprintf("zfs inherit %s %s", PropWindow, ds)}
+}
+
+// Level is the log level of u.
+func (u Unclosed) Level() slog.Level {
+	if u.Error() {
+		return slog.LevelError
+	}
+	return slog.LevelWarn
+}
+
+// Unclosed returns the windows of ws recovery leaves open in scope s
+// (nil: all pools): invalid journals, windows outside the trees and,
+// with otherPools, on pools outside the scope (as far as OtherPoolSeen
+// lets through). The ones outside the trees are matched against
+// s.Owned by dataset GUID (one zfs get for all).
+func (c *Client) Unclosed(ctx context.Context, s *Scope, ws []OpenWindow, otherPools bool) []Unclosed {
+	pools := s.Pools()
+	var us []Unclosed
+	var outside []string
+	for _, w := range ws {
+		u := Unclosed{OpenWindow: w}
+		switch {
+		case pools != nil && !pools[PoolOf(w.Dataset)]:
+			if !otherPools || !OtherPoolSeen(PoolOf(w.Dataset)) {
+				continue
+			}
+			u.OtherPool = true
+		case s.Contains(w.Dataset):
+			if !u.Invalid() {
+				continue // recovery closes it
+			}
+			u.Inside, u.Root = true, s.Root(w.Dataset)
+		}
+		if !u.Inside && !u.Invalid() {
+			outside = append(outside, w.Dataset)
+		}
+		us = append(us, u)
+	}
+	if len(outside) == 0 || s == nil || s.Owned == nil {
+		return us
+	}
+	owned := s.Owned()
+	if len(owned) == 0 {
+		return us
+	}
+	guids, err := c.GUIDs(ctx, outside)
+	if err != nil && len(guids) == 0 {
+		return us
+	}
+	for i := range us {
+		if g, ok := guids[us[i].Dataset]; ok && !us[i].Inside && !us[i].Invalid() && owned[g] {
+			us[i].Ours = true
+		}
+	}
+	return us
 }
 
 // Reported remembers the unclosed windows already logged, so a loop that
@@ -498,25 +581,13 @@ type RecoveryResult struct {
 	Unclosed []Unclosed // reported, not closed
 }
 
-// OtherPools counts the unclosed windows on pools outside the scope
-// (recover exits 1 for them: they divert writes to the HDDs and nothing
-// closes them by itself).
-func (r RecoveryResult) OtherPools() int {
+// Errors counts the unclosed windows logged as an ERROR (recover exits
+// 1 for them: they divert writes to the HDDs and nothing closes them by
+// itself).
+func (r RecoveryResult) Errors() int {
 	n := 0
 	for _, u := range r.Unclosed {
-		if u.OtherPool {
-			n++
-		}
-	}
-	return n
-}
-
-// Invalid counts the unclosed windows of the scope with an invalid
-// journal (recover exits 1 for them).
-func (r RecoveryResult) Invalid() int {
-	n := 0
-	for _, u := range r.Unclosed {
-		if u.Invalid {
+		if u.Error() {
 			n++
 		}
 	}
@@ -529,34 +600,25 @@ func (r RecoveryResult) Invalid() int {
 //
 // Windows on pools outside the scope and on other datasets of the
 // scope's pools are left alone and returned as Unclosed (LogUnclosed:
-// WARN with the fix). A
-// journal that is not valid is never acted on: Unclosed as well, Invalid
-// (an ERROR) if its dataset is in the scope. None of these stop the
-// others from being closed, and none is returned as an error: err holds
-// only failures to list or close windows. It logs failures and kept
-// values.
+// WARN or ERROR with the fix). A journal that is not valid is never
+// acted on: Unclosed as well. None of these stop the others from being
+// closed, and none is returned as an error: err holds only failures to
+// list or close windows. It logs failures and kept values.
 func (c *Client) RecoverWindows(ctx context.Context, log *slog.Logger, scope *Scope) (res RecoveryResult, err error) {
 	ws, err := c.OpenWindows(ctx)
 	if err != nil && len(ws) == 0 {
 		return res, err
 	}
 	errs := []error{err}
+	res.Unclosed = c.Unclosed(ctx, scope, ws, true)
 	pools := scope.Pools()
 	for _, w := range ws {
-		if pools != nil && !pools[PoolOf(w.Dataset)] {
-			if OtherPoolSeen(PoolOf(w.Dataset)) {
-				res.Unclosed = append(res.Unclosed, Unclosed{OpenWindow: w, OtherPool: true})
-			}
-			continue
-		}
-		if !scope.Contains(w.Dataset) {
-			res.Unclosed = append(res.Unclosed, Unclosed{OpenWindow: w})
+		if pools != nil && !pools[PoolOf(w.Dataset)] || !scope.Contains(w.Dataset) {
 			continue
 		}
 		j, jerr := ParseJournal(w.Raw)
 		if jerr != nil {
 			// Without a valid journal the original value is unknown.
-			res.Unclosed = append(res.Unclosed, Unclosed{OpenWindow: w, Invalid: true})
 			continue
 		}
 		kept, err := c.CloseWindow(ctx, w.Dataset, j)
@@ -584,21 +646,16 @@ func (c *Client) Recover(ctx context.Context, log *slog.Logger, scope *Scope, re
 	return len(res.Closed), err
 }
 
-// LogUnclosed logs the windows recovery left open with their fix: ERROR
-// for an invalid journal of the scope and a window on a pool outside the
-// config (like check), WARN for the rest. rep (may be
-// nil) keeps a recover loop from logging the same one every pass.
+// LogUnclosed logs the windows recovery left open with their fix, at
+// Unclosed.Level (like check). rep (may be nil) keeps a recover loop from
+// logging the same one every pass.
 func LogUnclosed(log *slog.Logger, us []Unclosed, rep *Reported) {
 	for _, u := range rep.fresh(us) {
 		attrs := []any{"dataset", u.Dataset, "journal", u.Raw}
 		for _, f := range u.Fix() {
 			attrs = append(attrs, "fix", f)
 		}
-		if u.Invalid || u.OtherPool {
-			log.Error(u.Msg(), attrs...)
-		} else {
-			log.Warn(u.Msg(), attrs...)
-		}
+		log.Log(context.Background(), u.Level(), u.Msg(), attrs...)
 	}
 }
 

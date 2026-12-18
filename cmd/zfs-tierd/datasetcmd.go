@@ -41,7 +41,7 @@ func cmdDataset(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 			return 1
 		}
 	}
-	sc, code, ok := scanPools(ctx, log, out, c)
+	sc, code, ok := scanPools(ctx, log, out, c, nil)
 	if !ok {
 		return code
 	}
@@ -180,11 +180,12 @@ func datasetArg(a string) (string, error) {
 	return "", fmt.Errorf("not a dataset mountpoint")
 }
 
-// scanPools lists the datasets of the pools with a special vdev, with a
-// progress line on a terminal.
-func scanPools(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client) (*poolScan, int, bool) {
+// scanPools lists the datasets of the pools with a special vdev (only:
+// of these pools, see scanCandidates), with a progress line on a
+// terminal.
+func scanPools(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, only map[string]bool) (*poolScan, int, bool) {
 	showProgress(out, "checking pools and datasets ...")
-	sc, err := scanCandidates(ctx, log, c, check.SystemEnv())
+	sc, err := scanCandidates(ctx, log, c, check.SystemEnv(), only)
 	showProgress(out, "")
 	if err != nil && ctx.Err() != nil {
 		return nil, aborted(log, out), false
@@ -304,7 +305,7 @@ func cmdDatasetAdd(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		return 1
 	}
 	names, argsOK := datasetArgs(log, args)
-	sc, code, ok := scanPools(ctx, log, out, c)
+	sc, code, ok := scanPools(ctx, log, out, c, poolsOf(names...))
 	if !ok {
 		return code
 	}
