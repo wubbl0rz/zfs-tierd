@@ -148,6 +148,9 @@
   they no longer run `zdb` on every imported pool (which woke all
   HDDs). guide/check.md says that `check` reads every disk of the
   configured pools; use `status` for monitoring.
+- guide/config.md has a section "The file": where the config is, which
+  command changes which part, and its layout (generated from the
+  template, so it stays current).
 
 - A file another process holds a lease on (`F_SETLEASE`, Samba with
   kernel oplocks) is skipped as `open` at once; before, each one cost

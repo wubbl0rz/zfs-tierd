@@ -25,6 +25,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/mdrender"
 )
 
@@ -69,8 +70,37 @@ func docPages() []docPage {
 		ps = append(ps, docPage{file: c.name + ".md", title: "# zfs-tierd " + c.name,
 			man: "zfs-tierd-" + c.name, summary: c.short,
 			blocks: [][2]string{{"synopsis", synopsisBlock(c.usageLines())}, {"flags", c.flagsBlock()}}})
+		if c.name == "config" {
+			last := &ps[len(ps)-1]
+			last.blocks = append(last.blocks, [2]string{"file", configFileBlock()})
+		}
 	}
 	return ps
+}
+
+// configFileBlock shows the layout of the config: the template with one
+// dataset, without its comments.
+func configFileBlock() string {
+	var b strings.Builder
+	b.WriteString("```yaml\n")
+	blank := false
+	for _, l := range strings.Split(config.Template([]string{"tank/data"}), "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") {
+			continue
+		}
+		if t == "" {
+			blank = b.Len() > len("```yaml\n")
+			continue
+		}
+		if blank {
+			b.WriteString("\n")
+			blank = false
+		}
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("```\n")
+	return b.String()
 }
 
 // mdFlags lists flags as a Markdown list.
