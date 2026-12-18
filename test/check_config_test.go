@@ -222,7 +222,13 @@ func tableRows(t *testing.T, out, head string) [][]string {
 			if r == "" {
 				break
 			}
-			rows = append(rows, strings.Fields(r))
+			// A fill cell "101M of 2.91G (3%)" is one cell.
+			r = fillCell.ReplaceAllString(r, "$1\x00of\x00$2\x00$3")
+			cells := strings.Fields(r)
+			for j, c := range cells {
+				cells[j] = strings.ReplaceAll(c, "\x00", " ")
+			}
+			rows = append(rows, cells)
 		}
 		return rows
 	}
@@ -230,8 +236,12 @@ func tableRows(t *testing.T, out, head string) [][]string {
 	return nil
 }
 
+// fillCell matches a fill cell, "101M of 2.91G (3%)".
+var fillCell = regexp.MustCompile(`(\S+) of (\S+) (\(\d+%\))`)
+
 // expectRows compares table rows with want ("a b c" per row). A "*"
-// cell matches anything, "%" a percentage, "dur" a compact duration.
+// cell matches anything, "%" a percentage or a fill cell, "dur" a
+// compact duration.
 func expectRows(t *testing.T, got [][]string, want ...string) {
 	t.Helper()
 	ok := len(got) == len(want)
@@ -245,7 +255,7 @@ func expectRows(t *testing.T, got [][]string, want ...string) {
 			switch {
 			case c == "*":
 			case c == "%":
-				ok = ok && regexp.MustCompile(`^\d+%$`).MatchString(got[i][j])
+				ok = ok && regexp.MustCompile(`^(\d+%|\S+ of \S+ \(\d+%\))$`).MatchString(got[i][j])
 			case c == "dur":
 				ok = ok && regexp.MustCompile(`^(\d+s|\d+m\d\ds|\d+h\d\dm)$`).MatchString(got[i][j])
 			default:
