@@ -147,6 +147,11 @@
     dropped it; then `recover` called the window not its own, exited 0
     and suggested `zfs inherit zfs-tierd:window DATASET`, which leaves
     `special_small_blocks` at 0.
+  - `dataset remove` warns about a window still open on the dataset,
+    with `zfs-tierd recover --all`.
+  - `recover` says `left 1 open window with an unreadable journal: see
+    the fixes above` for an unreadable journal on a configured dataset
+    (was `ignored 1 window journal`).
 - A tree member renamed with `zfs rename -u` during a window: the run
   says `member renamed during a window` with
   `zfs unmount NEW && zfs mount NEW` (was "member unmounted" with

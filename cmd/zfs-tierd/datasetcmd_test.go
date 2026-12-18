@@ -365,7 +365,9 @@ func TestDatasetAddSSB(t *testing.T) {
 func TestDatasetRemove(t *testing.T) {
 	path := writeConfigFile(t, existing, 0o600)
 	f := zfstest.New(t)
+	f.On("zfs get -H -p -o value,source zfs-tierd:window tiertest/media", "-\t-\n")
 	f.On("zfs get -H -p -o value,source special_small_blocks tiertest/media", "16777216\tlocal\n")
+	f.Fail("zfs get -H -p -o value,source zfs-tierd:window tiertest/gone", "cannot open 'tiertest/gone': dataset does not exist")
 	f.Fail("zfs get -H -p -o value,source special_small_blocks tiertest/gone", "cannot open 'tiertest/gone': dataset does not exist")
 	rc, stdout, stderr := runCmd(t, f, path, "dataset remove", "tiertest/media", "tiertest/gone")
 	if rc != 0 {
@@ -385,9 +387,21 @@ func TestDatasetRemove(t *testing.T) {
 	}
 	noZFSChange(t, f)
 
+	// A window left open by a crash: warned, with the command that closes it.
+	path = writeConfigFile(t, existing, 0o600)
+	f = zfstest.New(t)
+	f.On("zfs get -H -p -o value,source zfs-tierd:window tiertest/media", "16777216,local\tlocal\n")
+	f.On("zfs get -H -p -o value,source special_small_blocks tiertest/media", "0\tlocal\n")
+	if rc, stdout, stderr := runCmd(t, f, path, "dataset remove", "tiertest/media"); rc != 0 ||
+		!strings.Contains(stdout, "warning: tiertest/media still has an open window\n  zfs-tierd recover --all\n") {
+		t.Errorf("rc %d\n%s\n%s", rc, stdout, stderr)
+	}
+	noZFSChange(t, f)
+
 	// An inherited value needs no undo.
 	path = writeConfigFile(t, existing, 0o600)
 	f = zfstest.New(t)
+	f.On("zfs get -H -p -o value,source zfs-tierd:window tiertest/media", "-\t-\n")
 	f.On("zfs get -H -p -o value,source special_small_blocks tiertest/media", "16777216\tinherited from tiertest\n")
 	if _, stdout, _ := runCmd(t, f, path, "dataset remove", "tiertest/media"); strings.Contains(stdout, "undo") {
 		t.Errorf("undo hint for an inherited value:\n%s", stdout)
@@ -585,6 +599,7 @@ func TestDatasetPathArgs(t *testing.T) {
 		t.Errorf("config set: rc %d\n%s%s", rc, o.String(), e.String())
 	}
 	f := zfstest.New(t)
+	f.On("zfs get -H -p -o value,source zfs-tierd:window tiertest/media", "-\t-\n")
 	f.On("zfs get -H -p -o value,source special_small_blocks tiertest/media", "16777216\tlocal\n")
 	rc, stdout, stderr = runCmd(t, f, path, "dataset remove", dir+"/media")
 	if got := configNames(t, path); rc != 0 || len(got) != 0 {

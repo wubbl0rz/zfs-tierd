@@ -201,7 +201,9 @@ ZFS change zfs-tierd makes outside the night's windows.
 `dataset remove` removes the entries; a dataset not in the config is an
 error and nothing is written. It never asks and never changes ZFS: new
 writes still go to the SSD. Undo the SSD setting with the printed
-`zfs inherit special_small_blocks DATASET`.
+`zfs inherit special_small_blocks DATASET`. A dataset with a window
+left open by a crash gets a warning instead: close it first with
+`zfs-tierd recover --all`.
 
 ## Writing the config
 

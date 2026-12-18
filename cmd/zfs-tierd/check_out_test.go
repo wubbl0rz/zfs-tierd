@@ -117,6 +117,13 @@ func TestPrintRecovered(t *testing.T) {
 	if want := "left 2 open windows outside the configured trees\n  zfs-tierd recover --all\nignored 1 window journal\n"; buf.String() != want {
 		t.Errorf("got %q", buf.String())
 	}
+	// An unreadable journal on a configured dataset is an error, not ignored.
+	buf.Reset()
+	us = []zfs.Unclosed{{OpenWindow: zfs.OpenWindow{Dataset: "tank/data", Raw: "garbage"}, Inside: true, Root: true}}
+	printRecovered(ui.New(&buf, &buf, false, false, false), nil, us, false)
+	if want := "left 1 open window with an unreadable journal: see the fixes above\n"; buf.String() != want {
+		t.Errorf("got %q", buf.String())
+	}
 	// A value changed while the window was open is kept.
 	buf.Reset()
 	printRecovered(ui.New(&buf, &buf, false, false, false), []zfs.Recovered{
