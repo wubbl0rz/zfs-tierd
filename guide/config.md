@@ -261,7 +261,7 @@ Each option has a one-line comment in the file. The details:
 - `batch.max_open_ratio`: 0.5 = after each batch a pause as long as the
   batch; 1 is faster but sends more foreign writes to the HDDs.
 - `emergency`: checked every 5 minutes outside the schedule, against the
-  SSD's data limit (its size less the 25 % kept for metadata). A normal
+  SSD's data limit (its size less the 25% kept for metadata). A normal
   run, oldest files first. On by default: a full SSD sends all new
   writes to the HDDs.
 - `emergency.min_age`: replaces each dataset's `min_age`.
