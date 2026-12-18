@@ -111,7 +111,8 @@ systemctl enable --now zfs-tierd
   default (`zfs-tierd --help` shows it); `--config PATH`.
 - The state directory (`--state-dir DIR`), next to the binary by
   default: `pool-health.json`, `night-POOL.jsonl`, `open-files.json`,
-  `keep.json`, `emergency.json`, `runs.jsonl`, `problems.json`.
+  `keep.json`, `emergency.json`, `runs.jsonl`, `problems.json`,
+  `problems-dry-run.json`.
   `--config` alone does not move it.
 - `/run/zfs-tierd.lock` (mover) and `/run/zfs-tierd-daemon.lock`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
@@ -134,8 +135,8 @@ writable by others; otherwise every command refuses them
   was answered with no.
 - 2: usage error, a question without a terminal, or a start inside a
   container.
-- 130 or 143: stopped by SIGINT or SIGTERM (1 if an error was logged
-  before).
+- 130 or 143: stopped by SIGINT or SIGTERM, also if an error was
+  logged before.
 
 ## See also
 

@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -155,12 +154,17 @@ func run(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
-	failed := &atomic.Bool{}
-	log = slog.New(errorSeen{log.Handler(), failed})
-	code = runCommand(ctx, log, out, o)
+	return stoppedExit(ctx, log, o.cmd.fullName(), runCommand(ctx, log, out, o))
+}
+
+// stoppedExit is the exit code of command after it returned code: a
+// command (not the daemon) stopped by SIGINT/SIGTERM/SIGHUP exits 128 +
+// the signal number (130, 143, 129), also after an ERROR: a wrapper must
+// be able to tell "stopped" from "failed"; the log has the errors.
+func stoppedExit(ctx context.Context, log *slog.Logger, command string, code int) int {
 	if sig, ok := stopSignalOf(ctx); ok {
-		code = stopExitCode(code, sig, failed.Load())
-		log.Warn("stopped by signal", "command", o.cmd.fullName(), "signal", signalName(sig), "exit_code", code)
+		code = 128 + int(sig)
+		log.Warn("stopped by signal", "command", command, "signal", signalName(sig), "exit_code", code)
 	}
 	return code
 }
@@ -173,41 +177,6 @@ func logNotRoot(log *slog.Logger, cmd string, args []string) {
 		words = append(words, shell.Quote(a))
 	}
 	log.Error(cmd+" needs root", "fix", strings.Join(words, " "))
-}
-
-// stopExitCode is the exit code of a command (not the daemon) stopped by
-// SIGINT/SIGTERM/SIGHUP: a real failure wins – if the command logged an ERROR
-// (what the stop itself cuts short is INFO, so an ERROR is a failure of
-// its own: before the stop, or one the stop did not cause such as a
-// window that cannot be closed) its own code, at least 1; otherwise
-// 128 + the signal number (130, 143, 129).
-func stopExitCode(code int, sig syscall.Signal, failed bool) int {
-	if failed {
-		return max(code, 1)
-	}
-	return 128 + int(sig)
-}
-
-// errorSeen is a slog handler that records whether a record of level
-// ERROR or above went through it (stopExitCode).
-type errorSeen struct {
-	slog.Handler
-	seen *atomic.Bool
-}
-
-func (h errorSeen) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level >= slog.LevelError {
-		h.seen.Store(true)
-	}
-	return h.Handler.Handle(ctx, r)
-}
-
-func (h errorSeen) WithAttrs(as []slog.Attr) slog.Handler {
-	return errorSeen{h.Handler.WithAttrs(as), h.seen}
-}
-
-func (h errorSeen) WithGroup(name string) slog.Handler {
-	return errorSeen{h.Handler.WithGroup(name), h.seen}
 }
 
 // newZFS returns a client for the real tools that logs its DEBUG lines

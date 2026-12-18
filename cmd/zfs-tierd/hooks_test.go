@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
@@ -128,7 +129,7 @@ func TestRunSumResult(t *testing.T) {
 		// The same counts as the problems of the last run, with the messages.
 		p, err := runlog.LoadProblems(cfg.StateDir)
 		if err != nil || p == nil || p.Kind != runlog.KindNight || !p.Started.Equal(r.Started) || p.Warnings != r.Warnings ||
-			p.Errors != r.Errors || len(p.List) == 0 || p.List[0] != (runlog.Problem{Level: "warn", Message: "careful"}) {
+			p.Errors != r.Errors || len(p.List) == 0 || !p.List[0].Equal(runlog.Problem{Level: "warn", Message: "careful"}) {
 			t.Errorf("%s: problems %+v, err %v", tc.name, p, err)
 		}
 	}
@@ -215,6 +216,77 @@ func TestRunSumWired(t *testing.T) {
 	}
 }
 
+// run-once without --now outside the schedule, with nothing to correct,
+// does nothing: it is no run. No hooks, no history entry, and the
+// problems of the last real run stay for status.
+func TestRunOnceIdleNoRun(t *testing.T) {
+	passSelfTest(t)
+	f := markerFake(t, "", "zpool-status-scrub-paused.json")
+	f.On(zfstest.WindowsCmd, "")
+	f.On("zpool status -j --json-int", testdata(t, "zpool-status-scrub-paused.json"))
+	script, out := hookScript(t)
+	cfg := hookCfg(t, script)
+	night := runlog.Problems{Kind: runlog.KindNight, Started: time.Now().Add(-10 * time.Hour), Errors: 1,
+		List: []runlog.Problem{{Level: "error", Message: "tiertest-scrub: cannot read"}}}
+	if err := runlog.SaveProblems(cfg.StateDir, night); err != nil {
+		t.Fatal(err)
+	}
+	// A schedule that does not hold now.
+	from := time.Now().Add(2 * time.Hour)
+	sched := from.Format("15:04") + "-" + from.Add(time.Hour).Format("15:04")
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	data := "schedule: \"" + sched + "\"\nhooks:\n  before: " + script + "\n  after: " + script +
+		"\ndatasets:\n  - name: tiertest-scrub/data\n"
+	if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	code := cmdRunOnce(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), nil, &zfs.Client{R: f}, p,
+		cfg.StateDir, filepath.Join(t.TempDir(), "lock"), false, nil)
+	if code != 0 || !strings.Contains(logs.String(), "outside the schedule "+sched+": nothing to do") {
+		t.Errorf("code %d\n%s", code, &logs)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Errorf("hooks ran: %q", hookLines(t, out))
+	}
+	if runs, err := runlog.Load(cfg.StateDir); err != nil || len(runs) != 0 {
+		t.Errorf("history %+v, err %v", runs, err)
+	}
+	if got, err := runlog.LoadProblems(cfg.StateDir); err != nil || got == nil || got.Kind != runlog.KindNight || got.Errors != 1 {
+		t.Errorf("problems %+v, err %v", got, err)
+	}
+}
+
+// A run-once is idle only without --now, outside the schedule and with
+// no unfinished night and no member waiting for its correction.
+func TestRunSumIdle(t *testing.T) {
+	cfg := hookCfg(t, "/bin/true") // 02:00-06:00
+	day := time.Date(2026, 12, 18, 12, 0, 0, 0, time.Local)
+	s := &runSum{inSchedule: true}
+	if !s.idle(cfg, day) {
+		t.Error("outside the schedule: not idle")
+	}
+	if s.idle(cfg, day.Add(-9*time.Hour)) {
+		t.Error("inside the schedule: idle")
+	}
+	if (&runSum{}).idle(cfg, day) || (*runSum)(nil).idle(cfg, day) {
+		t.Error("--now: idle")
+	}
+	if _, err := (night.AwayStore{Dir: cfg.StateDir}).Mark([]night.Away{{Pool: "tiertest-scrub", Dataset: "tiertest-scrub/data/m", GUID: 7}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.idle(cfg, day) {
+		t.Error("member waiting for its correction: idle")
+	}
+	cfg.StateDir = t.TempDir()
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 1, 2, day, "tiertest-scrub/data", 3); err != nil {
+		t.Fatal(err)
+	}
+	if s.idle(cfg, day) {
+		t.Error("unfinished night: idle")
+	}
+}
+
 // check warns about a hook that would be skipped: not executable, or
 // changeable by others (unless --allow-unsafe-paths).
 func TestHookFindings(t *testing.T) {
@@ -273,8 +345,9 @@ func TestPlacedAfter(t *testing.T) {
 	}
 }
 
-// A dry run records its problems, a failed one at least one error; a
-// config without datasets records nothing.
+// A dry run records its problems, a failed one at least one error, apart
+// from those of the real runs: status shows them only while no real run
+// recorded any. A config without datasets records nothing.
 func TestRecordDryRun(t *testing.T) {
 	cfg := hookCfg(t, "/bin/true")
 	log, done := recordDryRun(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), cfg)
@@ -282,8 +355,20 @@ func TestRecordDryRun(t *testing.T) {
 	done(1)
 	p, err := runlog.LoadProblems(cfg.StateDir)
 	want := []runlog.Problem{{Level: "warn", Message: "tiertest-scrub/data: dataset skipped"}}
-	if err != nil || p == nil || p.Kind != runlog.KindDryRun || p.Warnings != 1 || p.Errors != 1 || !slices.Equal(p.List, want) {
+	if err != nil || p == nil || p.Kind != runlog.KindDryRun || p.Warnings != 1 || p.Errors != 1 || !slices.EqualFunc(p.List, want, runlog.Problem.Equal) {
 		t.Errorf("problems %+v, err %v", p, err)
+	}
+	// The night's error stays when a dry run follows.
+	night := runlog.Problems{Kind: runlog.KindNight, Started: time.Now().Add(-time.Hour), Errors: 1,
+		List: []runlog.Problem{{Level: "error", Message: "tank: cannot read"}}}
+	if err := runlog.SaveProblems(cfg.StateDir, night); err != nil {
+		t.Fatal(err)
+	}
+	log, done = recordDryRun(slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)), cfg)
+	log.Info("all fine")
+	done(0)
+	if p, err := runlog.LoadProblems(cfg.StateDir); err != nil || p == nil || p.Kind != runlog.KindNight || p.Errors != 1 {
+		t.Errorf("after the night: problems %+v, err %v", p, err)
 	}
 	cfg.Datasets = nil
 	cfg.StateDir = t.TempDir()

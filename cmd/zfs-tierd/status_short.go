@@ -32,8 +32,8 @@ func statusShortWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *co
 
 // shortLines are the lines of status --short, one per pool:
 // "tank: SSD 62%, HDDs 10%, last run ok 41G, next Thu 17 Dec 02:00".
-// Trouble shows as words: "full", "last run failed", "daemon failed",
-// "open window", "config invalid", "state unreadable".
+// Trouble shows as words: "pool SUSPENDED", "full", "last run failed",
+// "daemon failed", "open window", "config invalid", "state unreadable".
 func (si *statusInfo) shortLines() []string {
 	last := "no run yet"
 	if r := si.last; r != nil {
@@ -43,7 +43,13 @@ func (si *statusInfo) shortLines() []string {
 		}
 	}
 	if p := si.problems; p != nil && !p.None() {
-		last += ", " + problemCounts(p)
+		if p.Kind == runlog.KindDryRun {
+			// Not the counts of the last run (there is none, or an
+			// old record).
+			last += ", dry run: " + problemCounts(p)
+		} else {
+			last += ", " + problemCounts(p)
+		}
 	}
 	next := "next " + ui.WhenAt(si.nextWindow, si.now)
 	switch state, _ := si.daemonState(); {
@@ -57,6 +63,9 @@ func (si *statusInfo) shortLines() []string {
 	lines := make([]string, 0, len(si.pools))
 	for _, ps := range si.pools {
 		f := []string{ps.shortFill()}
+		if ps.unreachable() != nil {
+			f = append(f, "pool "+ps.state)
+		}
 		if ps.fullText() == "full" {
 			f = append(f, "full")
 		}

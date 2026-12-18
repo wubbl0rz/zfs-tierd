@@ -57,6 +57,23 @@ func TestSafe(t *testing.T) {
 	}
 }
 
+// Escape keeps text readable and writes every control character
+// (terminal escapes, line breaks, C1) and invalid UTF-8 as an escape.
+func TestEscape(t *testing.T) {
+	for in, want := range map[string]string{
+		"tank/data: not mounted":              "tank/data: not mounted",
+		"größe \"q\"":                         "größe \"q\"",
+		"x\x1b[2J\x1b]0;owned\a\nerror: fake": `x\x1b[2J\x1b]0;owned\a\nerror: fake`,
+		"cr\rtab\tdel\x7f":                    "cr\\rtab\tdel\\x7f",
+		"c1\u009b31m":                         `c1\u009b31m`,
+		"bad\xff":                             `bad\xff`,
+	} {
+		if got := Escape(in); got != want {
+			t.Errorf("Escape(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
 // Without a terminal there is no progress line at all; on one it is cut
 // to the terminal's width (a wrapped line cannot be cleared).
 func TestProgressWidth(t *testing.T) {

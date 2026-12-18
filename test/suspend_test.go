@@ -109,6 +109,18 @@ func TestSuspendedPool(t *testing.T) {
 		t.Errorf("check, missing pool:\n%s", r.raw)
 	}
 
+	// status names the pool with recover's words and exits 1, without
+	// hanging on it (zpool status -j only).
+	r = cli(t, nil, "--config", cfg, "status")
+	if l := r.find("pool " + pool + " is SUSPENDED: its windows are closed once it is back"); r.code != 1 || l == nil ||
+		l.str("level") != "WARN" || l.str("fix") != "zpool status -v "+pool {
+		t.Errorf("status: exit %d\n%s", r.code, r.raw)
+	}
+	h = human(t, "--config", cfg, "status", "--short")
+	if h.code != 1 || !strings.Contains(h.stdout, pool+": SSD ") || !strings.Contains(h.stdout, ", pool SUSPENDED, ") {
+		t.Errorf("status --short: %s", h)
+	}
+
 	// Back: recover closes the window. The missing pool is only a
 	// warning now (it may be exported on purpose): exit 0.
 	resume()

@@ -201,6 +201,7 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	defer l.Unlock()
 
 	s, ctx, log := newRunSum(ctx, log, runlog.KindManual, "run-once")
+	s.inSchedule = !now
 	defer func() { s.end(ctx, code) }()
 	return runOnceLocked(ctx, log, out, c, s, configPath, stateDir, now, minAge)
 }
@@ -228,6 +229,8 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		}
 		deadline = start.Add(length)
 	}
+	// Idle at its start, the schedule may have begun since.
+	s.begin(ctx, cfg, nil)
 	return max(pendingCode, moveAll(ctx, log, out, c, cfg, g, pendingCode, start, deadline, nil))
 }
 
@@ -242,7 +245,8 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 // before that correction, so it and the run use the same one.
 //
 // g is the guard of the run, shared by the correction and the moves. s
-// (run-once; nil for move) begins the run once the config is read.
+// (run-once; nil for move) begins the run once the config is read,
+// unless it is idle.
 func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, s *runSum, configPath, stateDir string, minAge *config.Duration) (cfg *config.Config, g *guard, pendingCode int, ok bool) {
 	// The human output reports closed windows in one line instead of a
 	// warning per window.
@@ -251,7 +255,9 @@ func startRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	var sc *zfs.Scope
 	if cfgErr == nil {
 		sc = scope(cfg)
-		s.begin(ctx, cfg, nil)
+		if !s.idle(cfg, time.Now()) {
+			s.begin(ctx, cfg, nil)
+		}
 	} else {
 		log.Warn("config unreadable: recovering windows on all pools")
 	}

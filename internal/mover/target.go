@@ -16,6 +16,7 @@ import (
 	"zfs-tierd/internal/rewrite"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/shell"
+	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -120,7 +121,7 @@ type TargetError struct {
 }
 
 func (e *TargetError) Error() string {
-	return e.Arg + ": " + e.Msg
+	return ui.Safe(e.Arg) + ": " + e.Msg
 }
 
 // NotInTreeMsg: a path in no filesystem of an enabled configured tree.
@@ -245,9 +246,10 @@ func (r *Resolver) Path(ctx context.Context, arg string) (TargetItem, error) {
 	} else if err != nil {
 		return TargetItem{}, &TargetError{Arg: arg, Msg: err.Error()}
 	} else if link == abs {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("symlink to %s, give the real path", target)}
+		// The target is anyone's bytes: quoted if it holds control characters.
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("symlink to %s, give the real path", ui.Safe(target))}
 	} else if link != "" {
-		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("leads through the symlink %s -> %s, give the real path", link, target)}
+		return TargetItem{}, &TargetError{Arg: arg, Msg: fmt.Sprintf("leads through the symlink %s -> %s, give the real path", ui.Safe(link), ui.Safe(target))}
 	}
 	var best *treeMember
 	for i := range r.members {

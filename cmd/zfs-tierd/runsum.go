@@ -10,6 +10,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/hooks"
 	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/runlog"
 )
 
@@ -29,6 +30,10 @@ type runSum struct {
 	run     runlog.Run
 	cut     bool // the window's end or a stop cut it short
 	begun   bool
+	// inSchedule: the run moves only inside the schedule (run-once
+	// without --now); outside it with nothing to correct it is no run
+	// (idle).
+	inSchedule bool
 }
 
 type sumKey struct{}
@@ -106,6 +111,21 @@ func (s *runSum) begin(ctx context.Context, cfg *config.Config, pools []string) 
 	s.cfg, s.begun = cfg, true
 	s.run.Pools, s.run.Datasets, s.run.Started = pools, ds, time.Now()
 	hookRunner(s.log).Run(ctx, hooks.Before, cfg.Hooks.Before, time.Duration(*cfg.Hooks.Timeout), s.vars(hooks.Before, s.run))
+}
+
+// idle reports whether the run will do nothing at now: run-once
+// without --now outside the schedule, with no unfinished night and no
+// member waiting for its correction. It is not begun then: no hooks, no
+// history, its problems do not replace those of the last run.
+func (s *runSum) idle(cfg *config.Config, now time.Time) bool {
+	if s == nil || !s.inSchedule {
+		return false
+	}
+	if _, inside := cfg.Schedule.EndAfter(now); inside || hasPending(cfg) {
+		return false
+	}
+	recs, err := night.AwayStore{Dir: cfg.StateDir}.Load()
+	return err == nil && len(recs) == 0
 }
 
 // end ends a begun run with exit code code: it saves the summary to the

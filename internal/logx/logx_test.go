@@ -92,6 +92,36 @@ func TestPrettyQuotesControl(t *testing.T) {
 	}
 }
 
+// Untrusted text in the message, the scope or a fix (a symlink target,
+// a hook's output) must not reach the terminal raw: no escape sequence,
+// no carriage return, no forged line. The text and JSON handlers
+// (journald, --log-format) escape it themselves.
+func TestPrettyEscapesMessage(t *testing.T) {
+	evil := "x\x1b[2J\x1b]0;owned\a\r\u009b31m\x7f\nerror: fake line"
+	var buf bytes.Buffer
+	slog.New(NewPretty(&buf, slog.LevelInfo, false)).Error("symlink to "+evil, "dataset", "tank/"+evil, "fix", "rm "+evil)
+	got := buf.String()
+	if strings.ContainsFunc(strings.TrimSuffix(strings.ReplaceAll(got, "\n  ", ""), "\n"), func(r rune) bool { return r < ' ' || r >= 0x7f && r <= 0x9f }) ||
+		strings.Count(got, "\n") != 2 || !strings.Contains(got, `symlink to x\x1b[2J\x1b]0;owned\a\r\u009b31m\x7f\nerror: fake line`) {
+		t.Errorf("pretty: %q", got)
+	}
+	for _, format := range []string{Text, JSON} {
+		f, err := os.CreateTemp(t.TempDir(), "log")
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := New(f, format, slog.LevelInfo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log.Error("symlink to "+evil, "dataset", "tank/"+evil, "fix", "rm "+evil)
+		b, _ := os.ReadFile(f.Name())
+		if strings.ContainsAny(strings.TrimSuffix(string(b), "\n"), "\x1b\r\a\n") {
+			t.Errorf("%s: %q", format, b)
+		}
+	}
+}
+
 type detailedErr struct{}
 
 func (detailedErr) Error() string { return "zfs: no such pool" }
