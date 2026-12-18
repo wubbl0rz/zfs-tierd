@@ -8,11 +8,18 @@
     Lightweight write-back SSD tiering for ZFS: new writes land on the special vdev, older data moves to the HDDs with zfs rewrite. Written in Go 🐹 (not in Rust 🦀). </p>
 </div>
 
+<div align="center">
+<a target="_blank" href="https://github.com/wubbl0rz/zfs-tierd/releases"><img src="https://img.shields.io/github/v/release/wubbl0rz/zfs-tierd?display_name=tag&include_prereleases" /></a>
+<a href="guide/install.md#from-the-apt-repository"><img src="https://img.shields.io/badge/deb-apt%20repo-A81D33?logo=debian" /></a>
+<img src="https://img.shields.io/badge/OpenZFS-2.4.1%2B-2A667F" />
+<a target="_blank" href="https://github.com/wubbl0rz/zfs-tierd/blob/master/LICENSE"><img src="https://img.shields.io/github/license/wubbl0rz/zfs-tierd" /></a>
+</div>
+
 ## 🔧 Prerequisites
 
 Needs a pool with a special vdev, OpenZFS 2.4.1+ (2.4.5 for HDD spin-down) and root.
 
-**Experimental** until Proxmox VE ships OpenZFS 2.4.5
+**Experimental** until Proxmox VE ships OpenZFS 2.4.5. Use at your own risk.
 
 ## 👀 How it works
 
@@ -60,4 +67,5 @@ zfs-tierd status                      # the next morning
 ```
 
 See [full guide](./guide/README.md).
+
 Settings live in one YAML file: see the [config guide](./guide/config.md).
