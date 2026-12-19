@@ -92,7 +92,7 @@ func gatherMetrics(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *co
 	// A window on a pool without a configured dataset is still open.
 	for _, pool := range sortedPools(windows) {
 		if !slices.Contains(pools, pool) {
-			d.Pools = append(d.Pools, metrics.Pool{Name: pool, OpenWindows: windows[pool]})
+			d.Pools = append(d.Pools, metrics.Pool{Name: pool, OpenWindows: windows[pool], WindowsOnly: true})
 		}
 	}
 

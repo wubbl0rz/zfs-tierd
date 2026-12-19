@@ -56,6 +56,7 @@ nothing in ZFS.
 - 1: a path has no pin or keep entry, the keep list cannot be read or
   written, or another run holds the lock; nothing changed.
 - 2: usage error or a wrong path; nothing changed.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 

@@ -199,9 +199,15 @@ func sameFile(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	a, errA := filepath.Abs(a)
-	b, errB := filepath.Abs(b)
-	return errA == nil && errB == nil && a == b
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA == nil && errB == nil && absA == absB {
+		return true
+	}
+	// A symlink to the file (or to a directory above it) names it too.
+	sa, errA := os.Stat(a)
+	sb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
 // daemonConfigChanged reports whether the daemon of lockPath runs with

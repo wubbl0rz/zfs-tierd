@@ -75,11 +75,19 @@ func windowOpen(ctx context.Context, c *zfs.Client, guids []uint64) bool {
 	return false
 }
 
+// envCorrectPending and envCorrectMarked run the corrections; variables
+// for tests.
+var (
+	envCorrectPending = (*mover.Env).CorrectPending
+	envCorrectMarked  = (*mover.Env).CorrectMarked
+)
+
 // correctPending runs the correction of every unfinished night first:
 // a crash, a stop or the time budget ended a night before its correction
 // run finished. No window is opened. run-once and every daemon run call
 // it before planning, the daemon also right after its start. It returns
-// 1 if a correction failed (like run-once). g is the guard of the run
+// 1 if a correction failed (like run-once). What it brings back counts
+// in the run's to_ssd numbers (summaryOf). g is the guard of the run
 // (nil: a new one): a pool stopped here (slow command, health unknown)
 // stays stopped for the moves that follow.
 func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, g *guard) int {
@@ -194,8 +202,9 @@ func correctPending(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.C
 			log.Warn(mover.PendingMsg, append([]any{"dataset", ds}, attrs...)...)
 			showProgress(out, ds+"  correcting the unfinished night")
 			opt := mover.Options{Batch: cfg.Batch, Flags: fl, Health: g.check(n.Pool), Night: store}
-			res, err := env.CorrectPending(ctx, d, cfg.Names(), n, opt)
+			res, err := envCorrectPending(env, ctx, d, cfg.Names(), n, opt)
 			showProgress(out, "")
+			summaryOf(ctx).corrected(n.Pool, res.Corrected)
 			if stoppedBy(ctx, err) {
 				// Kept for the next start; not a failure.
 				logStopped(log, ds, err)
@@ -412,8 +421,9 @@ func correctMarked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 			d := cfg.Datasets[i] // PoolMarkers took the tree from cfg
 			showProgress(out, gr.tree+"  correcting members that were away")
 			opt := mover.Options{Batch: cfg.Batch, Flags: fl, Health: g.check(pool)}
-			res, done, kept, err := env.CorrectMarked(ctx, d, cfg.Names(), gr.members, opt)
+			res, done, kept, err := envCorrectMarked(env, ctx, d, cfg.Names(), gr.members, opt)
 			showProgress(out, "")
+			summaryOf(ctx).corrected(pool, res.Corrected)
 			if stoppedBy(ctx, err) {
 				logStopped(log, gr.tree, err)
 				err = nil

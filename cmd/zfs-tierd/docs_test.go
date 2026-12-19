@@ -562,3 +562,23 @@ func TestExamplesParse(t *testing.T) {
 		t.Errorf("only %d examples found", n)
 	}
 }
+
+// The exit status of every command stopped by a signal (stoppedExit; not
+// the daemon, completion and help) names 129, 130 and 143.
+func TestGuideExitSignals(t *testing.T) {
+	for _, p := range docPages() {
+		name := strings.TrimSuffix(p.file, ".md")
+		if findCommand(name) == nil || slices.Contains([]string{"daemon", "completion", "help"}, name) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(guideDir, p.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, exit, _ := strings.Cut(string(b), "\n## Exit status\n")
+		exit, _, _ = strings.Cut(exit, "\n## ")
+		if !strings.Contains(exit, "- 129, 130 or 143: stopped by SIGHUP") {
+			t.Errorf("%s: the exit status does not name 129, 130 and 143", p.file)
+		}
+	}
+}

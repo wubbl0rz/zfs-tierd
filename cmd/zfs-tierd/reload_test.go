@@ -292,6 +292,20 @@ func TestDaemonConfigChanged(t *testing.T) {
 	if daemonConfigChanged(log, lockPath, other) {
 		t.Error("another file reported")
 	}
+	// The same file by another name: a symlink to it or to its directory.
+	link := filepath.Join(t.TempDir(), "link.yaml")
+	dirLink := filepath.Join(t.TempDir(), "etc")
+	if err := os.Symlink(cfgPath, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(cfgPath), dirLink); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{link, filepath.Join(dirLink, filepath.Base(cfgPath))} {
+		if !daemonConfigChanged(log, lockPath, p) {
+			t.Errorf("changed file via %s not reported", p)
+		}
+	}
 	if daemonConfigChanged(log, filepath.Join(t.TempDir(), "zfs-tierd.lock"), cfgPath) {
 		t.Error("reported without a daemon")
 	}

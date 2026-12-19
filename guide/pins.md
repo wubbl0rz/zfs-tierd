@@ -36,8 +36,9 @@ tank/data  *.iso cache/
 - `STATUS`: `all on SSD`, `partly` with the share on the SSD (the
   correction run of the next night brings the rest of a pin back),
   `not yet` (nothing on the SSD), `not found` (the path shows another file or
-  none: deleted, or renamed since the last run; the next night finds a
-  renamed one and removes a deleted one), `not checked yet`.
+  none: deleted, renamed or replaced since the last run; the next night
+  finds a renamed one, moves the pin of a replaced file to the new one
+  and removes a deleted one), `not checked yet`.
 
 It reads the config, the keep list (`keep.json` in the state
 directory), the names and mountpoints of the filesystems of the pools
@@ -114,6 +115,7 @@ Nothing.
 - 0: listed.
 - 1: the config or the keep list cannot be read.
 - 2: usage error.
+- 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
 
