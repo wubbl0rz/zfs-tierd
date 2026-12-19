@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -219,8 +220,8 @@ func TestMoveNightState(t *testing.T) {
 // After a crash (the night state says windows were open, no correction
 // ran): the correction-only pass opens no window, brings the window
 // blocks of a pinned file and a new file back, leaves a file the mover
-// moved and the pre-night blocks of an old file on the HDDs, and removes
-// the entry.
+// moved and the pre-night blocks of an old file on the HDDs (all blocks
+// of an old file in a pin come back), and removes the entry.
 func TestCorrectPending(t *testing.T) {
 	dir := t.TempDir()
 	movedIno := write(t, filepath.Join(dir, "moved.bin"), 4096)
@@ -228,6 +229,11 @@ func TestCorrectPending(t *testing.T) {
 	pinIno := write(t, filepath.Join(dir, "keep/db"), 4096)
 	oldIno := write(t, filepath.Join(dir, "old.log"), 2*4096)
 	write(t, filepath.Join(dir, "quiet.bin"), 4096)
+	pinnedIno := write(t, filepath.Join(dir, "pinned/old.db"), 2*4096)
+	st, err := os.Stat(filepath.Join(dir, "pinned"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	const ds = "tiertest/d"
 	blocks := []fakeBlock{
@@ -236,6 +242,8 @@ func TestCorrectPending(t *testing.T) {
 		{ds, pinIno, 0, 0, 4096, 150},
 		{ds, oldIno, 0, 0, 4096, 50},
 		{ds, oldIno, 4096, 0, 4096, 150},
+		{ds, pinnedIno, 0, 0, 4096, 50},
+		{ds, pinnedIno, 4096, 0, 4096, 150},
 	}
 	r := &treeRunner{resp: map[string]string{
 		planPropsCmd + ds: planPropsOut(ds, dir),
@@ -250,6 +258,12 @@ func TestCorrectPending(t *testing.T) {
 	var logs bytes.Buffer
 	env := NewEnv(&zfs.Client{R: zfstest.Plain(stream)}, slog.New(slog.NewTextHandler(&logs, nil)))
 	env.Sleep = func(context.Context, time.Duration) error { return nil }
+	env.StateDir = t.TempDir()
+	pin := KeepEntry{Dataset: ds, Member: ds, Path: filepath.Join(dir, "pinned"), Inode: st.Sys().(*syscall.Stat_t).Ino,
+		IsDir: true, Pinned: true}
+	if _, err := UpdateKeep(env.StateDir, []KeepEntry{pin}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 
 	store := night.Store{Dir: t.TempDir()}
 	n, err := store.Begin("tiertest", 4242, 100, time.Now().Add(-time.Minute), ds, 0)
@@ -277,8 +291,10 @@ func TestCorrectPending(t *testing.T) {
 	want := []string{
 		"-o 0 -l 4096 " + filepath.Join(dir, "keep/db"),
 		"-o 0 -l 4096 " + filepath.Join(dir, "new.bin"),
+		"-o 0 -l 4096 " + filepath.Join(dir, "pinned/old.db"),
+		"-o 4096 -l 4096 " + filepath.Join(dir, "pinned/old.db"),
 	}
-	if !slices.Equal(rw, want) || res.Corrected.Files != 2 {
+	if !slices.Equal(rw, want) || res.Corrected.Files != 3 {
 		t.Errorf("rewrites %q corrected %+v\n%s", rw, res.Corrected, logs.String())
 	}
 	var zdbCalls []string

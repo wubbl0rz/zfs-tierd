@@ -223,7 +223,7 @@ func TestUnpin(t *testing.T) {
 
 // pin writes a pin, not an entry until min_age, also with min_age 0; a
 // later move --to ssd of the target keeps the pin; move --to hdd removes
-// it and says so. The overview of a pin says it stays.
+// a timed entry. The overview of a pin says it stays.
 func TestPinKeep(t *testing.T) {
 	now := time.Date(2026, 12, 17, 15, 0, 0, 0, time.Local)
 	sched, _ := config.ParseSchedule("02:00-06:00")
@@ -250,10 +250,15 @@ func TestPinKeep(t *testing.T) {
 	if es := kept(); len(es) != 1 || !es[0].Pinned || !strings.Contains(logs.String(), `msg="already pinned: pin kept"`) {
 		t.Fatalf("move --to ssd of a pinned target: %+v\n%s", es, &logs)
 	}
-	hdd := &mover.Target{To: mover.ToHDD, Items: []mover.TargetItem{item}}
+	// move --to hdd still ends a timed entry (a pin it refuses before,
+	// refusePinned).
+	other := mover.TargetItem{Arg: "/tank/d/other", Dataset: "tank/d", Member: "tank/d", Ino: 11, Btime: 78}
+	updateKeep(log, cfg, &mover.Target{To: mover.ToSSD, Items: []mover.TargetItem{other}, Until: now.Add(time.Hour)},
+		&planned{d: d, p: &mover.Plan{}}, false, now, moveArgs{})
+	hdd := &mover.Target{To: mover.ToHDD, Items: []mover.TargetItem{other}}
 	updateKeep(log, cfg, hdd, pd, false, now, moveArgs{})
-	if es := kept(); len(es) != 0 || !strings.Contains(logs.String(), `msg="pin removed" dataset=tank/d target=/tank/d/proj`) {
-		t.Fatalf("move --to hdd of a pinned target: %+v\n%s", es, &logs)
+	if es := kept(); len(es) != 1 || !es[0].Pinned {
+		t.Fatalf("move --to hdd of a kept target: %+v\n%s", es, &logs)
 	}
 
 	var buf bytes.Buffer

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"zfs-tierd/internal/fsx"
+	"zfs-tierd/internal/scan"
 )
 
 // The keep list: `zfs-tierd move --to ssd` keeps its
@@ -268,6 +269,37 @@ func keepMarks(keep []KeepEntry, dataset, member string, now time.Time) (marks, 
 		ms.add(e.Inode, e.Btime, e.Btime != 0, e.IsDir, i)
 	}
 	return ms, whole
+}
+
+// pinMarks returns the marks of the pins of keep that apply to member
+// of dataset and the index of a pin covering the whole member (-1 if
+// none).
+func pinMarks(keep []KeepEntry, dataset, member string) (marks, int) {
+	ms := marks{}
+	whole := -1
+	for i, e := range keep {
+		if !e.Pinned || !e.covers(dataset, member) {
+			continue
+		}
+		if e.Whole {
+			whole = i
+			continue
+		}
+		ms.add(e.Inode, e.Btime, e.Btime != 0, e.IsDir, i)
+	}
+	return ms, whole
+}
+
+// pinCover returns, per file position of t (a tree of member of
+// dataset), the index of a pin of keep covering the file, -1 if none;
+// nil if no pin applies. Pins only: a timed entry inside a pinned
+// directory must not hide the pin from the correction run.
+func pinCover(keep []KeepEntry, dataset, member string, t *scan.Tree) []int32 {
+	ms, whole := pinMarks(keep, dataset, member)
+	if len(ms) == 0 && whole < 0 {
+		return nil
+	}
+	return cover(t, ms, whole)
 }
 
 // CountKeep counts the pins and the timed entries of the keep list in

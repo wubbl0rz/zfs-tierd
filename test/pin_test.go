@@ -12,8 +12,9 @@ import (
 // pin moves a directory and a file to the SSD without a window and pins
 // them: no expiry in the keep list; the nights skip their files
 // (pinned_on_ssd) and record where they are; pins, status and explain
-// show the pins. A deleted pinned file loses its pin at the next run
-// (INFO). unpin removes the pin and moves nothing; the next night moves
+// show the pins. A file moved into a pinned directory from the HDDs
+// comes back in the correction run; move --to hdd refuses pinned paths.
+// A deleted pinned file loses its pin at the next run (INFO). unpin removes the pin and moves nothing; the next night moves
 // the files to the HDDs. --dry-run changes nothing.
 func TestPin(t *testing.T) {
 	t.Parallel()
@@ -87,6 +88,36 @@ func TestPin(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), `"reason":"pinned_on_ssd"`) || !strings.Contains(string(out), `"kept_until":null`) {
 		t.Errorf("explain: %v\n%s", err, out)
 	}
+
+	// A file moved from the HDDs into a pinned directory: the correction
+	// run of the night brings it back, like a rules.pinned file.
+	if err := os.Rename(mp+"/other.bin", mp+"/dir/other.bin"); err != nil {
+		t.Fatal(err)
+	}
+	r = runOnceSt()
+	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/other.bin": onSSD, "dir/a.bin": onSSD})
+	if d := r.must(t, "mover done"); d.num("to_ssd.files") != 1 {
+		t.Errorf("mover done: %v", d)
+	}
+
+	// move --to hdd of a pin, of a path inside one or holding one: an
+	// error naming the pin, nothing moves, the pins stay.
+	for _, c := range []struct {
+		args []string
+		msg  string
+	}{
+		{[]string{"--yes", mp + "/dir"}, mp + "/dir: pinned, nothing moved"},
+		{[]string{"--dry-run", mp + "/dir/sub"}, mp + "/dir/sub: inside the pinned " + mp + "/dir, nothing moved"},
+		{[]string{"--yes", "--dataset", ds}, ds + ": holds the pinned " + mp + "/dir, nothing moved"},
+	} {
+		r = cli(t, nil, append(append(st, "move", "--to", "hdd"), c.args...)...)
+		e := r.find(c.msg)
+		if r.code != 1 || e == nil || e.str("level") != "ERROR" || e.str("fix") != "zfs-tierd unpin "+mp+"/dir" ||
+			len(keepEntries(t, state)) != 2 {
+			t.Errorf("move --to hdd %q: exit %d\n%s", c.args, r.code, r.raw)
+		}
+	}
+	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/b.bin": onSSD, "lone.bin": onSSD})
 
 	// Deleted: the next run removes the pin, at INFO.
 	if err := os.Remove(mp + "/lone.bin"); err != nil {

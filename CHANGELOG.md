@@ -13,13 +13,19 @@
 - The nights skip pinned files with their own reason, `pinned on SSD`
   (`pinned_on_ssd`); `status` shows `pinned on SSD:` apart from
   `kept on SSD:` (`--json`: `pinned_on_ssd`), `explain` names the pin.
+  The correction run of a night brings the blocks of a pin that
+  reached the HDDs back, like those of `rules.pinned` (same SSD data
+  limit, log lines and counters); `pinned files do not fit on the SSD`
+  counts the pins too.
 - Runs that hold the mover lock (nights, `run-once`, emergency runs)
   remove keep entries and pins whose file or directory is gone, or
   whose filesystem is destroyed (`pinned path gone: pin removed`,
   `kept path gone: entry removed`, INFO), and record the path after a
   `mv` and where the files are.
-- `move --to ssd` of a pinned target keeps the pin; `move --to hdd`
-  removes it (`pin removed`).
+- `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
+  of a pinned target, a path inside a pin or one holding a pin is an
+  error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;
+  nothing moves.
 - Prometheus metrics: with `metrics.listen` set (e.g.
   `127.0.0.1:10067`; off by default) the daemon serves `/metrics`: SSD
   and HDD fill, the SSD forecast, the data of each dataset on SSD and

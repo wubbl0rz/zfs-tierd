@@ -38,13 +38,15 @@ type Explained struct {
 	Reason  Reason
 	Move    uint64
 	Partial bool
-	// ToSSD are the HDD bytes of a pinned file the correction run brings
-	// back to the SSD.
+	// ToSSD are the HDD bytes of a pinned file (rules.pinned or a pin)
+	// the correction run brings back to the SSD.
 	ToSSD uint64
 	// Pinned is the first pattern that pins the file, "" if none.
 	Pinned string
-	// Kept is the keep entry covering the file, nil if none.
+	// Kept is the keep entry covering the file, nil if none; Pin the
+	// pin covering it, nil if none (it may lie above Kept).
 	Kept *KeepEntry
+	Pin  *KeepEntry
 	// Shared are the SSD bytes that stay because they are shared
 	// (SharedWhy) with SharedWith: a snapshot or a clone origin.
 	Shared     uint64
@@ -219,6 +221,10 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 			if m.kept != nil && m.kept[i] >= 0 && int(m.kept[i]) < len(p.keep) {
 				k := p.keep[m.kept[i]]
 				x.Kept = &k
+			}
+			if m.pin != nil && m.pin[i] >= 0 && int(m.pin[i]) < len(p.keep) {
+				k := p.keep[m.pin[i]]
+				x.Pin = &k
 			}
 			fn(x)
 		}

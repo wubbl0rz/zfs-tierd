@@ -85,8 +85,9 @@ const (
 )
 
 // PinnedFit reports pinned bytes of dataset that do not fit the data
-// limit of the special class: check --full (by file
-// size) and every plan (by the inventory) say the same. nil if they fit.
+// limit of the special class: check --full (rules.pinned, by file size)
+// and every plan (rules.pinned and pins, by the inventory). nil if they
+// fit.
 func PinnedFit(dataset string, pinned uint64, sp Special) *PatternMsg {
 	if sp.Size == 0 || pinned <= sp.DataLimit() {
 		return nil

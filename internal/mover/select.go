@@ -451,6 +451,9 @@ type Input struct {
 	// whether an entry is a pin (nil: none is).
 	Kept    []int32
 	KeptPin func(int) bool
+	// Pin (night runs): per tree position the pin covering the file, -1
+	// if none; nil: none.
+	Pin []int32
 
 	src *source // of the candidates
 }
@@ -625,7 +628,8 @@ func (s *Selection) add(in Input) {
 			s.keptPlaced(kept, allSSD+unknown, allHDD)
 		}
 
-		// Correction: blocks of pinned files on the HDDs. Also for files
+		// Correction: blocks of pinned files (rules.pinned or a pin) on
+		// the HDDs. Also for files
 		// open for writing (the correction needs no window) and files
 		// changed since the inventory: the correction run reads their
 		// placement again (Recheck), so a file written all the time does
@@ -635,7 +639,8 @@ func (s *Selection) add(in Input) {
 		// pre-night HDD blocks of a young file stay on the HDDs (the
 		// correction run brings back only window blocks, by the rest of
 		// the file).
-		if pinned && len(hdd) > 0 && !stuck && tt == nil {
+		keepPin := in.Pin != nil && in.Pin[i] >= 0
+		if (pinned || keepPin) && len(hdd) > 0 && !stuck && tt == nil {
 			c := in.candidate(f, i, hdd)
 			c.Why = SkipPinned
 			c.Recheck = changed

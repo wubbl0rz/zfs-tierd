@@ -87,6 +87,11 @@ func TestExplainWords(t *testing.T) {
 	if got, want := nextText(x.verdict(d, pinned)), `brings 1M back to the SSD: pinned by "*.db"`; got != want {
 		t.Errorf("pinned on the HDDs: %q, want %q", got, want)
 	}
+	pinEntry := &mover.KeepEntry{Path: "/tank/data/proj", Pinned: true}
+	pinned = mover.Explained{Member: m, File: file(now), HDD: 1 << 20, ToSSD: 1 << 20, Kept: pinEntry, Pin: pinEntry}
+	if got, want := nextText(x.verdict(d, pinned)), "brings 1M back to the SSD: pinned by /tank/data/proj"; got != want {
+		t.Errorf("pin on the HDDs: %q, want %q", got, want)
+	}
 	pinned = mover.Explained{Member: m, File: file(now), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipPinned, Pinned: "*.db"}
 	if got, want := nextText(x.verdict(d, pinned)), "stays: pinned"; got != want {
 		t.Errorf("pinned: %q, want %q", got, want)

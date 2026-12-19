@@ -56,13 +56,19 @@ pinned all the same.
 
 - A pin replaces a keep entry of `move --to ssd` for the same target.
   A later `move --to ssd` of a pinned target keeps the pin.
-- `move --to hdd` of a pinned target moves it and removes the pin.
+- `move --to hdd` of a pinned path, a path inside a pin or one
+  holding a pin is an error naming the pin: [`unpin`](unpin.md) it
+  first.
 - The nightly runs remove a pin whose file or directory is gone
   (deleted, or its filesystem destroyed): `pinned path gone: pin
   removed` at INFO.
 - Writes into a pinned directory go to the SSD as usual. Writes made
-  during a window of the night may land on the HDDs: the pin keeps
-  them where they are, it does not bring them back.
+  during a window of the night land on the HDDs; the correction run at
+  the end of the night brings them back, like those of `rules.pinned`.
+  So does it with files moved into a pinned directory from the HDDs.
+  Once the SSD reaches its data limit the correction run stops
+  (`SSD reached its data limit: correction run stopped`); the rest
+  waits for a later night.
 
 [`pins`](pins.md) lists the pins and where their files are.
 
