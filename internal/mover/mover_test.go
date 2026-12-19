@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -385,5 +387,79 @@ func TestSelectPlacedBytes(t *testing.T) {
 	s := Select(in)
 	if s.SSDBytes != 5*M+60 || s.HDDBytes != 6*M {
 		t.Errorf("SSD %d, HDD %d; want %d, %d", s.SSDBytes, s.HDDBytes, 5*M+60, 6*M)
+	}
+}
+
+// A block reference table that cannot be read: a dataset with
+// clone_shared skip does not know its cloned blocks and moving them would
+// copy them apart, so it is skipped tonight without an inventory; one
+// with move copies them apart anyway: a WARN, its inventory runs. In a
+// pool with both only the skip dataset is skipped.
+func TestBRTUnreadable(t *testing.T) {
+	const (
+		get  = "zpool get -Hp -o value bcloneused,bclonesaved tank"
+		list = "zfs list -H -p -t filesystem,volume,snapshot -r -o name,objsetid,createtxg,creation,origin tank"
+	)
+	for _, warn := range []bool{true, false} {
+		f := zfstest.New(t)
+		f.Fail(get, "boom")
+		var buf bytes.Buffer
+		e := &Env{ZFS: &zfs.Client{R: f}, Log: slog.New(slog.NewTextHandler(&buf, nil))}
+		_, _, _, err := e.clonedBlocks(context.Background(), "tank", warn)
+		warned := strings.Contains(buf.String(), `level=WARN msg="`+BRTUnreadableMsg+`" pool=tank`)
+		if err == nil || !strings.Contains(err.Error(), "block reference table unreadable") || warned != warn {
+			t.Errorf("warn %v: err %v log %s", warn, err, buf.String())
+		}
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.bin"), make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := scan.Walk(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const brtErr = "dataset skipped tonight: block reference table unreadable"
+	for _, tc := range []struct {
+		name  string
+		modes []string // clone_shared of tank/d0, tank/d1, …
+	}{
+		{"skip", []string{config.CloneSkip}},
+		{"move", []string{config.CloneMove}},
+		{"mixed", []string{config.CloneSkip, config.CloneMove}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := zfstest.New(t)
+			f.On("zpool sync tank", "")
+			f.Fail(get, "boom")
+			f.Fail("zpool status -D -j --json-int tank", "boom")
+			// The inventory stops early: enough to see that it ran.
+			f.Fail(list, "no list")
+			var buf bytes.Buffer
+			e := &Env{ZFS: &zfs.Client{R: f}, Log: slog.New(slog.NewTextHandler(&buf, nil)), Now: time.Now}
+			var plans []*Plan
+			for i, mode := range tc.modes {
+				name := fmt.Sprintf("tank/d%d", i)
+				plans = append(plans, &Plan{Dataset: config.Dataset{Name: name, Rules: config.Rules{CloneShared: mode}},
+					Pool: "tank", Members: []*Member{{Name: name, Mountpoint: dir, Below: true, Tree: tree}}})
+			}
+			errs := e.planInventory(context.Background(), plans)
+			anyMove := false
+			for i, mode := range tc.modes {
+				msg := fmt.Sprint(errs[i])
+				if mode == config.CloneSkip && !strings.Contains(msg, "inventory of tank/d"+fmt.Sprint(i)+" failed, "+brtErr) ||
+					mode == config.CloneMove && (strings.Contains(msg, "block reference table") || !strings.Contains(msg, "no list")) {
+					t.Errorf("%s (%s): %v", plans[i].Dataset.Name, mode, errs[i])
+				}
+				anyMove = anyMove || mode == config.CloneMove
+			}
+			if ran := slices.Contains(f.Calls, list); ran != anyMove {
+				t.Errorf("inventory ran %v: %q", ran, f.Calls)
+			}
+			if warned := strings.Contains(buf.String(), "level=WARN msg=\""+BRTUnreadableMsg+"\""); warned != anyMove {
+				t.Errorf("warned %v: %s", warned, buf.String())
+			}
+		})
 	}
 }

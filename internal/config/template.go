@@ -107,8 +107,6 @@ emergency:
 rewrite_flags:
   # -P: moving does not enlarge incremental sends; not on encrypted data.
   physical: auto
-  # -C: leave blocks shared by block cloning (cp --reflink) where they are.
-  skip_cloned: auto
 
 # Scripts run before and after every mover run, e.g. to send a
 # notification (not by check, move or a dry run).
@@ -134,6 +132,8 @@ metrics:
 #     pinned: files that always stay on the SSD; .gitignore patterns.
 #     snapshot_shared: blocks a snapshot holds. move: moved anyway (for
 #       rolling snapshots); skip: stay on the SSD (rare snapshots only).
+#     clone_shared: blocks shared by block cloning (cp --reflink).
+#       move: moved, each file gets its own copy; skip: stay on the SSD.
 # "datasets: []" turns tiering off.
 `
 
@@ -157,6 +157,7 @@ func DatasetEntry(d TemplateDataset) string {
       max_size: 0
       pinned: ["*.tmp", "*.part"]
       snapshot_shared: move
+      clone_shared: move
 `, yamlString(d.Name), v.ZFS())
 	return b.String()
 }

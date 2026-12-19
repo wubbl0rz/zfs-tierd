@@ -17,8 +17,7 @@ import (
 )
 
 // physicalCalls counts the rewrite hook calls (lines "path flags offset
-// length", flags in hex) for a path ending in suffix with -P set. The
-// other bits depend on the kernel module (-C from 2.4.5).
+// length", flags in hex) for a path ending in suffix with -P set.
 func physicalCalls(calls, suffix string) int {
 	n := 0
 	for _, l := range strings.Split(calls, "\n") {
@@ -63,11 +62,11 @@ func TestChangedDuringPhysicalRewrite(t *testing.T) {
 	sendRecv(t, []string{ds + "@1"}, []string{replica + "/data"})
 
 	calls := filepath.Join(t.TempDir(), "calls")
-	// The appender: at the first rewrite of grow.bin with -P (flags 1,
-	// or 5 with -C on a 2.4.5 module), 3 MiB are appended.
+	// The appender: at the first rewrite of grow.bin with -P (flags 1),
+	// 3 MiB are appended.
 	hook := rewriteHook(t, fmt.Sprintf(`echo "$*" >> %[1]q
 case "$1:$2" in
-*/grow.bin:1|*/grow.bin:5)
+*/grow.bin:1)
 	if [ ! -e %[1]q.done ]; then
 		touch %[1]q.done
 		head -c 3145728 /dev/urandom >> "$1"
@@ -177,7 +176,7 @@ func TestRaceRedoWithoutZpoolInPATH(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "appended")
 	// Absolute paths: the PATH below is an empty directory.
 	hook := rewriteHook(t, fmt.Sprintf(`case "$1:$2" in
-*/grow.bin:1|*/grow.bin:5)
+*/grow.bin:1)
 	if [ ! -e %[1]q ]; then
 		/usr/bin/touch %[1]q
 		/usr/bin/head -c 1048576 /dev/urandom >> "$1"

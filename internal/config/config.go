@@ -46,8 +46,6 @@ type Batch struct {
 // Rewrite selects optional `zfs rewrite` flags.
 type Rewrite struct {
 	Physical string `yaml:"physical"` // -P: auto, on, off
-	// SkipCloned is -C (ZFS 2.4.5+): auto, on, off.
-	SkipCloned string `yaml:"skip_cloned"`
 }
 
 // Emergency configures the emergency run: outside the schedule window the
@@ -160,6 +158,11 @@ type Rules struct {
 	// the newest snapshot of the filesystem stay on the SSD, like zfs
 	// rewrite -S, on every version).
 	SnapshotShared string `yaml:"snapshot_shared"`
+	// CloneShared says what happens to block-cloned (cp --reflink)
+	// blocks: "move" (default; rewritten per file, so the clones are
+	// copied apart on the HDDs) or "skip" (left out of the rewritten
+	// ranges, they stay on the SSD; zfs rewrite -C is never passed).
+	CloneShared string `yaml:"clone_shared"`
 }
 
 // Values of Rules.SnapshotShared.
@@ -167,6 +170,15 @@ const (
 	SnapshotMove = "move"
 	SnapshotSkip = "skip"
 )
+
+// Values of Rules.CloneShared.
+const (
+	CloneMove = "move"
+	CloneSkip = "skip"
+)
+
+// SkipClones reports whether block-cloned blocks stay on the SSD.
+func (r Rules) SkipClones() bool { return r.CloneShared == CloneSkip }
 
 // Defaults.
 const (
@@ -325,9 +337,6 @@ func (c *Config) applyDefaults() {
 	if c.RewriteFlags.Physical == "" {
 		c.RewriteFlags.Physical = "auto"
 	}
-	if c.RewriteFlags.SkipCloned == "" {
-		c.RewriteFlags.SkipCloned = "auto"
-	}
 	e := &c.Emergency
 	if e.StartAt == 0 {
 		e.StartAt = DefaultEmergencyStartAt
@@ -354,6 +363,9 @@ func (c *Config) applyDefaults() {
 		if c.Datasets[i].Rules.SnapshotShared == "" {
 			c.Datasets[i].Rules.SnapshotShared = SnapshotMove
 		}
+		if c.Datasets[i].Rules.CloneShared == "" {
+			c.Datasets[i].Rules.CloneShared = CloneMove
+		}
 	}
 }
 
@@ -374,11 +386,6 @@ func (c *Config) Validate() error {
 	case "auto", "on", "off":
 	default:
 		errs = append(errs, fmt.Errorf("rewrite_flags.physical: %q, expected auto, on or off", c.RewriteFlags.Physical))
-	}
-	switch c.RewriteFlags.SkipCloned {
-	case "auto", "on", "off":
-	default:
-		errs = append(errs, fmt.Errorf("rewrite_flags.skip_cloned: %q, expected auto, on or off", c.RewriteFlags.SkipCloned))
 	}
 	if e := c.Emergency; e.StartAt > 100 {
 		errs = append(errs, fmt.Errorf("emergency.start_at: %s above 100%%", e.StartAt))
@@ -413,6 +420,11 @@ func (c *Config) Validate() error {
 		case SnapshotMove, SnapshotSkip:
 		default:
 			errs = append(errs, fmt.Errorf("%s: rules.snapshot_shared: %q, expected move or skip", where, r.SnapshotShared))
+		}
+		switch r.CloneShared {
+		case CloneMove, CloneSkip:
+		default:
+			errs = append(errs, fmt.Errorf("%s: rules.clone_shared: %q, expected move or skip", where, r.CloneShared))
 		}
 		if r.MaxSize != 0 && r.MaxSize < r.MinSize {
 			errs = append(errs, fmt.Errorf("%s: rules.max_size below min_size", where))

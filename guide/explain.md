@@ -27,6 +27,9 @@ For a file it shows:
 - `moves`: when a young or kept file will move: the first schedule
   start after its `min_age` (counted from the newest of creation and
   modification time) or its keep entry.
+- `age`: only when its creation or modification time lies more than
+  5 minutes in the future (a wrong clock, `touch -d`): it counts as old
+  at once, `modified Tue 1 Jan 2030 00:00, in the future: treated as old`.
 - `dataset`: the configured dataset and the tree member that holds it.
 - `new writes`: where writes to it go: `SSD`; the HDDs when its blocks
   are larger than `special_small_blocks`
@@ -100,6 +103,7 @@ signal), stdout stays empty; the exit status is the same as without
       "changed": "2026-12-16T17:20:00+01:00",
       "age": "2026-12-16T17:20:00+01:00",
       "age_from": "modified",
+      "age_future": false,
       "action": "skip",
       "reason": "younger_than_min_age",
       "move_bytes": 0,
@@ -135,7 +139,8 @@ follow:
   [run-once](run-once.md#dry-run)); `moves_at` (`null`: not by itself),
   `next_run` (the next run moves it), `changed` (its ctime), `age`
   (what `min_age` counts from) and `age_from` (`created`, `modified`,
-  or `changed` where the creation time is unknown),
+  or `changed` where the creation time is unknown), `age_future`
+  (`age` lies in the future: the file counts as old),
   `move_bytes`, `partial`, `pinned` (the pattern), `kept_path` and
   `kept_until` (keep list; `kept_until` is `null` for a pin, `reason`
   `pinned_on_ssd`), `shared_bytes`, `shared_reason`,

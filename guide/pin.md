@@ -41,7 +41,8 @@ Like [move](move.md#overview-and-question): an overview per target, then
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files. It
-  excludes `--yes`.
+  excludes `--yes`. A dataset another run is moving right now is an
+  error, as in [move](move.md#overview-and-question).
 
 The question holds no lock; after `y` pin takes the lock and plans
 again. Log lines carry `run=move`.
@@ -104,7 +105,8 @@ checks, space guard) and ignores the schedule.
 
 - 0: pinned, also when nothing had to move.
 - 1: a failure, no room on the SSD, the keep list cannot be written,
-  another run holds the lock, or the answer was no.
+  another run holds the lock (also a dry run that meets its window),
+  or the answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.

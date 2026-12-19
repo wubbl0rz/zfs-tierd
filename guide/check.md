@@ -83,6 +83,11 @@ What some short findings mean, and what to do:
   receive. Keep targets outside the tiered tree.
 - `snapshots`, `clone`: blocks a snapshot holds stay on the SSD until the
   snapshot is gone; blocks shared with a clone are never moved.
+- `block clones in the pool`: per `clone_shared` of the datasets named.
+  `moves copy them apart on the HDDs`: each file gets its own copy, so
+  the HDDs need the space the clones saved (`bclonesaved`). `kept on
+  the SSD`: they stay shared on the SSD. If the block reference table
+  cannot be read, the run skips the datasets with `skip` that night.
 - `NFSv3 export`: nfsd hides its writers, so a file written over NFSv3
   may be moved while open; the data is safe. NFSv4 only
   (`vers3=n` in `/etc/nfs.conf`) avoids it.
@@ -118,7 +123,6 @@ signal), stdout stays empty; the exit status is the same as without
   "zfs_version": "2.4.4",
   "kmod_version": "2.4.4",
   "rewrite_physical": true,
-  "rewrite_skip_cloned": false,
   "files_scanned": false,
   "rows": [
     {
@@ -173,8 +177,7 @@ signal), stdout stays empty; the exit status is the same as without
 ```
 
 - `zfs_version`, `kmod_version`: OpenZFS userland and kernel module;
-  `rewrite_physical`, `rewrite_skip_cloned`: whether `zfs rewrite`
-  uses `-P` and `-C`.
+  `rewrite_physical`: whether `zfs rewrite` uses `-P`.
 - `files_scanned`: true with `--full`.
 - `rows[]`: the table: `name`, `type` (`pool`, `dataset`), `special`
   (the special vdev types, `none` without one), `fill_percent` (of the
@@ -204,7 +207,9 @@ Nothing.
 ## Exit status
 
 - 0: tiering can run; warnings are allowed.
-- 1: at least one error, or the config cannot be read.
+- 1: at least one error, or the config cannot be read. Unlike
+  `run-once`, any error counts (a DEGRADED special vdev too): use
+  `check` for monitoring.
 - 2: usage error, or a start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 

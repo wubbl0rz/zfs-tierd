@@ -66,7 +66,6 @@ emergency:
 
 rewrite_flags:
   physical: auto
-  skip_cloned: auto
 
 hooks:
   before: ""
@@ -86,6 +85,7 @@ datasets:
       max_size: 0
       pinned: ["*.tmp", "*.part"]
       snapshot_shared: move
+      clone_shared: move
 ```
 <!-- END GENERATED file -->
 
@@ -134,8 +134,7 @@ signal), stdout stays empty; the exit status is the same as without
     "cooldown_seconds": 7200
   },
   "rewrite_flags": {
-    "physical": "auto",
-    "skip_cloned": "auto"
+    "physical": "auto"
   },
   "hooks": {
     "before": null,
@@ -214,10 +213,11 @@ the file:
 - global: `schedule`; `batch.max_bytes`, `batch.max_seconds`,
   `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
   `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
-  `rewrite_flags.physical`, `rewrite_flags.skip_cloned`; `hooks.before`,
-  `hooks.after`, `hooks.timeout`; `metrics.listen`;
+  `rewrite_flags.physical`; `hooks.before`, `hooks.after`,
+  `hooks.timeout`; `metrics.listen`;
 - dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
-  `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
+  `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`,
+  `rules.clone_shared`.
 
 - `rules.pinned` takes one VALUE per pattern and writes them as a list;
   no VALUE empties it. Quote patterns with `*` for the shell.
@@ -285,9 +285,6 @@ Each option has a one-line comment in the file. The details:
 - `rewrite_flags.physical`: with `-P`, moved data is not sent again by
   incremental sends. Needs the pool feature `physical_rewrite`. Not used
   on encrypted datasets (it breaks `zfs send -w`); `on` refuses them.
-- `rewrite_flags.skip_cloned`: `-C` needs the ZFS kernel module 2.4.5+.
-  Without it, cloned blocks (`cp` clones by default on Debian 13) are
-  copied apart and take space once per copy.
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
   metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
   serves none. Another address applies with the config, no restart.
@@ -301,14 +298,23 @@ Each option has a one-line comment in the file. The details:
   later, so the SSD holds about two days of writes. 0 = move all every
   night; 7d keeps a week on the SSD. Renaming, moving within the
   dataset, `chmod` or `chown` do not make a file young; a copy
-  (`cp -a`, `rsync -a`) is a new file and is young. A time in the
-  future counts as old.
+  (`cp -a`, `rsync -a`) is a new file and is young. Samba with
+  `streams_xattr` (macOS clients) sets the modification time when a
+  client writes Finder info, tags or the last-used date: such a file
+  counts as modified; a plain xattr does not. A time in the future
+  counts as old.
 - `pinned`: pinned blocks that reach the HDDs are brought back, as
   for the pins of [`zfs-tierd pin`](pin.md).
 - `snapshot_shared`: `move` suits rolling snapshots: the snapshot keeps
   the old copy on the SSD until it is destroyed. `skip` keeps blocks
   older than the newest snapshot on the SSD; with daily snapshots the
   SSD fills up. Blocks shared with a clone's origin never move.
+- `clone_shared`: for block-cloned data (`cp` clones by default on
+  Debian 13). `move` (the default) moves it: each file gets its own
+  copy on the HDDs, so the space the clones saved is used again; the
+  space guard counts it. `skip` keeps it on the SSD, shared; a file
+  moves by its other blocks. zfs-tierd never passes `zfs rewrite -C`:
+  it would also keep unshared files next to a clone on the SSD.
 
 ### Pinned patterns
 

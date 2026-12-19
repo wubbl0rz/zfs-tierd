@@ -272,12 +272,53 @@ func TestExplainFileLines(t *testing.T) {
   dataset     tank/data
   new writes  HDDs: block size 4M > special_small_blocks 1M
 `},
+		// A modification time in the future: old at once, said so.
+		{mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: now.Add(-time.Hour),
+			Btime: now.Add(-time.Hour), Mtime: time.Date(2030, 1, 1, 0, 0, 0, 0, time.Local), Blksize: 128 << 10},
+			SSD: 1 << 20, Action: mover.ActMove, Move: 1 << 20}, `/tank/data/a
+  where       SSD, 1M
+  next run    moves 1M to the HDDs, Wed 16 Dec 02:00
+  age         modified Tue 1 Jan 2030 00:00, in the future: treated as old
+  dataset     tank/data
+  new writes  SSD
+`},
 	} {
 		var o bytes.Buffer
 		x := &explainer{out: ui.New(&o, &o, false, false, false), cfg: &config.Config{Schedule: s}, now: now}
 		x.showFile("/tank/data/a", d, tc.e, nw)
 		if got := o.String(); got != tc.want {
 			t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+		}
+	}
+}
+
+// A file whose age lies in the future says so in JSON and the log; one
+// within mover.FutureSlack does not.
+func TestExplainFutureAge(t *testing.T) {
+	now := time.Date(2026, 12, 15, 19, 0, 0, 0, time.Local)
+	s, _ := config.ParseSchedule("02:00-06:00")
+	d := config.Dataset{Name: "tank/data", Rules: config.Rules{MinAge: config.Duration(24 * time.Hour)}}
+	m := &mover.Member{Name: "tank/data", Mountpoint: "/tank/data"}
+	x := &explainer{cfg: &config.Config{Schedule: s}, now: now, js: newExplainDoc(now)}
+	file := func(mtime time.Time) mover.Explained {
+		return mover.Explained{Member: m, File: &scan.File{Paths: []string{"a"}, Size: 1 << 20, Ctime: now.Add(-time.Hour),
+			Btime: now.Add(-48 * time.Hour), Mtime: mtime}, SSD: 1 << 20, Action: mover.ActMove, Move: 1 << 20}
+	}
+	future, near := file(now.Add(time.Hour)), file(now.Add(4*time.Minute))
+	for _, tc := range []struct {
+		e    mover.Explained
+		want bool
+	}{{future, true}, {near, false}} {
+		v := x.verdict(d, tc.e)
+		if v.future != tc.want {
+			t.Errorf("mtime %s: future %v, want %v", tc.e.File.Mtime, v.future, tc.want)
+		}
+		if doc := fileDocOf("/tank/data/a", d, v, newWrites{}); doc.AgeFuture != tc.want {
+			t.Errorf("mtime %s: age_future %v, want %v", tc.e.File.Mtime, doc.AgeFuture, tc.want)
+		}
+		a := fileAttrs(v)
+		if got := slices.Contains(a, any("age_future")) && slices.Contains(a, any("modified")); got != tc.want {
+			t.Errorf("mtime %s: log attributes %v", tc.e.File.Mtime, a)
 		}
 	}
 }

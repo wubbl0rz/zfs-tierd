@@ -188,6 +188,10 @@ func TestFutureCtime(t *testing.T) {
 		// future, the file itself is young.
 		5: {paths: []string{"chmod.bin"}, size: M, btime: recent, mtime: recent, ctime: now.Add(48 * time.Hour),
 			ext: []zfs.Extent{ssd(0, M)}},
+		// Old btime and mtime, only the ctime in the future: old, and
+		// no future age to warn about.
+		6: {paths: []string{"oldctime.bin"}, size: M, btime: old, mtime: old, ctime: now.Add(48 * time.Hour),
+			ext: []zfs.Extent{ssd(0, M)}},
 	})
 	s := Select(in)
 	var moved []string
@@ -195,7 +199,7 @@ func TestFutureCtime(t *testing.T) {
 		moved = append(moved, c.rel())
 	}
 	slices.Sort(moved)
-	if !reflect.DeepEqual(moved, []string{"future.bin", "touched.bin"}) {
+	if !reflect.DeepEqual(moved, []string{"future.bin", "oldctime.bin", "touched.bin"}) {
 		t.Errorf("move %v", moved)
 	}
 	slices.Sort(s.FutureFirst)

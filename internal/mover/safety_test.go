@@ -487,15 +487,44 @@ func TestMoveNoEffect(t *testing.T) {
 	if err != nil || len(r.cmds("zfs rewrite")) != 3 || len(r.cmds("zdb")) != 1 || res.FailedFiles() != 0 {
 		t.Fatalf("err %v rewrites %d zdb %d failed %d", err, len(r.cmds("zfs rewrite")), len(r.cmds("zdb")), res.FailedFiles())
 	}
+}
 
-	// With -C nothing is checked: cloned blocks stay on purpose.
-	r = &scriptRunner{zdb: zdbAll(1)}
-	p = scriptPlan(t, 1<<20, 2, t.TempDir())
-	env, _ = scriptEnv(r)
-	opt := scriptOpt(1 << 20)
-	opt.Flags.SkipCloned = true
-	res, err = env.Move(context.Background(), p, opt)
-	if err != nil || len(r.cmds("zdb")) != 0 || res.FailedFiles() != 0 || !strings.HasPrefix(r.cmds("zfs rewrite")[0], "zfs rewrite -C -P ") {
-		t.Fatalf("-C: err %v calls %q", err, r.calls)
+// A file with a block-cloned block (clone_shared skip) is rewritten by its
+// other ranges, without -C (SKIP_BRT skips whole 16 MiB ranges of the
+// vdev), and the no-effect check runs: the cloned block left on the SSD
+// is no failure, a range that stayed is.
+func TestMoveClonedNoEffect(t *testing.T) {
+	const M = 1 << 20
+	for _, tc := range []struct {
+		name  string
+		vdev1 int // vdev of the planned range after the rewrite
+		fail  bool
+	}{{"moved", 0, false}, {"stuck", 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var ino uint64
+			r := &scriptRunner{zdb: func() string {
+				// Block 0 is cloned and stays on the SSD.
+				return bbbbbOut(fakeBlock{"tank/d", ino, 0, 1, M, 1000}, fakeBlock{"tank/d", ino, M, tc.vdev1, M, 1000})
+			}}
+			p := scriptPlan(t, 2*M, 1, t.TempDir())
+			c := &p.Selection.Move[0]
+			ino = c.Ino
+			c.Ranges, c.Bytes, c.OnSSD = []zfs.Range{{Offset: M, Length: M}}, M, 2*M
+			env, _ := scriptEnv(r)
+			res, err := env.Move(context.Background(), p, scriptOpt(64*M))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "zfs rewrite -P -o 1048576 -l 1048576 " + p.Mountpoint + "/f0.bin"
+			if rw := r.cmds("zfs rewrite"); !slices.Equal(rw, []string{want}) {
+				t.Fatalf("rewrites %q", rw)
+			}
+			if z := r.cmds("zdb"); len(z) != 1 {
+				t.Fatalf("no-effect check: %q", z)
+			}
+			if failed := res.FailedFiles() == 1 && res.Files[0].Reason == WhyNoEffect; failed != tc.fail || res.FailedFiles() > 1 {
+				t.Errorf("failed %d, outcome %+v", res.FailedFiles(), res.Files)
+			}
+		})
 	}
 }

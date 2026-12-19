@@ -44,6 +44,10 @@ const (
 	// wait in the kernel's backlog, so a flood takes no file descriptors
 	// or memory from the runs.
 	metricsMaxConns = 8
+	// metricsHeaderTimeout frees the slot of a client that sends no
+	// request: a few of them must not delay a scrape past Prometheus'
+	// 10 s timeout.
+	metricsHeaderTimeout = time.Second
 )
 
 // Messages about the metrics endpoint, the same in the daemon, check
@@ -378,7 +382,7 @@ func (m *metricsServer) listenLocked(gen int) {
 	m.lastErr = ""
 	m.srv = &http.Server{
 		Handler:           m,
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: metricsHeaderTimeout,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      metricsGatherTimeout + 10*time.Second,
 		IdleTimeout:       time.Minute,

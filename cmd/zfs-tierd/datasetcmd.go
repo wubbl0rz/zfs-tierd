@@ -76,7 +76,7 @@ func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 	for _, d := range cfg.Datasets {
 		tree, fixes := treeText(sc, d.Name, cfg.Names())
 		rows = append(rows, []string{d.Name, ui.YesNo(d.IsEnabled()), d.SSDValue.ZFS(), d.Rules.MinAge.String(),
-			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, tree})
+			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, d.Rules.CloneShared, tree})
 		if len(fixes) > 0 {
 			fixLines = append(fixLines, ui.Safe(d.Name)+": "+tree)
 			for _, f := range fixes {
@@ -85,7 +85,8 @@ func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 		}
 	}
 	out.NewTable(ui.Col{Name: "DATASET"}, ui.Col{Name: "ENABLED"}, ui.Col{Name: "SSD_VALUE"}, ui.Col{Name: "MIN_AGE"},
-		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "TREE"}).Rows(rows)
+		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "CLONE_SHARED"},
+		ui.Col{Name: "TREE"}).Rows(rows)
 	if len(fixLines) > 0 {
 		out.Println("")
 		for _, l := range fixLines {
@@ -109,7 +110,8 @@ func logDatasets(ctx context.Context, log *slog.Logger, path string, cfg *config
 			r := d.Rules
 			attrs := []any{"dataset", d.Name, "enabled", d.IsEnabled(), "ssd_value", d.SSDValue.ZFS(),
 				"min_age", r.MinAge.String(), "min_size", r.MinSize.ZFS(), "max_size", r.MaxSize.ZFS(),
-				"pinned", strings.Join(r.Pinned, ","), "snapshot_shared", r.SnapshotShared}
+				"pinned", strings.Join(r.Pinned, ","), "snapshot_shared", r.SnapshotShared,
+				"clone_shared", r.CloneShared}
 			if t := sc.find(d.Name); t != nil {
 				attrs = append(attrs, "filesystems", len(t.members))
 			} else {
@@ -514,8 +516,18 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 	// ZFS stays as it is: name the command that undoes the SSD setting.
 	for _, r := range remove {
 		// A window left open by a crash keeps special_small_blocks at 0;
-		// without the dataset in the config only --all closes it.
+		// without the dataset in the config only --all closes it. One of
+		// a run in progress is closed by that run.
 		if _, src, err := c.GetProp(ctx, r, zfs.PropWindow); err == nil && src == "local" {
+			if _, busy := runActive(log, writerLock); busy {
+				fix := "zfs inherit " + zfs.PropSpecialSmallBlocks + " " + shell.Quote(r) + "   # after the run"
+				if out != nil {
+					out.Printf("%s: %s\n  %s\n", shell.Quote(r), check.RunningWindowMsg, fix)
+				} else {
+					log.Info(check.RunningWindowMsg, "dataset", r, "fix", fix)
+				}
+				continue
+			}
 			if out != nil {
 				out.Printf("warning: %s still has an open window\n  %s\n", shell.Quote(r), zfs.AllFix)
 			} else {
