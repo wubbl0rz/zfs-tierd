@@ -60,9 +60,20 @@ While it moves, a progress line on a terminal shows the dataset
 ## To the HDDs
 
 Like a night: in windows, with a correction run afterwards.
-Pinned files are skipped; young files move (`min_age`, the size rules
-and the keep list do not apply). `--to hdd` removes its targets
-from the keep list.
+Files of `rules.pinned` are skipped; young files move (`min_age`, the
+size rules and the keep list do not apply). `--to hdd` removes its
+targets from the keep list.
+
+A target pinned with [pin](pin.md), inside a pin or holding one is an
+error (exit 1), also with `--dry-run`: nothing moves, the keep list
+stays. Unpin first:
+
+```
+/tank/data/db: pinned, nothing moved
+  zfs-tierd unpin /tank/data/db
+/tank/data: holds the pinned /tank/data/db, nothing moved
+  zfs-tierd unpin /tank/data/db
+```
 
 ## To the SSD
 
@@ -93,8 +104,9 @@ It must lie in the future, at most 100 years ahead, and works only with
 `--to ssd`; anything else is a usage error before anything moves. A new
 `move --to ssd` of a target already kept replaces its entry, also with
 an earlier time; without `--until` the new entry ends after `min_age`.
-For files that stay on the SSD for good, use `rules.pinned` (see
-[config](config.md)).
+A pinned target keeps its pin (`already pinned: pin kept`). For files
+that stay on the SSD for good, use [pin](pin.md), or `rules.pinned`
+for patterns (see [config](config.md)).
 
 What does not fit below the SSD's data limit (less 5%, at least
 16M) or the quota is cut, with a warning; if nothing fits, move refuses
@@ -122,8 +134,9 @@ guard, output) but ignores the schedule: a move may run for days.
 ## Exit status
 
 - 0: moved, or nothing to move.
-- 1: a failure, no room on the SSD, the keep list cannot be written,
-  another run holds the lock, or the answer was no.
+- 1: a failure, a pinned target (`--to hdd`), no room on the SSD, the
+  keep list cannot be written, another run holds the lock, or the
+  answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM, also if an

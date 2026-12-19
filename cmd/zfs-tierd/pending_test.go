@@ -162,7 +162,7 @@ func TestSelfTestBeforeCorrections(t *testing.T) {
 				return ok
 			},
 			"daemonRun": func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) bool {
-				return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, time.Now(), func(string) {}) == 0
+				return daemonRun(context.Background(), log, &zfs.Client{R: f}, cfg, "", time.Now(), func(string) {}) == 0
 			},
 			"emergencyRuns": func(f *zfstest.Fake, cfg *config.Config, log *slog.Logger) bool {
 				return emergencyRuns(context.Background(), log, nil, &zfs.Client{R: f}, cfg, nil, nil, nil, time.Now().Add(time.Hour), func(string) {}, "daemon") == 0

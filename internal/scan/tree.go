@@ -354,6 +354,13 @@ func (t *Tree) Path(i int) string {
 	return t.join(t.dirPath(r.dir, &c), r.name)
 }
 
+// DirPath returns the path of directory d relative to the root ("" for
+// the root).
+func (t *Tree) DirPath(d int32) string {
+	var c dirCache
+	return t.dirPath(d, &c)
+}
+
 // dirCache remembers the path of the last directory built.
 type dirCache struct {
 	dir  int32

@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+- New commands `pin`, `unpin` and `pins`: `pin PATH` moves files and
+  directories to the SSD now (like `move --to ssd`) and keeps them
+  there until `unpin PATH`, which moves nothing and leaves them to the
+  nightly rules. `pins` lists the pins and the paths kept by
+  `move --to ssd` with where their files were at the last run, and the
+  `rules.pinned` patterns; `--json` too. A pin is an entry of the keep
+  list without expiry (`"pinned": true`); lists written before load as
+  they were.
+- The nights skip pinned files with their own reason, `pinned on SSD`
+  (`pinned_on_ssd`); `status` shows `pinned on SSD:` apart from
+  `kept on SSD:` (`--json`: `pinned_on_ssd`), `explain` names the pin.
+  The correction run of a night brings the blocks of a pin that
+  reached the HDDs back, like those of `rules.pinned` (same SSD data
+  limit, log lines and counters); `pinned files do not fit on the SSD`
+  counts the pins too.
+- Runs that hold the mover lock (nights, `run-once`, emergency runs)
+  remove keep entries and pins whose file or directory is gone, or
+  whose filesystem is destroyed (`pinned path gone: pin removed`,
+  `kept path gone: entry removed`, INFO), and record the path after a
+  `mv` and where the files are.
+- `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
+  of a pinned target, a path inside a pin or one holding a pin is an
+  error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;
+  nothing moves.
+- Prometheus metrics: with `metrics.listen` set (e.g. `127.0.0.1:9567`,
+  `0.0.0.0:9567` for a remote Prometheus; off by default) the daemon
+  serves `/metrics`: SSD and HDD fill, the SSD forecast, the data of
+  each dataset on SSD and HDDs, the last run of each kind, files and
+  bytes moved and emergency runs as counters, skipped files, problems,
+  open windows and the keep list. A scrape runs what `status` runs and
+  wakes no disk; answers are reused for 10 s. A changed address applies
+  with the config; one the daemon cannot use is an error in its log,
+  retried every 30 s, shown by `status`, an error in `check` and a
+  warning in `run-once` and the dry run. The counters live in
+  `metrics-totals.json` in the state directory. `status` and `config`
+  show the address, `config --json` has `metrics.listen`.
+- `zfs-tierd.service`: no `PrivateNetwork=` any more; IP sockets are
+  allowed for the metrics endpoint, so hooks have the network too.
+- The daemon no longer looks at its config file every minute.
+  `config edit`, `config set`, `dataset add` and `dataset remove` make
+  it read the config at once (SIGHUP to the daemon that reads that
+  file); no reload needed after them. Edited another way (an editor,
+  Ansible): `systemctl reload zfs-tierd`. Until then `status`
+  (`running, config changed since read`; `--short`: `config changed`;
+  `--json`: `daemon.config_changed`), `check`, `run-once` (also with
+  `--dry-run`) and the nightly run warn
+  `config changed since the daemon read it` with that fix. The daemon
+  records the file it read in `zfs-tierd-config.json` next to its lock
+  (was `zfs-tierd-config-invalid.json`, only while invalid).
+- The reload log names what changed: `config reloaded changes=N`, then
+  one `config changed` record per option (`option=`, `old=`, `new=`,
+  `dataset=` for a dataset's option) and per dataset added or removed
+  (`change=added`/`removed`).
+
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files
   next to the config and in `/run` and the commands with `--json`;

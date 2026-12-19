@@ -33,7 +33,8 @@ func statusShortWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *co
 // shortLines are the lines of status --short, one per pool:
 // "tank: SSD 62%, HDDs 10%, last run ok 41G, next Thu 17 Dec 02:00".
 // Trouble shows as words: "pool SUSPENDED", "full", "last run failed",
-// "daemon failed", "open window", "config invalid", "state unreadable".
+// "daemon failed", "open window", "config changed", "config invalid",
+// "state unreadable".
 func (si *statusInfo) shortLines() []string {
 	last := "no run yet"
 	if r := si.last; r != nil {
@@ -82,7 +83,10 @@ func (si *statusInfo) shortLines() []string {
 		if hasPool(si.night, ps.pool) {
 			f = append(f, "unfinished night")
 		}
-		if si.daemon.invalid != nil {
+		switch {
+		case si.daemon.changed:
+			f = append(f, "config changed")
+		case si.daemon.invalid != nil:
 			f = append(f, "config invalid")
 		}
 		if len(si.errs) > 0 {

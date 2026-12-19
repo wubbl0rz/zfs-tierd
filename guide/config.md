@@ -73,6 +73,9 @@ hooks:
   after: ""
   timeout: 60s
 
+metrics:
+  listen: ""
+
 datasets:
   - name: tank/data
     enabled: true
@@ -90,7 +93,7 @@ datasets:
 
 - the config's path;
 - the global options in effect, defaults included;
-- the hooks that are set;
+- the hooks that are set, and the metrics address if set;
 - a `datasets` line: how many there are and their names, or `none` with
   `zfs-tierd dataset add DATASET` below.
 
@@ -139,15 +142,19 @@ signal), stdout stays empty; the exit status is the same as without
     "after": "/usr/local/sbin/zfs-tierd-ntfy",
     "timeout_seconds": 60
   },
+  "metrics": {
+    "listen": "127.0.0.1:9567"
+  },
   "datasets": ["tank/data", "tank/media"]
 }
 ```
 
 - `path`; `exists` false without a config: then every option is
   `null` and `datasets` is `[]`.
-- `schedule`; `batch`, `emergency`, `rewrite_flags`, `hooks`: the
-  options of the same name (see [Options](#options)), `emergency` also
-  when it is off; `hooks.before` and `hooks.after` are `null` if not set.
+- `schedule`; `batch`, `emergency`, `rewrite_flags`, `hooks`,
+  `metrics`: the options of the same name (see [Options](#options)),
+  `emergency` also when it is off; `hooks.before`, `hooks.after` and
+  `metrics.listen` are `null` if not set.
 - `datasets`: the names in config order, `[]` if tiering is off. Their
   rules: [dataset --json](dataset.md#json).
 
@@ -167,7 +174,7 @@ After the editor exits:
   (q)uit without saving [e]:`. Quit writes nothing (exit 1).
 
 Datasets are not checked against ZFS: run `zfs-tierd check`. The daemon
-reads the saved config within a minute.
+reads the saved config at once.
 
 A second `config edit` at the same time is refused. If the config
 changed on disk while the editor was open (say by `dataset add`), it is
@@ -208,7 +215,7 @@ the file:
   `batch.max_open_ratio`; `emergency.enabled`, `emergency.start_at`,
   `emergency.stop_at`, `emergency.min_age`, `emergency.cooldown`;
   `rewrite_flags.physical`, `rewrite_flags.skip_cloned`; `hooks.before`,
-  `hooks.after`, `hooks.timeout`;
+  `hooks.after`, `hooks.timeout`; `metrics.listen`;
 - dataset: `enabled`, `ssd_value`, `rules.min_age`, `rules.min_size`,
   `rules.max_size`, `rules.pinned`, `rules.snapshot_shared`.
 
@@ -246,8 +253,10 @@ the file:
   than 10 seconds (another is still asking a question) writes nothing
   and names the command to run again (exit 1); `config edit` keeps its
   copy.
-- The daemon reads a changed config within a minute (see
-  [daemon](daemon.md#config-changes)); run `check` and
+- The daemon reads the config at once after these commands; no
+  `systemctl reload` needed. Edited another way (an editor, Ansible):
+  run `systemctl reload zfs-tierd` (see
+  [daemon](daemon.md#config-changes)). Run `check` and
   `run-once --dry-run` to see what it will do.
 
 ## Options
@@ -279,13 +288,19 @@ Each option has a one-line comment in the file. The details:
 - `rewrite_flags.skip_cloned`: `-C` needs the ZFS kernel module 2.4.5+.
   Without it, cloned blocks (`cp` clones by default on Debian 13) are
   copied apart and take space once per copy.
+- `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
+  metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
+  serves none. Another address applies with the config, no restart.
+  For a Prometheus on another host `0.0.0.0:9567` or a host IP; see
+  [daemon](daemon.md#metrics).
 - `enabled: false`: skipped; crashed windows are still closed.
 - `ssd_value`: 16M = every block of any recordsize lands on the SSD.
 - `min_age`: from the last change (ctime). With 24h a file written at
   22:00 is 4 h old at 02:00 and moves a night later, so the SSD holds
   about two days of writes. 0 = move all every night; 7d keeps a week
   on the SSD.
-- `pinned`: pinned blocks that reach the HDDs are brought back.
+- `pinned`: pinned blocks that reach the HDDs are brought back, as
+  for the pins of [`zfs-tierd pin`](pin.md).
 - `snapshot_shared`: `move` suits rolling snapshots: the snapshot keeps
   the old copy on the SSD until it is destroyed. `skip` keeps blocks
   older than the newest snapshot on the SSD; with daily snapshots the
@@ -299,6 +314,9 @@ Patterns as in `.gitignore`, relative to the dataset's mountpoint:
 - `cache/`: every directory named `cache`, with everything below it;
 - `projects/current`: that file or directory, with everything below it;
 - `*`, `?`, `[a-z]`, `**` as usual; no leading `/` or `./`, no `!`.
+
+For single files and directories, [`zfs-tierd pin`](pin.md) needs no
+pattern; [`zfs-tierd pins`](pins.md) lists the patterns and the pins.
 
 Child filesystems match by their path below the dataset. Matching is
 case-insensitive on datasets with `casesensitivity` `insensitive` or
@@ -363,9 +381,9 @@ Only `after`:
   the run; a failed run has at least one error;
 - `ZFS_TIERD_DURATION`: seconds.
 
-Under `zfs-tierd.service` a hook has the unit's limits: no network,
-no setuid programs (`sendmail` fails), no JIT. Send from a unit of its
-own with `systemd-run`:
+Under `zfs-tierd.service` a hook has the unit's limits: no setuid
+programs (`sendmail` fails), no JIT. Send from a unit of its own with
+`systemd-run`:
 
 ```
 #!/bin/sh

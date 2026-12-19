@@ -97,8 +97,15 @@ type Env struct {
 	// keep is the keep list (StateDir, read once per Env).
 	keep     []KeepEntry
 	keepRead bool
-	pveConf  *pve.Config
-	pveRead  bool
+	// PruneKeep: the run holds the mover lock and applies the keep list
+	// (runs, the daemon): RefreshKeep removes the entries whose target is
+	// gone and records where the files of the others are.
+	PruneKeep bool
+	// keepPlaces maps the dataset GUIDs of a pool's filesystems to where
+	// they are (nil: KeepPlaces).
+	keepPlaces func(ctx context.Context, pool string) (map[uint64]KeepPlace, error)
+	pveConf    *pve.Config
+	pveRead    bool
 	// pending holds the plans made ahead (or why they failed), by
 	// dataset; planned the datasets planned in this run; committed what
 	// the plans of each pool will use (space guard).
@@ -246,10 +253,12 @@ type Member struct {
 	// target (move runs): per tree position the target covering the
 	// file, -1 if none; toSSD keeps the placement of every target file
 	// (also those entirely on the HDDs). kept (night runs): per tree
-	// position the keep entry covering it, -1 if none. nil: none.
+	// position the keep entry covering it, -1 if none; pin the pin
+	// covering it (Pinned), -1 if none. nil: none.
 	target []int32
 	toSSD  bool
 	kept   []int32
+	pin    []int32
 	// explain (explain runs): per tree position the item covering the
 	// file, -1 if none; explained keeps the placement of those files.
 	explain   []int32
@@ -303,7 +312,8 @@ func (b *bitset) set(i int) {
 
 // placed stores the placement f of a file from the inventory (zfs.Want
 // Placed). A file entirely on the HDDs only counts as such (hddOnly),
-// unless it is pinned: the correction run brings its blocks back.
+// unless it is pinned (rules.pinned or a pin): the correction run brings
+// its blocks back.
 // Holding the placement of every file would cost some 100 bytes
 // per file.
 func (m *Member) placed(f zfs.FileMap, pinned []string) {
@@ -320,6 +330,9 @@ func (m *Member) placed(f zfs.FileMap, pinned []string) {
 	}
 	if onHDD && m.toSSD && m.target != nil && m.target[i] >= 0 {
 		onHDD = false // move --to ssd needs its HDD blocks
+	}
+	if onHDD && m.pin != nil && m.pin[i] >= 0 {
+		onHDD = false
 	}
 	if onHDD && len(pinned) > 0 {
 		if file, ok := m.Tree.Lookup(f.Obj); ok && matchAny(pinned, m.Fold, m.patternPaths(file.Paths)) {
@@ -535,6 +548,12 @@ type Plan struct {
 	ProbeTime time.Duration
 	// keep is the keep list the selection used (KeptMsg).
 	keep []KeepEntry
+	// keepFound is what the scan found of the entries of keep of this
+	// dataset, by index (PruneKeep only; nil: not looked).
+	keepFound map[int]keepFound
+	// PinnedTargets are the targets of move --to hdd that meet a pin
+	// (pinnedTargets); the move refuses them.
+	PinnedTargets []PinnedTarget
 }
 
 // placement is what a re-inventory of the plan's pool needs (the block
@@ -981,6 +1000,9 @@ func (e *Env) planMembers(ctx context.Context, d config.Dataset, configured []st
 	}
 	if since.IsZero() {
 		e.markMembers(p)
+	} else {
+		// The correction-only passes need the pins (correctionCandidates).
+		e.keepOf(p)
 	}
 	p.ScanTime = e.Now().Sub(p.InventoryStart)
 	return p, nil
@@ -1003,8 +1025,28 @@ func (e *Env) markMembers(p *Plan) {
 			m.target = cover(m.Tree, ms, whole)
 			m.toSSD = e.Target.To == ToSSD
 		}
+		if e.Target.To == ToHDD {
+			e.keepOf(p)
+			p.PinnedTargets = pinnedTargets(p, e.Target)
+		}
 		return
 	}
+	at := e.keepOf(p)
+	for _, m := range p.Members {
+		ms, whole := keepMarks(p.keep, p.Dataset.Name, m.Name, e.Now())
+		if len(ms) > 0 || whole >= 0 {
+			m.kept = cover(m.Tree, ms, whole)
+		}
+		m.pin = pinCover(p.keep, p.Dataset.Name, m.Name, m.Tree)
+	}
+	if e.PruneKeep {
+		p.keepFound = e.findKept(p, at)
+	}
+}
+
+// keepOf sets p.keep to the keep list (read once per Env) as it applies
+// to p's tree and returns the filesystems of the tree by GUID.
+func (e *Env) keepOf(p *Plan) map[uint64]KeepPlace {
 	if !e.keepRead {
 		e.keepRead = true
 		var err error
@@ -1024,12 +1066,7 @@ func (e *Env) markMembers(p *Plan) {
 		}
 	}
 	p.keep = keepIn(e.keep, p.Dataset.Name, at)
-	for _, m := range p.Members {
-		ms, whole := keepMarks(p.keep, p.Dataset.Name, m.Name, e.Now())
-		if len(ms) > 0 || whole >= 0 {
-			m.kept = cover(m.Tree, ms, whole)
-		}
-	}
+	return at
 }
 
 // planInventory runs the inventory of the members of plans, all of one
@@ -1189,6 +1226,8 @@ func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, skipCloned, reco
 			Target:         m.target,
 			ToSSD:          m.toSSD,
 			Kept:           m.kept,
+			KeptPin:        p.keptPin,
+			Pin:            m.pin,
 		}
 		if m.Below {
 			in.Base = m.Base
@@ -1296,7 +1335,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	}
 	var skipped []any
 	for _, r := range []Reason{SkipPinned, SkipImmutable, SkipAppendOnly, SkipQuota, SkipYoung, SkipSmall, SkipLarge, SkipOpen, SkipChanged,
-		SkipUnparseable, SkipIndirect, SkipLinkUnread, SkipSpace, SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned, SkipKept, SkipBudget} {
+		SkipUnparseable, SkipIndirect, SkipLinkUnread, SkipSpace, SkipSharedClone, SkipSharedSnapshot, SkipBlockCloned, SkipKept, SkipPinnedOnSSD, SkipBudget} {
 		if t := s.SkippedTally(r); t.Files > 0 {
 			skipped = append(skipped, string(r), fmt.Sprintf("%d (%s)", t.Files, ui.Bytes(t.Bytes)))
 		}
@@ -1337,6 +1376,10 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	e.logCut(p)
 	for _, i := range slices.Sorted(maps.Keys(s.Kept)) {
 		k := p.keep[i]
+		if k.Pinned {
+			e.Log.Info(PinnedMsg, "dataset", p.Dataset.Name, "target", k.Path, "member", k.Member, "files", s.Kept[i])
+			continue
+		}
 		e.Log.Info(KeptMsg, "dataset", p.Dataset.Name, "target", k.Path, "member", k.Member, "until", k.Until.Local().Format(logx.Second),
 			"files", s.Kept[i])
 	}
@@ -1372,9 +1415,10 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 			e.logMsg(ctx, m)
 		}
 	}
-	// Pinned data: on the SSD (skipped as pinned) and on the HDDs (to
-	// be brought back).
-	if m := PinnedFit(p.Dataset.Name, s.SkippedTally(SkipPinned).Bytes+pinnedHDD(s.Correct), p.SpecialSpace); m != nil {
+	// Pinned data, by rules.pinned and by pins: on the SSD (skipped as
+	// pinned) and on the HDDs (to be brought back).
+	pinnedBytes := s.SkippedTally(SkipPinned).Bytes + s.SkippedTally(SkipPinnedOnSSD).Bytes + pinnedHDD(s.Correct)
+	if m := PinnedFit(p.Dataset.Name, pinnedBytes, p.SpecialSpace); m != nil {
 		e.logMsg(ctx, *m)
 	}
 	if s.FutureCtime > 0 {

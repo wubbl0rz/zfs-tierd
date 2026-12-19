@@ -79,6 +79,7 @@ planning (`zdb` inventory).
 | `young` | `younger_than_min_age` | changed less than `min_age` ago |
 | `pinned` | `pinned` | matches a `pinned` pattern |
 | `kept on SSD` | `kept_on_ssd` | moved there by `move --to ssd`, not expired yet |
+| `pinned on SSD` | `pinned_on_ssd` | pinned by `zfs-tierd pin` |
 | `small`, `large` | `below_min_size`, `above_max_size` | outside `min_size` / `max_size` |
 | `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing, a running program, or leased by another process (Samba oplocks), or changed during the run: tried again |
 | `in metadata` | `in_metadata` | too small to have a data block: never moved |
@@ -203,7 +204,8 @@ window opens: the dataset fails for this run (exit 1). Pools
 that are not healthy (degraded, scrub, resilver, new errors) are
 skipped. `runs.jsonl` keeps a summary of every run for
 [status](status.md), with the data of each dataset on the SSD and the
-HDDs; `problems.json` its warnings and errors.
+HDDs; `problems.json` its warnings and errors; `metrics-totals.json`
+the counters of the [metrics](daemon.md#metrics).
 
 ## Exit status
 

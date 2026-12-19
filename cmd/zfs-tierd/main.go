@@ -59,7 +59,7 @@ type opts struct {
 	to, dataset string
 	yes, dryRun bool
 	guide       bool // help --guide
-	json        bool // dataset, config, check, status, explain, run-once --dry-run
+	json        bool // dataset, config, check, status, explain, pins, run-once --dry-run
 	days        int  // status --days
 	short       bool // status --short
 
@@ -197,6 +197,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	if o.json {
 		jsonOut = os.Stdout
 	}
+	writerLock = o.lock
 	switch o.cmd.fullName() {
 	case "dataset":
 		return cmdDataset(ctx, log, out, c, o.config, jsonOut)
@@ -255,6 +256,13 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 		return cmdMove(ctx, log, out, c, o.config, o.stateDir, o.lock,
 			moveArgs{to: mover.Tier(o.to), dataset: o.dataset, paths: o.args, yes: o.yes, dryRun: o.dryRun,
 				untilArg: o.untilArg, until: o.until})
+	case "pin":
+		return cmdMove(ctx, log, out, c, o.config, o.stateDir, o.lock,
+			moveArgs{to: mover.ToSSD, paths: o.args, yes: o.yes, dryRun: o.dryRun, pin: true})
+	case "unpin":
+		return cmdUnpin(ctx, log, out, c, o.config, o.stateDir, o.lock, o.args)
+	case "pins":
+		return cmdPins(ctx, log, out, c, o.config, o.stateDir, jsonOut)
 	}
 	return 2 // not reached: parseCLI knows only the commands above
 }
@@ -262,6 +270,8 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 // dryRun is run-once --dry-run with its flags o.
 func dryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, o opts) int {
 	log = runLog(log, runlog.KindDryRun)
+	logMetricsFindings(ctx, log, cfg, o.lock, slog.LevelWarn)
+	logConfigFindings(ctx, log, cfg, o.lock)
 	if o.emergency {
 		return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
 	}
@@ -582,6 +592,9 @@ func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	env.Running = func() (int, bool) { return runActive(log, lockPath) }
 	r := check.Run(ctx, c, cfg, env)
 	r.Findings = append(r.Findings, hookFindings(cfg)...)
+	m, ok := daemonMetricsMark(log, lockPath, cfg.Metrics.Listen)
+	r.Findings = append(r.Findings, metricsFindings(cfg, m, ok, slog.LevelError)...)
+	r.Findings = append(r.Findings, configFindings(daemonConfigChanged(log, lockPath, cfg.Path))...)
 	if jsonOut != nil {
 		if ctx.Err() != nil {
 			return 1
@@ -753,6 +766,8 @@ func parseCLI(args []string, stdout, stderr io.Writer) (o opts, code int, done b
 		return o, usageError(stderr, c, "--json needs --dry-run: zfs-tierd run-once --dry-run --json"), true
 	case c.name == "run-once" && o.json && o.emergency:
 		return o, usageError(stderr, c, "--json and --emergency exclude each other: drop one"), true
+	case c.name == "pin" && o.yes && o.dryRun:
+		return o, usageError(stderr, c, "--yes and --dry-run exclude each other: drop one"), true
 	case c.name == "move":
 		if msg := moveUsage(o.to, o.dataset, o.args, o.yes, o.dryRun, flagSet(fs, flagUntil.name)); msg != "" {
 			return o, usageError(stderr, c, msg), true

@@ -149,7 +149,7 @@ func fileDocOf(arg string, d config.Dataset, v verdictOf, nw newWrites) explainF
 		doc.MoveBytes, doc.Partial = e.Move, e.Partial
 	}
 	if e.Kept != nil {
-		doc.KeptPath, doc.KeptUntil = optString(e.Kept.Path), jsonTime(e.Kept.Until)
+		doc.KeptPath, doc.KeptUntil = optString(e.Kept.Path), jsonTime(e.Kept.Until) // null for a pin
 	}
 	if e.Shared > 0 {
 		doc.SharedBytes, doc.SharedReason, doc.SharedWith = e.Shared, optString(string(e.SharedWhy)), optString(e.SharedWith)

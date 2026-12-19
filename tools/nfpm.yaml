@@ -31,7 +31,7 @@ description: |-
 
   The package starts the daemon with tiering off. Run "zfs-tierd dataset" to
   see the datasets and "zfs-tierd dataset add DATASET" to tier one; the
-  daemon reads the changed config within a minute.
+  daemon reads the changed config at once.
 
 depends:
   - zfsutils-linux (>= 2.4.1)

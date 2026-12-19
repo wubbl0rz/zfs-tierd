@@ -46,10 +46,9 @@ NoNewPrivileges=yes
 # their atime, LEASE for the open-file probe, SYS_PTRACE to see a running
 # zfs send, SYS_RAWIO for smartctl.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE CAP_FOWNER CAP_LEASE CAP_SYS_PTRACE CAP_SYS_RAWIO
-# No network: it talks to /dev/zfs, /proc and journald; sd_notify is a
-# unix socket, the ZFS tools may use netlink.
-PrivateNetwork=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
+# IP for the metrics endpoint (metrics.listen); sd_notify is a unix
+# socket, the ZFS tools may use netlink.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 # Nothing it runs loads modules, reads the kernel log, sets the clock or
 # the hostname, switches personality, runs realtime, makes namespaces or
 # writable code (Go and the ZFS tools have no JIT).

@@ -203,12 +203,12 @@ func cmdRunOnce(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	s, ctx, log := newRunSum(ctx, log, runlog.KindManual, "run-once")
 	s.inSchedule = !now
 	defer func() { s.end(ctx, code) }()
-	return runOnceLocked(ctx, log, out, c, s, configPath, stateDir, now, minAge)
+	return runOnceLocked(ctx, log, out, c, s, configPath, stateDir, lockPath, now, minAge)
 }
 
 // runOnceLocked is run-once with the mover lock held.
 func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, s *runSum,
-	configPath, stateDir string, now bool, minAge *config.Duration) int {
+	configPath, stateDir, lockPath string, now bool, minAge *config.Duration) int {
 	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, s, configPath, stateDir, minAge)
 	if !ok {
 		return 1
@@ -216,6 +216,8 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	if tieringOff(log, cfg) {
 		return pendingCode
 	}
+	logMetricsFindings(ctx, log, cfg, lockPath, slog.LevelWarn)
+	logConfigFindings(ctx, log, cfg, lockPath)
 	start := time.Now()
 	deadline, inside := cfg.Schedule.EndAfter(start)
 	if !inside {
@@ -506,6 +508,7 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	r.env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	r.env.Datasets = cfg.Datasets // one inventory per pool
 	r.env.StateDir, r.env.SaveOpen = cfg.StateDir, !dry && target == nil
+	r.env.PruneKeep = r.env.SaveOpen
 	r.env.Target = target
 	if target != nil {
 		r.env.Datasets = target.Datasets(cfg.Datasets)
@@ -592,6 +595,7 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 	}
 	showProgress(out, "")
 	r.env.LogPlan(ctx, p)
+	r.env.RefreshKeep(ctx, p)
 	return &planned{d: d, p: p, fl: fl, start: dsStart}
 }
 
@@ -672,6 +676,7 @@ func (r *runner) move(ctx context.Context, pd *planned) (abort bool) {
 		row.Status = "stopped: SSD full"
 	}
 	summaryOf(ctx).add(row)
+	summaryOf(ctx).tally(d.Pool(), res.Moved, res.Corrected, res.SkippedBy)
 	if r.target == nil {
 		ssd, hdd := placedAfter(p.Selection.SSDBytes, p.Selection.HDDBytes, res.Moved.Bytes, res.Corrected.Bytes)
 		summaryOf(ctx).place(d.Name, ssd, hdd)

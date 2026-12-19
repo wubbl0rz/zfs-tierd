@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"zfs-tierd/internal/fsx"
+	"zfs-tierd/internal/scan"
 )
 
 // The keep list: `zfs-tierd move --to ssd` keeps its
-// targets on the SSD for the dataset's min_age without touching the
-// files (no xattr, no ctime change: backup tools see nothing). One entry
+// targets on the SSD for the dataset's min_age, `zfs-tierd pin` for
+// good, without touching the files (no xattr, no ctime change: backup
+// tools see nothing). One entry
 // per target, not per file: a directory with two million files is one
 // entry and covers everything below it (matched through the directory
 // chain of the walk, cover). The plans of every night skip covered files
@@ -46,9 +48,33 @@ type KeepEntry struct {
 	// Whole: the member and every member of the tree below it (move
 	// --dataset); Inode and Btime are those of its root directory.
 	Whole bool `json:"whole,omitempty"`
-	// Until is when the entry expires: the move plus min_age.
-	Until time.Time `json:"until"`
+	// Until is when the entry expires: the move plus min_age. Unset for
+	// a pin.
+	Until time.Time `json:"until,omitzero"`
+	// Pinned: zfs-tierd pin, the entry never expires (Until is ignored).
+	// A flag of its own: no Until value can expire it by mistake, and
+	// lists without it load as timed entries.
+	Pinned bool `json:"pinned,omitempty"`
+	// Placed is where the files were when a run last looked, nil if none
+	// did yet.
+	Placed *KeepPlaced `json:"placed,omitempty"`
 }
+
+// KeepPlaced is where the files of a keep entry were at a plan.
+type KeepPlaced struct {
+	At    time.Time `json:"at"`
+	Files int       `json:"files"`
+	SSD   uint64    `json:"ssd_bytes"`
+	HDD   uint64    `json:"hdd_bytes"`
+}
+
+// Expired reports whether the entry no longer keeps anything at now.
+func (e KeepEntry) Expired(now time.Time) bool {
+	return !e.Pinned && e.Until.Before(now)
+}
+
+// Same reports whether e and o name the same target (same).
+func (e KeepEntry) Same(o KeepEntry) bool { return e.same(o) }
 
 // same reports whether e and o name the same target: the same member
 // by GUID if both know it, else by name.
@@ -146,13 +172,38 @@ func LoadKeep(dir string) ([]KeepEntry, error) {
 }
 
 // UpdateKeep rewrites the keep list in dir: entries of remove and
-// entries for the same targets as add go, expired entries (Until before
-// now) are dropped, add is appended. A corrupt list is replaced
+// entries for the same targets as add go, expired entries are dropped,
+// add is appended. A pin stays in place of a timed entry of add for the
+// same target: only remove or another pin replaces it. A corrupt list is replaced
 // (corrupt reports it, the caller warns); a list that cannot be read
 // (EIO, EACCES, ...) is left alone and is the error: replacing it would
 // drop every other entry. Nothing to write: the
 // file is left as it is (or removed when it would be empty).
 func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt error, err error) {
+	return EditKeep(dir, now, func(old []KeepEntry) []KeepEntry {
+		var out []KeepEntry
+		for _, e := range old {
+			if slices.ContainsFunc(remove, e.same) {
+				continue
+			}
+			if i := slices.IndexFunc(add, e.same); i >= 0 && (add[i].Pinned || !e.Pinned) {
+				continue
+			}
+			out = append(out, e)
+		}
+		for _, a := range add {
+			if !slices.ContainsFunc(out, a.same) {
+				out = append(out, a)
+			}
+		}
+		return out
+	})
+}
+
+// EditKeep rewrites the keep list in dir with edit, which gets the
+// entries that have not expired and returns the new list. Errors as
+// UpdateKeep.
+func EditKeep(dir string, now time.Time, edit func([]KeepEntry) []KeepEntry) (corrupt error, err error) {
 	old, lerr := LoadKeep(dir)
 	if lerr != nil {
 		if !errors.Is(lerr, ErrKeepCorrupt) {
@@ -160,15 +211,13 @@ func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt err
 		}
 		corrupt = lerr
 	}
-	var out []KeepEntry
+	var live []KeepEntry
 	for _, e := range old {
-		gone := e.Until.Before(now) ||
-			slices.ContainsFunc(add, e.same) || slices.ContainsFunc(remove, e.same)
-		if !gone {
-			out = append(out, e)
+		if !e.Expired(now) {
+			live = append(live, e)
 		}
 	}
-	out = append(out, add...)
+	out := edit(live)
 	path := filepath.Join(dir, KeepFile)
 	if len(out) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -190,6 +239,16 @@ func UpdateKeep(dir string, add, remove []KeepEntry, now time.Time) (corrupt err
 // the SSD tonight.
 const KeptMsg = "kept on the SSD by move --to ssd"
 
+// PinnedMsg is KeptMsg for a pin.
+const PinnedMsg = "pinned on the SSD by zfs-tierd pin"
+
+// KeepGoneMsg and PinGoneMsg: the night found no file or directory of
+// an entry (deleted, or its filesystem destroyed): the entry goes.
+const (
+	KeepGoneMsg = "kept path gone: entry removed"
+	PinGoneMsg  = "pinned path gone: pin removed"
+)
+
 // KeepUnreadableMsg warns about a corrupt keep list.
 const KeepUnreadableMsg = "keep list unreadable: ignored"
 
@@ -200,7 +259,7 @@ func keepMarks(keep []KeepEntry, dataset, member string, now time.Time) (marks, 
 	ms := marks{}
 	whole := -1
 	for i, e := range keep {
-		if e.Until.Before(now) || !e.covers(dataset, member) {
+		if e.Expired(now) || !e.covers(dataset, member) {
 			continue
 		}
 		if e.Whole {
@@ -210,4 +269,50 @@ func keepMarks(keep []KeepEntry, dataset, member string, now time.Time) (marks, 
 		ms.add(e.Inode, e.Btime, e.Btime != 0, e.IsDir, i)
 	}
 	return ms, whole
+}
+
+// pinMarks returns the marks of the pins of keep that apply to member
+// of dataset and the index of a pin covering the whole member (-1 if
+// none).
+func pinMarks(keep []KeepEntry, dataset, member string) (marks, int) {
+	ms := marks{}
+	whole := -1
+	for i, e := range keep {
+		if !e.Pinned || !e.covers(dataset, member) {
+			continue
+		}
+		if e.Whole {
+			whole = i
+			continue
+		}
+		ms.add(e.Inode, e.Btime, e.Btime != 0, e.IsDir, i)
+	}
+	return ms, whole
+}
+
+// pinCover returns, per file position of t (a tree of member of
+// dataset), the index of a pin of keep covering the file, -1 if none;
+// nil if no pin applies. Pins only: a timed entry inside a pinned
+// directory must not hide the pin from the correction run.
+func pinCover(keep []KeepEntry, dataset, member string, t *scan.Tree) []int32 {
+	ms, whole := pinMarks(keep, dataset, member)
+	if len(ms) == 0 && whole < 0 {
+		return nil
+	}
+	return cover(t, ms, whole)
+}
+
+// CountKeep counts the pins and the timed entries of the keep list in
+// dir that have not expired at now (metrics).
+func CountKeep(dir string, now time.Time) (pins, kept int, err error) {
+	es, err := LoadKeep(dir)
+	for _, e := range es {
+		switch {
+		case e.Pinned:
+			pins++
+		case !e.Expired(now):
+			kept++
+		}
+	}
+	return pins, kept, err
 }

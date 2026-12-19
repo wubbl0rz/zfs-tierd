@@ -323,7 +323,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 	for _, opt := range []string{"When the mover runs", "Data per batch", "Longest time a window", "Share of the run time", "-P:",
 		"encrypted", "-C:", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
 		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "false = no runs", "Start when the SSD",
-		"Stop when", "Never move files younger", "At most one emergency run", "daemon reads a change"} {
+		"Stop when", "Never move files younger", "At most one emergency run", "systemctl reload zfs-tierd"} {
 		if !strings.Contains(comments.String(), opt) {
 			t.Errorf("no comment explains %q", opt)
 		}
@@ -431,6 +431,41 @@ func TestHooks(t *testing.T) {
 	} {
 		if _, err := Parse([]byte(base + in)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: err %v, want %q", in, err, want)
+		}
+	}
+}
+
+// metrics.listen: off by default; HOST:PORT with a host and a port, the
+// error names the form; config set writes every valid form so that it
+// reads back (an IPv6 address starts with "[", a YAML list otherwise).
+func TestMetricsListen(t *testing.T) {
+	base := "schedule: \"02:00-06:00\"\ndatasets: []\n"
+	c, err := Parse([]byte(base))
+	if err != nil || c.Metrics.Listen != "" {
+		t.Fatalf("default %+v, err %v", c.Metrics, err)
+	}
+	for _, bad := range []string{":9567", "9567", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "::1:9567"} {
+		_, err := Parse([]byte(base + "metrics:\n  listen: \"" + bad + "\"\n"))
+		want := `metrics.listen: "` + bad + `" is not HOST:PORT, write e.g. 127.0.0.1:9567`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %s", bad, err, want)
+		}
+	}
+	k, ok := FindKey("metrics.listen", false)
+	if !ok {
+		t.Fatal("no key metrics.listen")
+	}
+	for _, good := range []string{"127.0.0.1:9567", "0.0.0.0:9567", "[::1]:9567", "[::]:9567", "localhost:9567", ""} {
+		v, err := FormatValue(k, []string{good})
+		if err != nil {
+			t.Fatalf("%s: %v", good, err)
+		}
+		b, err := SetValue([]byte(base), "", k, v)
+		if err != nil {
+			t.Fatalf("%s: %v", good, err)
+		}
+		if c, err := Parse(b); err != nil || c.Metrics.Listen != good {
+			t.Errorf("%s: set gives %+v, err %v\n%s", good, c, err, b)
 		}
 	}
 }

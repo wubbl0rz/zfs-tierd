@@ -27,7 +27,8 @@ directory; it runs no `zdb` and reads no files of the datasets.
 - the daemon (`systemctl` state and status line, or the daemon lock
   without systemd), a run in progress, the schedule and its next start;
 - open windows, correction markers and unfinished nights, if any;
-- the paths kept on the SSD by `move --to ssd`, if any (see below).
+- the paths pinned by `pin` and kept on the SSD by `move --to ssd`, if
+  any (see below).
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -135,6 +136,10 @@ daemon.
 - `not running, no zfs-tierd.service`: the binary runs without its
   unit.
 - `running (pid N)`: a daemon runs outside systemd.
+- `running, config changed since read`, with
+  `systemctl reload zfs-tierd` below: the config file was edited
+  without `config edit` or `config set`; the daemon still uses the
+  version it read (see [daemon](daemon.md#config-changes)).
 - `running, config invalid since Wed 16 Dec 14:02`, with
   `zfs-tierd config edit` below: the config file is broken or missing;
   the daemon keeps the previous config (`recover-only, ...` if it had
@@ -143,11 +148,21 @@ daemon.
 
 The unit comes with the package; see [install](install.md).
 
+With `metrics.listen` set, `metrics:` shows where the daemon serves
+them, `http://127.0.0.1:9567/metrics`, or `127.0.0.1:9567, not
+served since Thu 18 Dec 09:12` while the daemon cannot listen there
+(`check` names the error). See [daemon](daemon.md#metrics).
+
 ## Kept on SSD
 
 ```
-kept on SSD:  3 paths, until Fri 18 Dec 02:00 (first)
+pinned on SSD:  2 paths
+kept on SSD:    3 paths, until Fri 18 Dec 02:00 (first)
 ```
+
+`pinned on SSD`: the pins of [`pin`](pin.md); they never expire. `-v`
+lists them. [`pins`](pins.md) shows both lists with where their files
+are.
 
 The paths [`move --to ssd`](move.md) keeps on the SSD, and the first
 schedule start after the earliest of them expires (`(first)` when they
@@ -181,6 +196,7 @@ Trouble shows as words on the line:
 - `dry run: 1 error`: the counts come from a dry run, no real run
   recorded any.
 - `daemon failed`, `daemon not running` instead of the next start.
+- `config changed`: the daemon has not read the config file yet.
 - `config invalid`: the daemon keeps a previous config.
 - `open window`, `correction marker`, `unfinished night`.
 - `state unreadable`: a state file cannot be read (exit status 1).
@@ -251,7 +267,8 @@ signal), stdout stays empty; the exit status is the same as without
     "running": false,
     "pid": null,
     "fix": null,
-    "config_invalid_since": null
+    "config_invalid_since": null,
+    "config_changed": false
   },
   "run_active": false,
   "run_pid": null,
@@ -295,6 +312,7 @@ signal), stdout stays empty; the exit status is the same as without
   "correction_markers": [],
   "unfinished_nights": [],
   "kept_on_ssd": [],
+  "pinned_on_ssd": [],
   "days": 0,
   "runs": []
 }
@@ -323,7 +341,8 @@ signal), stdout stays empty; the exit status is the same as without
   `unit_state` (`active`, `inactive`, `failed`, ...) and `status_text`;
   `running` and `pid` from the daemon lock; `fix`: the command of the
   daemon line, if any; `config_invalid_since`: the daemon's config
-  file is invalid since then (`null` if it is valid).
+  file is invalid since then (`null` if it is valid); `config_changed`:
+  the file changed since the daemon read it.
 - `run_active`, `run_pid`: a run holds the mover lock.
 - `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
@@ -338,8 +357,8 @@ signal), stdout stays empty; the exit status is the same as without
   `messages[]` with `level` (`warn`, `error`), `message`, its `error`
   and `fixes` (every fix line in order, `[]` if none), the first 20,
   each once. Counts of 0 mean the run had none.
-- `kept_on_ssd[]`: `path`, `until`: every path of the keep list, also
-  without `-v`.
+- `kept_on_ssd[]`: `path`, `until`: every timed path of the keep list,
+  also without `-v`; `pinned_on_ssd[]`: `path`: every pin.
 
 ## Results
 

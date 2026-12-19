@@ -36,7 +36,8 @@ func TestGeneralHelp(t *testing.T) {
 	u := usageText()
 	for _, want := range []string{"Usage: zfs-tierd [FLAGS] COMMAND\nStart with \"zfs-tierd dataset\". More: zfs-tierd COMMAND --help, help --guide\n\nSet up:\n  dataset     ",
 		"\n  check       check pools and datasets, print the fixes\n\nDay to day:\n  status      ",
-		"\n  move        move paths or a dataset now, ignoring the schedule and min_age\n\nOther:\n  daemon      ",
+		"\n  move        move paths or a dataset now, ignoring the schedule and min_age\n  pin         ",
+		"\n  pins        list pinned and kept paths and where their files are\n\nOther:\n  daemon      ",
 		"  run-once    run the nightly mover now (all datasets, by the rules)", "--log-format FORMAT", "\n  help        show this help, a command's help or the guide pages\n\nFlags (before or after the command):\n",
 		"  --lock PATH           mover lock file (default: /run/zfs-tierd.lock)\n", "  --version             show the version of zfs-tierd and OpenZFS\n"} {
 		if !strings.Contains(u, want) {
@@ -151,7 +152,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"config", "set", "tank/a", "min_age", "7d"}, `zfs-tierd: unknown key "min_age"; did you mean emergency.min_age, rules.min_age?`, "config set"},
 		{[]string{"config", "set", "frob", "1"}, `zfs-tierd: unknown key "frob"; global keys: schedule, batch.max_bytes, batch.max_seconds, ` +
 			"batch.max_open_ratio, emergency.enabled, emergency.start_at, emergency.stop_at, emergency.min_age, emergency.cooldown, " +
-			"rewrite_flags.physical, rewrite_flags.skip_cloned, hooks.before, hooks.after, hooks.timeout; dataset keys: enabled, ssd_value, rules.min_age, rules.min_size, " +
+			"rewrite_flags.physical, rewrite_flags.skip_cloned, hooks.before, hooks.after, hooks.timeout, metrics.listen; dataset keys: enabled, ssd_value, rules.min_age, rules.min_size, " +
 			"rules.max_size, rules.pinned, rules.snapshot_shared", "config set"},
 		{[]string{"config", "set", "schedule", "a", "b"}, "zfs-tierd: schedule takes one value", "config set"},
 		{[]string{"config", "set", "tank/a", "enabled"}, "zfs-tierd: enabled takes one value", "config set"},
@@ -188,7 +189,7 @@ func TestUsageErrors(t *testing.T) {
 		_, code, done, out, errs := parse(tc.args...)
 		want := usageText()
 		if tc.msg != "" {
-			want = tc.msg + "\nCommands: dataset config check status explain run-once move daemon recover completion help\nRun \"zfs-tierd --help\" for more.\n"
+			want = tc.msg + "\nCommands: dataset config check status explain run-once move pin unpin pins daemon recover completion help\nRun \"zfs-tierd --help\" for more.\n"
 			name, sub, _ := strings.Cut(tc.help, " ")
 			if c := findCommand(name); c != nil {
 				if sub != "" {

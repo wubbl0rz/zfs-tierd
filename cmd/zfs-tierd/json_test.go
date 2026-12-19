@@ -118,6 +118,7 @@ func TestStatusJSONFresh(t *testing.T) {
 		"correction_markers":           []any{},
 		"unfinished_nights":            []any{},
 		"kept_on_ssd":                  []any{},
+		"pinned_on_ssd":                []any{},
 		"days":                         0.0,
 		"runs":                         []any{},
 	})
@@ -392,11 +393,11 @@ func TestJSONFieldNames(t *testing.T) {
 			emergency_days last_run last_run.kind last_run.pools last_run.started last_run.ended last_run.duration_seconds
 			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.to_ssd_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
-			daemon.running daemon.pid daemon.fix daemon.config_invalid_since run_active run_pid schedule in_schedule schedule_end next_schedule datasets
+			daemon.running daemon.pid daemon.fix daemon.config_invalid_since daemon.config_changed run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets placement placement.dataset placement.enabled placement.ssd_bytes placement.hdd_bytes placement.run_started
 			problems problems.kind problems.started problems.warnings problems.errors problems.messages
 			problems.messages.level problems.messages.message problems.messages.error problems.messages.fixes open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path
-			kept_on_ssd.until days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
+			kept_on_ssd.until pinned_on_ssd pinned_on_ssd.path days runs runs.kind runs.pools runs.started runs.ended runs.duration_seconds runs.result
 			runs.exit_code runs.moved_files runs.moved_bytes runs.to_ssd_files runs.skipped runs.warnings runs.errors`},
 		{dryDoc{}, `version time min_age_override_seconds datasets datasets.dataset datasets.status datasets.detail
 			datasets.move_files datasets.move_bytes datasets.to_ssd_files datasets.skipped_files datasets.skipped
@@ -414,7 +415,7 @@ func TestJSONFieldNames(t *testing.T) {
 		{configDoc{}, `version time path exists schedule batch batch.max_bytes batch.max_seconds batch.max_open_ratio
 			emergency emergency.enabled emergency.start_at_percent emergency.stop_at_percent emergency.min_age_seconds
 			emergency.cooldown_seconds rewrite_flags rewrite_flags.physical rewrite_flags.skip_cloned hooks hooks.before
-			hooks.after hooks.timeout_seconds datasets`},
+			hooks.after hooks.timeout_seconds metrics metrics.listen datasets`},
 		{checkDoc{}, `version time zfs_version kmod_version rewrite_physical rewrite_skip_cloned files_scanned rows
 			rows.name rows.type rows.special rows.fill_percent rows.ssd_used_bytes rows.data_limit_bytes rows.special_small_blocks_bytes rows.filesystems
 			rows.status findings findings.level findings.scope findings.message findings.note findings.fixes errors
@@ -429,6 +430,9 @@ func TestJSONFieldNames(t *testing.T) {
 			move_files move_bytes next_run to_ssd_files to_ssd_bytes stays stays.reason stays.files
 			stays.ssd_bytes stays.first_moves_at stays.last_moves_at new_writes new_writes_reason file_list
 			file_list.path file_list.ssd_bytes file_list.hdd_bytes file_list.action file_list.reason file_list.moves_at`},
+		{pinsDoc{}, `version time entries entries.path entries.dataset entries.member entries.kind entries.is_dir
+			entries.whole entries.until entries.moves_at entries.status entries.checked entries.files entries.ssd_bytes
+			entries.hdd_bytes patterns patterns.dataset patterns.pinned`},
 	} {
 		got := jsonFields(reflect.TypeOf(tc.v), "")
 		if want := strings.Fields(tc.want); !slices.Equal(got, want) {

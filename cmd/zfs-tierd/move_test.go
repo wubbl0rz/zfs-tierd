@@ -198,11 +198,11 @@ func TestMoveOverview(t *testing.T) {
 		!strings.Contains(s, "\nkept on SSD until "+held(72*time.Hour)+": tank/e\n") {
 		t.Errorf("SSD overview with two min_ages:\n%s", s)
 	}
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the SSD?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg); q != "Move 2 files (2M) to the SSD?" {
 		t.Errorf("question: %q", q)
 	}
 	tg.To = mover.ToHDD
-	if q := moveQuestion(makeOverview(tg, plans), tg.To); q != "Move 2 files (2M) to the HDDs?" {
+	if q := moveQuestion(makeOverview(tg, plans), tg); q != "Move 2 files (2M) to the HDDs?" {
 		t.Errorf("question: %q", q)
 	}
 }
@@ -235,6 +235,35 @@ func TestTargetErrorLine(t *testing.T) {
 		"  zfs-tierd move --to hdd --dataset tank/projects\n"
 	if b.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+}
+
+// move --to hdd of a target that meets a pin: one error per pin, unpin
+// as the fix; nothing to refuse without one.
+func TestRefusePinned(t *testing.T) {
+	var b bytes.Buffer
+	log := slog.New(logx.NewPretty(&b, slog.LevelWarn, false))
+	tg := &mover.Target{To: mover.ToHDD, Items: []mover.TargetItem{{Arg: "/tank/data/db"}, {Arg: "/tank/data"}, {Arg: "/tank/data/db/x"}}}
+	p := &mover.Plan{PinnedTargets: []mover.PinnedTarget{
+		{Target: 0, Meet: mover.PinIsTarget, Pin: "/tank/data/db"},
+		{Target: 1, Meet: mover.PinBelow, Pin: "/tank/data/my db"},
+		{Target: 2, Meet: mover.PinAbove, Pin: "/tank/data/db"},
+	}}
+	if !refusePinned(log, tg, []*planned{{p: &mover.Plan{}}, {p: p}}) {
+		t.Fatal("not refused")
+	}
+	want := "error: /tank/data/db: pinned, nothing moved\n" +
+		"  zfs-tierd unpin /tank/data/db\n" +
+		"error: /tank/data: holds the pinned /tank/data/my db, nothing moved\n" +
+		"  zfs-tierd unpin '/tank/data/my db'\n" +
+		"error: /tank/data/db/x: inside the pinned /tank/data/db, nothing moved\n" +
+		"  zfs-tierd unpin /tank/data/db\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+	b.Reset()
+	if refusePinned(log, tg, []*planned{{p: &mover.Plan{}}}) || b.Len() != 0 {
+		t.Errorf("refused without a pin:\n%s", &b)
 	}
 }
 

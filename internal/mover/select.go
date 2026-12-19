@@ -69,6 +69,9 @@ const (
 	// SkipKept: covered by an entry of the keep list (zfs-tierd move
 	// --to ssd) that has not expired.
 	SkipKept Reason = "kept_on_ssd"
+	// SkipPinnedOnSSD: covered by a pin of the keep list (zfs-tierd
+	// pin).
+	SkipPinnedOnSSD Reason = "pinned_on_ssd"
 	// SkipInMetadata: the file's data is so small that ZFS stores it
 	// inside the block pointer (embedded data), with the metadata on
 	// the special vdev. It has no data block: no rewrite can move it.
@@ -258,8 +261,11 @@ type Selection struct {
 	// Target.Items index; nil otherwise.
 	Targets map[int]*TargetTally
 	// Kept counts the files with SSD blocks skipped per keep entry
-	// (SkipKept), by index into the keep list.
+	// (SkipKept, SkipPinnedOnSSD), by index into the keep list.
 	Kept map[int]int
+	// KeptPlaced is where the files covered by each keep entry are, by
+	// index into the keep list (night runs).
+	KeptPlaced map[int]*KeepPlaced
 
 	// skippedKeys holds all skipped files with their reason, so a run
 	// counts a file skipped again (or corrected) only once.
@@ -347,6 +353,21 @@ func (s *Selection) SkippedTally(r Reason) Tally {
 	return Tally{}
 }
 
+// keptPlaced counts a file of keep entry i with ssd and hdd bytes.
+func (s *Selection) keptPlaced(i int, ssd, hdd uint64) {
+	if s.KeptPlaced == nil {
+		s.KeptPlaced = map[int]*KeepPlaced{}
+	}
+	k := s.KeptPlaced[i]
+	if k == nil {
+		k = &KeepPlaced{}
+		s.KeptPlaced[i] = k
+	}
+	k.Files++
+	k.SSD += ssd
+	k.HDD += hdd
+}
+
 func (s *Selection) skip(r Reason, b uint64, f *scan.File, in *Input) {
 	k := key{in.Member, f.Ino}
 	if in.Record {
@@ -426,8 +447,13 @@ type Input struct {
 	// Correct candidates with Why WhyToSSD); else to the HDDs.
 	ToSSD bool
 	// Kept (night runs): per tree position the keep entry covering the
-	// file, -1 if none; nil: no entry for this member.
-	Kept []int32
+	// file, -1 if none; nil: no entry for this member. KeptPin reports
+	// whether an entry is a pin (nil: none is).
+	Kept    []int32
+	KeptPin func(int) bool
+	// Pin (night runs): per tree position the pin covering the file, -1
+	// if none; nil: none.
+	Pin []int32
 
 	src *source // of the candidates
 }
@@ -598,8 +624,12 @@ func (s *Selection) add(in Input) {
 		} else if in.Kept != nil {
 			kept = int(in.Kept[i])
 		}
+		if kept >= 0 {
+			s.keptPlaced(kept, allSSD+unknown, allHDD)
+		}
 
-		// Correction: blocks of pinned files on the HDDs. Also for files
+		// Correction: blocks of pinned files (rules.pinned or a pin) on
+		// the HDDs. Also for files
 		// open for writing (the correction needs no window) and files
 		// changed since the inventory: the correction run reads their
 		// placement again (Recheck), so a file written all the time does
@@ -609,7 +639,8 @@ func (s *Selection) add(in Input) {
 		// pre-night HDD blocks of a young file stay on the HDDs (the
 		// correction run brings back only window blocks, by the rest of
 		// the file).
-		if pinned && len(hdd) > 0 && !stuck && tt == nil {
+		keepPin := in.Pin != nil && in.Pin[i] >= 0
+		if (pinned || keepPin) && len(hdd) > 0 && !stuck && tt == nil {
 			c := in.candidate(f, i, hdd)
 			c.Why = SkipPinned
 			c.Recheck = changed
@@ -651,7 +682,11 @@ func (s *Selection) add(in Input) {
 		case overQuota:
 			other(SkipQuota)
 		case kept >= 0:
-			s.skip(SkipKept, allSSD, f, &in)
+			r := SkipKept
+			if in.KeptPin != nil && in.KeptPin(kept) {
+				r = SkipPinnedOnSSD
+			}
+			s.skip(r, allSSD, f, &in)
 			if s.Kept == nil {
 				s.Kept = map[int]int{}
 			}

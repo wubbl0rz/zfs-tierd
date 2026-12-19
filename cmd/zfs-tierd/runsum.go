@@ -10,6 +10,8 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/hooks"
 	"zfs-tierd/internal/logx"
+	"zfs-tierd/internal/metrics"
+	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/runlog"
 )
@@ -34,6 +36,10 @@ type runSum struct {
 	// without --now); outside it with nothing to correct it is no run
 	// (idle).
 	inSchedule bool
+	// totals are the run's numbers for the metrics: moved by pool and
+	// direction, skipped by pool and reason, emergency runs by pool.
+	totals metrics.Totals
+	skips  map[string]map[string]int
 }
 
 type sumKey struct{}
@@ -72,6 +78,39 @@ func (s *runSum) add(row dsRow) {
 	if row.Status == "stopped" {
 		s.cut = true
 	}
+}
+
+// tally counts what the move of a dataset on pool did, for the
+// metrics: moved to the HDDs and to the SSD, skipped by reason.
+func (s *runSum) tally(pool string, toHDD, toSSD mover.Tally, skips map[string]int) {
+	if s == nil {
+		return
+	}
+	s.totals.Add(pool, metrics.ToHDD, uint64(toHDD.Files), toHDD.Bytes)
+	s.totals.Add(pool, metrics.ToSSD, uint64(toSSD.Files), toSSD.Bytes)
+	for why, n := range skips {
+		if n <= 0 {
+			continue
+		}
+		if s.skips == nil {
+			s.skips = map[string]map[string]int{}
+		}
+		if s.skips[pool] == nil {
+			s.skips[pool] = map[string]int{}
+		}
+		s.skips[pool][metrics.Label(why)] += n
+	}
+}
+
+// emergencyOn counts an emergency run on pool, for the metrics.
+func (s *runSum) emergencyOn(pool string) {
+	if s == nil {
+		return
+	}
+	if s.totals.EmergencyRuns == nil {
+		s.totals.EmergencyRuns = map[string]uint64{}
+	}
+	s.totals.EmergencyRuns[pool]++
 }
 
 // place records where the data of dataset is after the run.
@@ -141,6 +180,7 @@ func (s *runSum) end(ctx context.Context, code int) {
 		s.log.Warn("cannot save the run history", "err", err)
 	}
 	saveProblems(s.log, s.cfg.StateDir, s.counter, run.Kind, run.Started, run.Warnings, run.Errors)
+	s.saveTotals(s.cfg.StateDir, run)
 	timeout := time.Duration(*s.cfg.Hooks.Timeout)
 	if ctx.Err() != nil {
 		timeout = min(timeout, stopHookTimeout)
@@ -163,6 +203,40 @@ func (s *runSum) finish(ctx context.Context, code int, end time.Time) runlog.Run
 	}
 	run.Result = runlog.ResultOf(code, run.Files, ctx.Err() != nil, s.cut)
 	return run
+}
+
+// saveTotals adds run to the metrics totals in stateDir. A failure is a
+// warning: the totals only serve the metrics.
+func (s *runSum) saveTotals(stateDir string, run runlog.Run) {
+	err := metrics.UpdateTotals(stateDir, func(t *metrics.Totals) {
+		for _, m := range s.totals.Moved {
+			t.Add(m.Pool, m.Direction, m.Files, m.Bytes)
+		}
+		for pool, n := range s.totals.EmergencyRuns {
+			if t.EmergencyRuns == nil {
+				t.EmergencyRuns = map[string]uint64{}
+			}
+			t.EmergencyRuns[pool] += n
+		}
+		if t.Last == nil {
+			t.Last = map[string]metrics.Last{}
+		}
+		t.Last[run.Kind] = metrics.Last{Started: run.Started, Ended: run.Ended, Result: run.Result}
+		t.Skipped = &metrics.Skipped{Kind: run.Kind, Started: run.Started, Pools: s.skips}
+	})
+	if err != nil {
+		s.log.Warn("cannot save the metrics totals", "err", err)
+	}
+}
+
+// endMove ends a move (never begun: no history, no hooks) that started
+// at started: only the metrics totals in stateDir get its numbers.
+func (s *runSum) endMove(ctx context.Context, stateDir string, started time.Time, code int) {
+	if s == nil || started.IsZero() {
+		return
+	}
+	s.run.Started = started
+	s.saveTotals(stateDir, s.finish(ctx, code, time.Now()))
 }
 
 // vars are the variables of hook built from run: the after hook also

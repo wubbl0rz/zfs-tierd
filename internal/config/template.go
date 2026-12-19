@@ -72,7 +72,9 @@ func TemplateTrees(datasets []TemplateDataset) string {
 const templateHead = `# zfs-tierd configuration. Details: zfs-tierd help --guide
 # Sizes as ZFS writes them: 512M, 1.5G, 4096. Durations: 30m, 24h, 7d.
 # "zfs-tierd config" shows it; "zfs-tierd dataset add|remove DATASET"
-# changes the datasets. The daemon reads a change within a minute.
+# changes the datasets. Change it with "zfs-tierd config edit" or
+# "config set": the daemon reads it at once. Edited another way:
+# systemctl reload zfs-tierd
 
 # When the mover runs, daily, local time. Pick a time without backups
 # and scrubs, before the snapshot jobs.
@@ -117,6 +119,10 @@ hooks:
   after: ""
   # A hook still running after this is killed.
   timeout: 60s
+
+# Where the daemon serves Prometheus metrics, e.g. 127.0.0.1:9567; "" = off.
+metrics:
+  listen: ""
 
 # Datasets to tier, each with its child filesystems that inherit
 # special_small_blocks. Options of each entry:

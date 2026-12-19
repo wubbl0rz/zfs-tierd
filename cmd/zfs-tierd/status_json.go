@@ -35,6 +35,7 @@ type statusDoc struct {
 	Markers          []string     `json:"correction_markers"`
 	UnfinishedNights []string     `json:"unfinished_nights"`
 	KeptOnSSD        []keptDoc    `json:"kept_on_ssd"`
+	PinnedOnSSD      []pinnedDoc  `json:"pinned_on_ssd"`
 	Days             int          `json:"days"`
 	Runs             []runDoc     `json:"runs"`
 }
@@ -105,6 +106,8 @@ type daemonDoc struct {
 	Fix        *string `json:"fix"`
 	// ConfigInvalidSince: the daemon's config file is invalid since then.
 	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
+	// ConfigChanged: the config file changed since the daemon read it.
+	ConfigChanged bool `json:"config_changed"`
 }
 
 // placedDoc is a dataset with where its data was after the last run
@@ -141,6 +144,11 @@ type keptDoc struct {
 	Until jsonTime `json:"until"`
 }
 
+// pinnedDoc is one pin of the keep list.
+type pinnedDoc struct {
+	Path string `json:"path"`
+}
+
 // cmdStatusJSON is status --json: the status as one JSON document on w.
 // Exit 1 if a state file cannot be read; the document is written then
 // too, without what could not be read.
@@ -171,7 +179,7 @@ func (si *statusInfo) doc() statusDoc {
 		Schedule: si.schedule, InSchedule: si.inWindow, NextSchedule: jsonTime(si.nextWindow),
 		Datasets: si.datasets, DisabledDatasets: si.disabled, RunActive: si.runActive, Days: si.days,
 		Pools: []poolDoc{}, OpenWindows: nonNil(si.windows), Markers: nonNil(si.markers),
-		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, Runs: []runDoc{}, Placement: []placedDoc{}}
+		UnfinishedNights: nonNil(si.night), KeptOnSSD: []keptDoc{}, PinnedOnSSD: []pinnedDoc{}, Runs: []runDoc{}, Placement: []placedDoc{}}
 	for _, dp := range si.placed {
 		pd := placedDoc{Dataset: dp.name, Enabled: dp.enabled}
 		if p := dp.placed; p != nil {
@@ -211,10 +219,14 @@ func (si *statusInfo) doc() statusDoc {
 	if dm.invalid != nil {
 		d.Daemon.ConfigInvalidSince = jsonTime(dm.invalid.Since)
 	}
+	d.Daemon.ConfigChanged = dm.changed
 	_, fix := si.daemonState()
 	d.Daemon.Fix = optString(fix)
 	for _, k := range si.kept {
 		d.KeptOnSSD = append(d.KeptOnSSD, keptDoc{Path: k.path, Until: jsonTime(k.back)})
+	}
+	for _, p := range si.pinned {
+		d.PinnedOnSSD = append(d.PinnedOnSSD, pinnedDoc{Path: p})
 	}
 	for _, r := range si.runs {
 		d.Runs = append(d.Runs, runDocOf(r))

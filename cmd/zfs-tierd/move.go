@@ -49,6 +49,16 @@ type moveArgs struct {
 	// until is --until as given ("" if not) and the time it names.
 	untilArg string
 	until    time.Time
+	// pin: zfs-tierd pin, a move to the SSD that pins its targets.
+	pin bool
+}
+
+// name is the command: move or pin.
+func (a moveArgs) name() string {
+	if a.pin {
+		return "pin"
+	}
+	return "move"
 }
 
 // cmdMove moves files, directories or a whole tree member to the HDDs
@@ -62,7 +72,7 @@ type moveArgs struct {
 // yes the lock is taken, open windows are recovered, unfinished nights
 // corrected, and everything is planned again under the lock (the moves
 // use that plan; files changed meanwhile are skipped as always).
-func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, a moveArgs) int {
+func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string, a moveArgs) (code int) {
 	if code, ok := mayAsk(log, out, a, stdinTerminal()); !ok {
 		return code
 	}
@@ -113,7 +123,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 			return code
 		}
 		if ov := makeOverview(target, plans); ov.bytes > 0 {
-			yes, err := askStart(ctx, out, confirmInput, moveQuestion(ov, target.To))
+			yes, err := askStart(ctx, out, confirmInput, moveQuestion(ov, target))
 			if err != nil || !yes {
 				if out != nil {
 					out.Println("aborted, nothing moved")
@@ -131,9 +141,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return 1
 	}
 	defer l.Unlock()
-	// Collects the totals of "run finished"; a move is no run of the
-	// history and runs no hooks (never begun).
-	_, ctx, log = newRunSum(ctx, log, runlog.KindMove, "move")
+	// Collects the totals of "run finished" and of the metrics; a move
+	// is no run of the history and runs no hooks (never begun).
+	s, ctx, log := newRunSum(ctx, log, runlog.KindMove, "move")
 	cfg, g, pendingCode, ok := startRun(ctx, log, out, c, nil, configPath, stateDir, nil)
 	if !ok {
 		return 1
@@ -143,8 +153,12 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return code
 	}
 	start := time.Now()
-	log.Info("run started", "until", start.Add(moveRun).Format(logx.Minute),
-		"move_to", string(target.To), "targets", targetArgs(target))
+	defer func() { s.endMove(ctx, cfg.StateDir, start, code) }()
+	attrs := []any{"until", start.Add(moveRun).Format(logx.Minute), "move_to", string(target.To), "targets", targetArgs(target)}
+	if a.pin {
+		attrs = append(attrs, "pin", true)
+	}
+	log.Info("run started", attrs...)
 	r, ok := newRunner(ctx, log, out, c, cfg, g, start, start.Add(moveRun), nil, target, false)
 	if !ok {
 		return 1
@@ -153,6 +167,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 	if ctx.Err() != nil {
 		log.Info("stopped before the overview: nothing moved")
 		return 1 // run turns it into the code of the signal
+	}
+	if refusePinned(log, target, plans) {
+		return 1
 	}
 	switch {
 	case asked:
@@ -256,8 +273,37 @@ func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clie
 		log.Info("stopped before the overview: nothing moved")
 		return nil, nil, nil, nil, 1, false // run turns it into the code of the signal
 	}
+	if refusePinned(log, target, plans) {
+		return nil, nil, nil, nil, 1, false
+	}
 	showOverview(log, out, cfg, target, plans)
 	return cfg, target, r, plans, 0, true
+}
+
+// refusePinned logs the targets of move --to hdd that meet a pin, one
+// error each with unpin as the fix, and reports whether there were any:
+// the move then moves nothing.
+func refusePinned(log *slog.Logger, t *mover.Target, plans []*planned) bool {
+	found := false
+	for _, pd := range plans {
+		for _, x := range pd.p.PinnedTargets {
+			found = true
+			log.Error(pinnedTargetMsg(t.Items[x.Target].Arg, x), "fix", "zfs-tierd unpin "+shell.Quote(x.Pin))
+		}
+	}
+	return found
+}
+
+// pinnedTargetMsg is the error of target arg that meets a pin.
+func pinnedTargetMsg(arg string, x mover.PinnedTarget) string {
+	what := "pinned"
+	switch x.Meet {
+	case mover.PinAbove:
+		what = "inside the pinned " + ui.Safe(x.Pin)
+	case mover.PinBelow:
+		what = "holds the pinned " + ui.Safe(x.Pin)
+	}
+	return ui.Safe(arg) + ": " + what + ", nothing moved"
 }
 
 // refuseMove ends a move whose plans cannot move anything: none could be
@@ -286,13 +332,16 @@ func mayAsk(log *slog.Logger, out *ui.Out, a moveArgs, tty bool) (code int, ok b
 		return 0, true
 	}
 	// The question needs a terminal; --yes answers it.
-	log.Error("move needs a terminal to ask", "fix", moveCommand(a))
+	log.Error(a.name()+" needs a terminal to ask", "fix", moveCommand(a))
 	return 2, false
 }
 
 // moveCommand is the command line of the move a with --yes.
 func moveCommand(a moveArgs) string {
 	cmd := "zfs-tierd move --yes --to " + string(a.to)
+	if a.pin {
+		cmd = "zfs-tierd pin --yes"
+	}
 	if a.dataset != "" {
 		cmd += " --dataset " + shell.Quote(a.dataset)
 	}
@@ -306,11 +355,15 @@ func moveCommand(a moveArgs) string {
 }
 
 // moveQuestion is the question before a move: "Move 3 files (1.20G)
-// to the HDDs?".
-func moveQuestion(o overview, to mover.Tier) string {
+// to the HDDs?", for a pin "Move 3 files (1.20G) to the SSD and pin
+// them?".
+func moveQuestion(o overview, t *mover.Target) string {
 	where := "the HDDs"
-	if to == mover.ToSSD {
+	if t.To == mover.ToSSD {
 		where = "the SSD"
+	}
+	if t.Pin {
+		where += " and pin them"
 	}
 	return fmt.Sprintf("Move %s (%s) to %s?", ui.Plural(o.files, "file"), ui.Bytes(o.bytes), where)
 }
@@ -337,9 +390,9 @@ func askStart(ctx context.Context, out *ui.Out, in io.Reader, question string) (
 // resolveTargets turns the arguments into targets (mover.Resolver). A
 // wrong target is a usage error: exit 2, nothing changed.
 func resolveTargets(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, a moveArgs) (*mover.Target, int) {
-	res := &mover.Resolver{ZFS: c, MountInfo: moveMountInfo, Datasets: cfg.Datasets, To: a.to,
+	res := &mover.Resolver{ZFS: c, MountInfo: moveMountInfo, Datasets: cfg.Datasets, To: a.to, Mountpoints: a.pin,
 		Warn: func(msg string, attrs ...any) { log.Warn(msg, attrs...) }}
-	t := &mover.Target{To: a.to, Until: a.until}
+	t := &mover.Target{To: a.to, Until: a.until, Pin: a.pin}
 	var errs []error
 	if a.dataset != "" {
 		it, err := res.Dataset(ctx, a.dataset)
@@ -566,6 +619,11 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			if !keptAny(t, pd) {
 				continue // nothing of it moves
 			}
+			if t.Pin {
+				dates["pinned"] = true
+				held = append(held, [2]string{"", pd.d.Name})
+				continue
+			}
 			until, ok := keepUntil(t, pd.d, now)
 			if !ok {
 				warns = append(warns, fmt.Sprintf("min_age of %s is 0: the next night moves them back to the HDDs", pd.d.Name))
@@ -582,6 +640,8 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			held = append(held, [2]string{w, pd.d.Name})
 		}
 		switch {
+		case t.Pin && len(held) > 0:
+			note("pinned on SSD: stays until zfs-tierd unpin")
 		case len(dates) == 1:
 			note("kept on SSD %s", held[0][0])
 		default:
@@ -697,6 +757,8 @@ func fillLines(plans []*planned, toSSD bool) []string {
 // expire: --until, else now + min_age; ok false: no entry (min_age 0).
 func keepUntil(t *mover.Target, d config.Dataset, now time.Time) (until time.Time, ok bool) {
 	switch {
+	case t.Pin:
+		return time.Time{}, true
 	case !t.Until.IsZero():
 		return t.Until, true
 	case d.Rules.MinAge == 0:
@@ -723,15 +785,24 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *plann
 			continue
 		}
 		e := it.Keep(until)
+		if t.Pin {
+			e = it.Pin()
+		}
 		switch {
 		case t.To == mover.ToHDD:
 			remove = append(remove, e)
 		case keep && kept(pd, i, full):
+			e.Placed = movedPlaced(pd, i, now)
 			add = append(add, e)
 		}
 	}
 	if len(add) == 0 && len(remove) == 0 {
 		return 0
+	}
+	// Under the lock: the list does not change before UpdateKeep.
+	old, _ := mover.LoadKeep(cfg.StateDir)
+	pinned := func(e mover.KeepEntry) bool {
+		return slices.ContainsFunc(old, func(o mover.KeepEntry) bool { return o.Pinned && o.Same(e) })
 	}
 	corrupt, err := mover.UpdateKeep(cfg.StateDir, add, remove, now)
 	if corrupt != nil {
@@ -742,10 +813,29 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *plann
 		return 1
 	}
 	for _, e := range add {
-		log.Info("kept on the SSD", "dataset", d.Name, "target", e.Path,
-			"until", e.Until.Local().Format(logx.Minute))
+		switch {
+		case e.Pinned:
+			log.Info("pinned on the SSD", "dataset", d.Name, "target", e.Path)
+		case pinned(e):
+			log.Info("already pinned: pin kept", "dataset", d.Name, "target", e.Path)
+		default:
+			log.Info("kept on the SSD", "dataset", d.Name, "target", e.Path,
+				"until", e.Until.Local().Format(logx.Minute))
+		}
 	}
 	return 0
+}
+
+// movedPlaced is where the files of target i of a move to the SSD
+// planned in pd are after the move, as planned (nil if unknown).
+func movedPlaced(pd *planned, i int, now time.Time) *mover.KeepPlaced {
+	ts := pd.p.Selection.Targets
+	x, ok := ts[i]
+	if !ok || x == nil {
+		return nil
+	}
+	moved := min(x.Move.Bytes, x.HDD)
+	return &mover.KeepPlaced{At: now, Files: x.Files, SSD: x.SSD + moved, HDD: x.HDD - moved}
 }
 
 // kept reports whether target i of a move to the SSD planned in pd gets

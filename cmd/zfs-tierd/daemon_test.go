@@ -173,13 +173,14 @@ type harness struct {
 	emergencyRelease chan int
 	// zone: the daemon reads the local time zone from it (nil: none).
 	zone func() (zone, error)
-	// watch: the daemon polls the config file's stamp every minute
-	// (settle 5s); markPath is its marker for status.
-	watch    bool
-	stamp    fileStamp
+	// markPath is the daemon's config marker, sum the fileSum of its
+	// config.
 	markPath string
+	sum      string
 	// zfsCheck: the daemon's precheck (nil: none).
 	zfsCheck func(context.Context) (zfs.Versions, error)
+	// metrics: the daemon's metrics endpoint (nil: none).
+	metrics metricsServing
 }
 
 type emergencyCall struct {
@@ -278,15 +279,15 @@ func (h *harness) start(n *sdnotify.Notifier) {
 	}
 	d.zone = h.zone
 	d.markPath = h.markPath
-	if h.watch {
-		d.configPoll, d.configSettle = time.Minute, 5*time.Second
-		d.stat = func() fileStamp {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return h.stamp
-		}
+	d.configFile = func() (string, string) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return "/c.yaml", h.sum
 	}
 	d.zfsCheck = h.zfsCheck
+	if h.metrics != nil {
+		d.metrics = h.metrics
+	}
 	if h.emergency {
 		d.emergencyInterval = 5 * time.Minute
 		d.emergency = func(ctx context.Context, _ *config.Config, deadline time.Time, status func(string)) int {

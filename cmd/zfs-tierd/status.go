@@ -63,8 +63,12 @@ type statusInfo struct {
 	windowFix map[string][]string
 	badNights []string
 	// kept is the keep list of move --to ssd, unexpired entries, by
-	// the time they go back to the HDDs.
-	kept []keptPath
+	// the time they go back to the HDDs; pinned the paths of the pins
+	// (zfs-tierd pin).
+	kept   []keptPath
+	pinned []string
+	// metrics is the metrics line ("": off).
+	metrics string
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -119,6 +123,9 @@ type daemonState struct {
 	// invalid: the running daemon keeps a previous config, or runs
 	// recover-only, because its config file is invalid (nil: not).
 	invalid *configMark
+	// changed: the config file differs from the one the running daemon
+	// read.
+	changed bool
 }
 
 // statusSources are the readers of status; tests replace them.
@@ -130,8 +137,12 @@ type statusSources struct {
 	markers  func(ctx context.Context, pool string) ([]zfs.Marked, error)
 	systemd  func(ctx context.Context) (map[string]string, error)
 	holder   func(path string) (int, bool)
-	// mark reads the daemon's config marker (nil: none).
+	// mark reads the daemon's config marker (nil: none); sum is
+	// fileSum.
 	mark func(path string) (configMark, bool)
+	sum  func(path string) string
+	// metricsMark reads the daemon's metrics marker (nil: none).
+	metricsMark func(path string) (metricsMark, bool)
 	// places maps the dataset GUIDs of a pool's filesystems to where
 	// they are now (nil: unknown).
 	places   func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error)
@@ -217,31 +228,17 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		unclosed: func(ctx context.Context, s *zfs.Scope, ws []zfs.OpenWindow) []zfs.Unclosed {
 			return c.Unclosed(ctx, s, ws, true)
 		},
-		markers: c.Markers,
-		systemd: systemctlShow,
-		holder:  func(p string) (int, bool) { return runActive(log, p) },
-		mark:    readConfigMark,
+		markers:     c.Markers,
+		systemd:     systemctlShow,
+		holder:      func(p string) (int, bool) { return runActive(log, p) },
+		mark:        readConfigMark,
+		sum:         fileSum,
+		metricsMark: readMetricsMark,
 		places: func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
-			return keepPlaces(ctx, c, pool)
+			return mover.KeepPlaces(ctx, c, pool)
 		},
 		lockPath: lockPath,
 	}
-}
-
-// keepPlaces maps the dataset GUIDs of pool's filesystems to their
-// names and mountpoints.
-func keepPlaces(ctx context.Context, c *zfs.Client, pool string) (map[uint64]mover.KeepPlace, error) {
-	names, props, err := c.FilesystemProps(ctx, pool, "guid", "mountpoint")
-	if err != nil {
-		return nil, err
-	}
-	m := map[uint64]mover.KeepPlace{}
-	for _, n := range names {
-		if g, err := strconv.ParseUint(props[n]["guid"].Value, 10, 64); err == nil {
-			m[g] = mover.KeepPlace{Name: n, Mountpoint: props[n]["mountpoint"].Value}
-		}
-	}
-	return m, nil
 }
 
 // readSpace reads the state, the SSD and the HDDs of pool from one
@@ -348,10 +345,20 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	si.daemon.pid, si.daemon.running = src.holder(filepath.Join(filepath.Dir(src.lockPath), daemonLockName))
 	if si.daemon.running && src.mark != nil {
 		if m, ok := src.mark(configMarkPath(src.lockPath)); ok {
-			si.daemon.invalid = &m
+			if m.invalid() {
+				si.daemon.invalid = &m
+			}
+			si.daemon.changed = src.sum != nil && sameFile(m.Path, cfg.Path) && m.Sum != src.sum(cfg.Path)
 		}
 	}
 	si.runPID, si.runActive = src.holder(src.lockPath)
+	var mm metricsMark
+	mok := false
+	if l := cfg.Metrics.Listen; l != "" && si.daemon.running && src.metricsMark != nil {
+		mm, mok = src.metricsMark(metricsMarkPath(src.lockPath))
+		mok = mok && mm.Listen == l
+	}
+	si.metrics = metricsText(cfg.Metrics.Listen, mm, mok, now)
 
 	si.schedule, si.sched = cfg.Schedule.String(), cfg.Schedule
 	si.nextWindow = cfg.Schedule.NextStart(now)
@@ -407,7 +414,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	}
 	places := map[string]map[uint64]mover.KeepPlace{}
 	for _, e := range keep {
-		if e.Until.Before(now) {
+		if e.Expired(now) {
 			continue
 		}
 		if e.GUID != 0 && src.places != nil {
@@ -428,9 +435,14 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 				e = e.At(pl)
 			}
 		}
+		if e.Pinned {
+			si.pinned = append(si.pinned, e.Path)
+			continue
+		}
 		si.kept = append(si.kept, keptPath{path: e.Path, back: movesAt(cfg.Schedule, e.Until, now)})
 	}
 	slices.SortStableFunc(si.kept, func(a, b keptPath) int { return a.back.Compare(b.back) })
+	slices.Sort(si.pinned)
 	nights, bad, err := night.Store{Dir: cfg.StateDir}.All()
 	if err != nil {
 		si.errs = append(si.errs, err)
@@ -641,6 +653,9 @@ func runText(r runlog.Run, now time.Time) string {
 		ui.Plural(r.Files, "file"), ui.Bytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
 }
 
+// configChangedState: the daemon runs with an older config file.
+const configChangedState = "config changed since read"
+
 // startFix starts the installed but stopped daemon.
 const startFix = "systemctl enable --now zfs-tierd"
 
@@ -655,6 +670,8 @@ const noUnitText = "not running, no zfs-tierd.service"
 func (si *statusInfo) daemonState() (state, fix string) {
 	d := si.daemon
 	switch {
+	case d.changed:
+		return "running, " + configChangedState, reloadFix
 	case d.invalid != nil:
 		return d.invalid.state(si.now), d.invalid.Fix
 	case d.unit && d.active == "active" && d.text != "":
@@ -696,6 +713,9 @@ func (si *statusInfo) keptText() string {
 	}
 	return t
 }
+
+// pinnedMsg names the pins on the status screen and in the log.
+const pinnedMsg = "pinned on SSD"
 
 // keptMsg names the keep list on the status screen and in the log.
 const keptMsg = "kept on SSD"
@@ -851,6 +871,9 @@ func printStatus(out *ui.Out, si *statusInfo) {
 		kv = append(kv, [2]string{fixKey, fix})
 	}
 	kv = append(kv, [2]string{"schedule", si.scheduleText()})
+	if si.metrics != "" {
+		kv = append(kv, [2]string{"metrics", si.metrics})
+	}
 	for _, w := range si.windows {
 		v := w
 		if si.runActive {
@@ -868,6 +891,14 @@ func printStatus(out *ui.Out, si *statusInfo) {
 	}
 	for _, p := range si.night {
 		kv = append(kv, [2]string{"unfinished night", p + ": corrected at the next run"})
+	}
+	if len(si.pinned) > 0 {
+		kv = append(kv, [2]string{pinnedMsg, ui.Plural(len(si.pinned), "path")})
+		if si.verbose {
+			for _, p := range si.pinned {
+				kv = append(kv, [2]string{"", p})
+			}
+		}
 	}
 	if len(si.kept) > 0 {
 		kv = append(kv, [2]string{keptMsg, si.keptText()})
@@ -985,6 +1016,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 			}
 		}
 	}
+	if si.daemon.changed {
+		log.Warn(configChangedMsg, "fix", reloadFix)
+	}
 	state, fix := si.daemonState()
 	attrs := []any{"daemon", state}
 	if fix != "" {
@@ -1001,6 +1035,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	if si.runActive {
 		attrs = append(attrs, "run_pid", si.runPID)
+	}
+	if si.metrics != "" {
+		attrs = append(attrs, "metrics", si.metrics)
 	}
 	log.Info("daemon", attrs...)
 	for _, w := range si.windows {
@@ -1019,6 +1056,14 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 	}
 	for _, p := range si.night {
 		log.Warn("unfinished night: corrected at the next run", "pool", p)
+	}
+	if n := len(si.pinned); n > 0 {
+		log.Info(pinnedMsg, "paths", n)
+		if si.verbose {
+			for _, p := range si.pinned {
+				log.Info(pinnedMsg, "path", p)
+			}
+		}
 	}
 	if n := len(si.kept); n > 0 {
 		key := "until"

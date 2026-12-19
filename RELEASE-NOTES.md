@@ -7,6 +7,58 @@ are absolute.
 
 ## Unreleased
 
+### 📌 Pin files on the SSD
+
+```
+zfs-tierd pin /tank/data/db      # moves it to the SSD now, keeps it there
+zfs-tierd pins                   # what is pinned, and where its files are
+zfs-tierd unpin /tank/data/db    # the nightly runs move it by the rules again
+```
+
+No pattern needed for one file or directory; a pin follows `mv` and
+`zfs rename` and ends when the file is deleted. Writes that land on the
+HDDs during the night come back to the SSD at its end. `move --to hdd`
+refuses pinned paths: unpin them first. See
+[pin](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/pin.md).
+
+### 🔄 Config changes apply at once
+
+Change the config with `zfs-tierd config edit` (recommended) or
+`config set`: the daemon reads it at once, and so after `dataset add`
+and `dataset remove`; no reload needed. Edited another way (an editor,
+Ansible): run `systemctl reload zfs-tierd`. Until then `status`,
+`check` and the nightly log warn `config changed since the daemon read
+it`. The log names each change:
+
+```
+INFO config reloaded changes=1 schedule=02:00-06:00 ...
+INFO config changed dataset=tank/data option=rules.min_age old=24h new=7d
+```
+
+### 📈 Prometheus metrics
+
+The daemon can serve metrics for Prometheus: SSD and HDD fill, the
+forecast, what is where, the last runs, moved files and bytes,
+problems and open windows. Off by default; turn it on with
+
+```
+zfs-tierd config set metrics.listen 0.0.0.0:9567
+curl -s http://127.0.0.1:9567/metrics
+```
+
+and scrape it:
+
+```yaml
+scrape_configs:
+  - job_name: zfs-tierd
+    static_configs:
+      - targets: ["HOST:9567"]
+```
+
+A scrape wakes no disk and changes nothing; restrict access with a
+firewall if wanted. For example alerts and the list of metrics see
+[the daemon guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/daemon.md#metrics).
+
 ## 0.1.0-beta.2 - 2026-12-18
 
 Since 0.1.0-beta.1: `status` shows what is where, `move --to ssd --until`,
