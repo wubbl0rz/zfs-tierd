@@ -7,6 +7,10 @@ are absolute.
 
 ## Unreleased
 
+Since 0.1.0-beta.2: pin files on the SSD, Prometheus metrics, config
+changes apply at once, `min_age` from creation time, and block clones
+moved correctly.
+
 ### ⚠️ Before you update
 
 Remove `skip_cloned` from `rewrite_flags` in the config, or the
@@ -90,6 +94,27 @@ scrape_configs:
 A scrape wakes no disk and changes nothing; restrict access with a
 firewall if wanted. For example alerts and the list of metrics see
 [the daemon guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/daemon.md#metrics).
+
+### 🩹 Fixed
+
+- A daemon restarted during the schedule no longer runs that night
+  again.
+- A pinned file replaced by an editor or `rsync` keeps its pin in the
+  same night.
+- A dry run while another run has a window says so instead of
+  planning.
+- `explain` shows a file time in the future (counted as old).
+- Metrics: a client that sends nothing is dropped after 1 s.
+
+### 📦 Which file?
+
+- Debian 13, Proxmox VE 9, Ubuntu 26.04: the apt repository, see
+  [the install guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/install.md).
+- A `.deb` by hand: `zfs-tierd_VERSION_amd64.deb` (or `arm64`).
+- Anything else: `zfs-tierd_VERSION_linux_amd64.tar.gz`, one static
+  binary.
+- Check downloads with `SHA256SUMS`, signed with the repository key
+  (`SHA256SUMS.asc`, see the install guide).
 
 ## 0.1.0-beta.2 - 2026-12-18
 
