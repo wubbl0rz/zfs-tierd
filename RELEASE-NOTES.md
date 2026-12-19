@@ -21,6 +21,20 @@ HDDs during the night come back to the SSD at its end. `move --to hdd`
 refuses pinned paths: unpin them first. See
 [pin](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/pin.md).
 
+### 🔄 Config changes apply at once
+
+Change the config with `zfs-tierd config edit` (recommended) or
+`config set`: the daemon reads it at once, and so after `dataset add`
+and `dataset remove`; no reload needed. Edited another way (an editor,
+Ansible): run `systemctl reload zfs-tierd`. Until then `status`,
+`check` and the nightly log warn `config changed since the daemon read
+it`. The log names each change:
+
+```
+INFO config reloaded changes=1 schedule=02:00-06:00 ...
+INFO config changed dataset=tank/data option=rules.min_age old=24h new=7d
+```
+
 ### 📈 Prometheus metrics
 
 The daemon can serve metrics for Prometheus: SSD and HDD fill, the

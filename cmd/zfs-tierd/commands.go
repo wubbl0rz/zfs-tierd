@@ -379,8 +379,9 @@ at the blocks: take no lock and change nothing.`,
 		short: "run the mover every night (systemd service)",
 		long: `Run the mover once a night in the schedule and an emergency run when the
 SSD fills up; close windows left open by a crash. Started by zfs-tierd.service.
-Read a changed config within a minute, or at once on SIGHUP. SIGTERM stops
-the mover and closes its window.`,
+Read the config again on SIGHUP (systemctl reload zfs-tierd); config edit,
+config set and dataset add/remove send it. SIGTERM stops the mover and
+closes its window.`,
 		examples: []string{
 			"systemctl enable --now zfs-tierd",
 		},

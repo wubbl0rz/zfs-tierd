@@ -221,7 +221,7 @@ left open by a crash gets a warning instead: close it first with
   than 10 seconds (another is still asking a question) writes nothing
   and names the command to run again (exit 1); `config edit` keeps its
   copy.
-- The daemon reads the changed config within a minute (see
+- The daemon reads the changed config at once, no reload needed (see
   [daemon](daemon.md#config-changes)); run `check` and
   `run-once --dry-run` to see what it will do.
 

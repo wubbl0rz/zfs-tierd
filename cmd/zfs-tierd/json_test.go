@@ -393,7 +393,7 @@ func TestJSONFieldNames(t *testing.T) {
 			emergency_days last_run last_run.kind last_run.pools last_run.started last_run.ended last_run.duration_seconds
 			last_run.result last_run.exit_code last_run.moved_files last_run.moved_bytes last_run.to_ssd_files
 			last_run.skipped last_run.warnings last_run.errors daemon daemon.unit daemon.unit_state daemon.status_text
-			daemon.running daemon.pid daemon.fix daemon.config_invalid_since run_active run_pid schedule in_schedule schedule_end next_schedule datasets
+			daemon.running daemon.pid daemon.fix daemon.config_invalid_since daemon.config_changed run_active run_pid schedule in_schedule schedule_end next_schedule datasets
 			disabled_datasets placement placement.dataset placement.enabled placement.ssd_bytes placement.hdd_bytes placement.run_started
 			problems problems.kind problems.started problems.warnings problems.errors problems.messages
 			problems.messages.level problems.messages.message problems.messages.error problems.messages.fixes open_windows correction_markers unfinished_nights kept_on_ssd kept_on_ssd.path

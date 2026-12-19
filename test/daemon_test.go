@@ -384,31 +384,60 @@ func TestDaemonReloadBroken(t *testing.T) {
 	}
 }
 
-// (e2) A changed config file is read without SIGHUP: a broken one is
-// logged and kept out (status says so), the fixed one is loaded.
-func TestDaemonAutoReload(t *testing.T) {
-	ds, _ := dataset(t, "daemon-auto")
+// (e2) A hand-edited config is not read until a reload: status warns;
+// config set makes the daemon read it at once and the log names the
+// change; a broken file keeps the previous config (status says so).
+func TestDaemonReloadByCommand(t *testing.T) {
+	ds, _ := dataset(t, "daemon-cmd")
 	cfg := daemonConfig(t, ds, schedule(false))
 	good, err := os.ReadFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := startDaemon(t, []string{"ZFS_TIERD_TEST_CONFIG_POLL=1s"}, "--config", cfg)
+	d := startDaemon(t, nil, "--config", cfg)
 	d.waitFor(t, "daemon started", "", 30*time.Second)
+	status := func() string {
+		out, _ := tierd(t, "--config", cfg, "--lock", testLock(t), "status").CombinedOutput()
+		return string(out)
+	}
+	if out := status(); strings.Contains(out, "config changed") {
+		t.Fatalf("status before any change:\n%s", out)
+	}
+	edited := strings.Replace(string(good), "max_seconds: 5", "max_seconds: 6", 1)
+	if err := os.WriteFile(cfg, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := status(); !strings.Contains(out, "running, config changed since read") ||
+		!strings.Contains(out, "systemctl reload zfs-tierd") {
+		t.Errorf("status after a hand edit:\n%s", out)
+	}
+	if d.find("config reloaded", "") != nil {
+		t.Fatalf("hand edit read without a reload:\n%s", d.output())
+	}
+
+	if out, err := tierd(t, "--config", cfg, "--lock", testLock(t), "config", "set", "batch.max_seconds", "7").CombinedOutput(); err != nil {
+		t.Fatalf("config set: %v\n%s", err, out)
+	}
+	if r := d.waitFor(t, "config reloaded", "", 10*time.Second); r.num("changes") != 1 {
+		t.Errorf("reload record: %v", r)
+	}
+	if r := d.find("config changed", ""); r == nil || r.str("option") != "batch.max_seconds" || r.str("old") != "5" || r.str("new") != "7" {
+		t.Errorf("change record: %v\n%s", r, d.output())
+	}
+	if out := status(); strings.Contains(out, "config changed") {
+		t.Errorf("status after config set:\n%s", out)
+	}
+
 	if err := os.WriteFile(cfg, []byte("schedule: [\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	d.signal(t, syscall.SIGHUP)
 	if r := d.waitFor(t, "config reload failed: keeping the previous config", "", 10*time.Second); r.str("level") != "ERROR" {
 		t.Errorf("reload record: %v", r)
 	}
-	out, _ := tierd(t, "--config", cfg, "--lock", testLock(t), "status").CombinedOutput()
-	if !strings.Contains(string(out), "daemon keeps the previous config") {
+	if out := status(); !strings.Contains(out, "daemon keeps the previous config") {
 		t.Errorf("status with the broken config:\n%s", out)
 	}
-	if err := os.WriteFile(cfg, good, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	d.waitFor(t, "config reloaded", "", 10*time.Second)
 	d.signal(t, syscall.SIGTERM)
 	if code := d.wait(t, 30*time.Second); code != 0 {
 		t.Fatalf("exit %d", code)

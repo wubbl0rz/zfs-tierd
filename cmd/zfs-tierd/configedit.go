@@ -219,6 +219,7 @@ func saveEdit(log *slog.Logger, out *ui.Out, path, tmp string, old []byte, keep 
 		log.Error("cannot write config", "path", path, "err", err)
 		return 1
 	}
+	tellDaemon(log, path)
 	if out != nil {
 		out.Printf("saved %s\n  zfs-tierd check\n", path)
 	} else {

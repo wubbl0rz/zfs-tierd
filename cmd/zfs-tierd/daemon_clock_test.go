@@ -154,7 +154,7 @@ func TestDaemonTimeZoneChange(t *testing.T) {
 		t.Fatalf("switch:\n%s", h.logs)
 	}
 	// The reload line names the zone in effect, not the old one.
-	if !strings.Contains(h.logs.String(), `msg="config reloaded" schedule=02:00-06:00 time_zone="UTC (UTC, +00:00)"`) {
+	if !strings.Contains(h.logs.String(), `msg="config reloaded" changes=0 schedule=02:00-06:00 time_zone="UTC (UTC, +00:00)"`) {
 		t.Fatalf("reload line:\n%s", h.logs)
 	}
 	h.advance(b(1, 2, 0))
