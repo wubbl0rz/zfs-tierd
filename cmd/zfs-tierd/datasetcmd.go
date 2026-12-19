@@ -76,7 +76,7 @@ func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 	for _, d := range cfg.Datasets {
 		tree, fixes := treeText(sc, d.Name, cfg.Names())
 		rows = append(rows, []string{d.Name, ui.YesNo(d.IsEnabled()), d.SSDValue.ZFS(), d.Rules.MinAge.String(),
-			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, tree})
+			sizeText(d.Rules), strings.Join(d.Rules.Pinned, " "), d.Rules.SnapshotShared, d.Rules.CloneShared, tree})
 		if len(fixes) > 0 {
 			fixLines = append(fixLines, ui.Safe(d.Name)+": "+tree)
 			for _, f := range fixes {
@@ -85,7 +85,8 @@ func printDatasets(out *ui.Out, cfg *config.Config, sc *poolScan) {
 		}
 	}
 	out.NewTable(ui.Col{Name: "DATASET"}, ui.Col{Name: "ENABLED"}, ui.Col{Name: "SSD_VALUE"}, ui.Col{Name: "MIN_AGE"},
-		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "TREE"}).Rows(rows)
+		ui.Col{Name: "FILE SIZE"}, ui.Col{Name: "PINNED"}, ui.Col{Name: "SNAPSHOT_SHARED"}, ui.Col{Name: "CLONE_SHARED"},
+		ui.Col{Name: "TREE"}).Rows(rows)
 	if len(fixLines) > 0 {
 		out.Println("")
 		for _, l := range fixLines {
@@ -109,7 +110,8 @@ func logDatasets(ctx context.Context, log *slog.Logger, path string, cfg *config
 			r := d.Rules
 			attrs := []any{"dataset", d.Name, "enabled", d.IsEnabled(), "ssd_value", d.SSDValue.ZFS(),
 				"min_age", r.MinAge.String(), "min_size", r.MinSize.ZFS(), "max_size", r.MaxSize.ZFS(),
-				"pinned", strings.Join(r.Pinned, ","), "snapshot_shared", r.SnapshotShared}
+				"pinned", strings.Join(r.Pinned, ","), "snapshot_shared", r.SnapshotShared,
+				"clone_shared", r.CloneShared}
 			if t := sc.find(d.Name); t != nil {
 				attrs = append(attrs, "filesystems", len(t.members))
 			} else {

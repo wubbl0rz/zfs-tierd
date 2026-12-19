@@ -177,14 +177,14 @@ func TestEncryptedPhysical(t *testing.T) {
 	}
 }
 
-// skip_cloned needs no kernel flag (zfs rewrite -C is never passed):
-// on is fine with a 2.4.4 module.
-func TestSkipClonedAnyModule(t *testing.T) {
+// clone_shared skip needs no kernel flag (zfs rewrite -C is never
+// passed): fine with a 2.4.4 module.
+func TestCloneSharedAnyModule(t *testing.T) {
 	for _, kmod := range []string{"2.4.4", "2.4.5"} {
 		f := healthy(t)
 		f.On("zfs version", "zfs-2.4.5-1\nzfs-kmod-"+kmod+"-1\n")
-		r := run(t, f, cfg(t, "rewrite_flags:\n  skip_cloned: on\ndatasets:\n  - name: tiertest/data\n"))
-		if r.Errors() != 0 || strings.Contains(dump(r), "skip_cloned") || strings.Contains(dump(r), "-C") {
+		r := run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n    rules:\n      clone_shared: skip\n"))
+		if r.Errors() != 0 || strings.Contains(dump(r), "clone_shared") || strings.Contains(dump(r), "-C") {
 			t.Fatalf("%s:\n%s", kmod, dump(r))
 		}
 	}

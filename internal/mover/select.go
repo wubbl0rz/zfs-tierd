@@ -57,7 +57,7 @@ const (
 	// or a block clone a second time, and that does not fit the space
 	// left under a quota or on the HDDs (space guard).
 	SkipSpace Reason = "no_space"
-	// SkipBlockCloned: block-cloned SSD blocks with skip_cloned on:
+	// SkipBlockCloned: block-cloned SSD blocks with clone_shared skip:
 	// left out of the ranges, so they stay shared on the SSD. Counted
 	// like the shared blocks (kept_shared).
 	SkipBlockCloned Reason = "block_cloned"
@@ -155,11 +155,11 @@ type Candidate struct {
 	Why Reason
 	// Growth is what the move adds to the space used (moves only): the
 	// bytes to rewrite that are shared with a snapshot (born at or before
-	// the newest one) or block-cloned (skip_cloned off) – their old copy
+	// the newest one) or block-cloned (clone_shared move) – their old copy
 	// stays (space guard).
 	Growth uint64
 	// Cloned are the block-cloned bytes the move copies apart
-	// (skip_cloned off).
+	// (clone_shared move).
 	Cloned uint64
 	pos    int32
 	// tgt is the target of a move run covering the file (Selection.Targets).
@@ -434,9 +434,6 @@ type Input struct {
 	// Shared (may be nil) tells which blocks are shared with a clone
 	// origin or a snapshot: never rewritten.
 	Shared *Shared
-	// SkipCloned: block-cloned blocks stay where they are
-	// (SkipBlockCloned); the file moves by its other blocks.
-	SkipCloned bool
 	// Target (move runs): per tree position the index of the
 	// target covering the file, -1 if none. Files outside the targets
 	// are not looked at; those inside ignore min_age, the size rules
@@ -559,7 +556,7 @@ func (s *Selection) add(in Input) {
 		var shared map[Reason]uint64
 		for _, e := range fm.Extents {
 			why := in.Shared.why(e.Birth)
-			if why == "" && e.Cloned && in.SkipCloned {
+			if why == "" && e.Cloned && in.Rules.SkipClones() {
 				why = SkipBlockCloned
 			}
 			if e.Class == zfs.ClassUnknown {

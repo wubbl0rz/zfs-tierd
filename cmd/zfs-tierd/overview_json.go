@@ -117,6 +117,7 @@ type configuredDoc struct {
 	MaxSize        uint64   `json:"max_size_bytes"` // 0: no limit
 	Pinned         []string `json:"pinned"`
 	SnapshotShared string   `json:"snapshot_shared"`
+	CloneShared    string   `json:"clone_shared"`
 	// Filesystems of its tree, 0 if it is no tree root; Reason then says
 	// why (the TREE cell), Fixes how to fix it.
 	Filesystems int      `json:"filesystems"`
@@ -147,7 +148,8 @@ func datasetDocOf(path string, cfg *config.Config, sc *poolScan, configured []st
 			r := ds.Rules
 			cd := configuredDoc{Dataset: ds.Name, Enabled: ds.IsEnabled(), SSDValue: uint64(ds.SSDValue),
 				MinAge: jsonSeconds(time.Duration(r.MinAge)), MinSize: uint64(r.MinSize), MaxSize: uint64(r.MaxSize),
-				Pinned: nonNil(slices.Clone(r.Pinned)), SnapshotShared: r.SnapshotShared, Fixes: []string{}}
+				Pinned: nonNil(slices.Clone(r.Pinned)), SnapshotShared: r.SnapshotShared,
+				CloneShared: r.CloneShared, Fixes: []string{}}
 			if t := sc.find(ds.Name); t != nil {
 				cd.Filesystems = len(t.members)
 			} else {
@@ -209,8 +211,7 @@ type emergencyCfgDoc struct {
 }
 
 type rewriteDoc struct {
-	Physical   string `json:"physical"`
-	SkipCloned string `json:"skip_cloned"`
+	Physical string `json:"physical"`
 }
 
 type hooksDoc struct {
@@ -241,7 +242,7 @@ func configDocOf(path string, cfg *config.Config, now time.Time) configDoc {
 	d.Batch = &batchDoc{MaxBytes: uint64(b.MaxBytes), MaxSeconds: b.MaxSeconds, MaxOpenRatio: b.OpenRatio()}
 	d.Emergency = &emergencyCfgDoc{Enabled: e.IsEnabled(), StartAt: float64(e.StartAt), StopAt: float64(e.StopAt),
 		MinAge: sec(e.MinAge), Cooldown: sec(e.Cooldown)}
-	d.RewriteFlags = &rewriteDoc{Physical: cfg.RewriteFlags.Physical, SkipCloned: cfg.RewriteFlags.SkipCloned}
+	d.RewriteFlags = &rewriteDoc{Physical: cfg.RewriteFlags.Physical}
 	d.Hooks = &hooksDoc{Before: optString(h.Before), After: optString(h.After), Timeout: sec(h.Timeout)}
 	d.Metrics = &metricsDoc{Listen: optString(cfg.Metrics.Listen)}
 	d.Datasets = cfg.Names()

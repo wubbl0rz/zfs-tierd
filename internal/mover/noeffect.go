@@ -38,7 +38,7 @@ type noEffect struct {
 // noEffectSample picks the files the no-effect check reads back after
 // batch: up to noEffectSample files of every member whose first batch
 // this is (checked records them); nil if there is none. It runs with
-// skip_cloned too: the cloned blocks are left out of the ranges, so
+// clone_shared skip too: the cloned blocks are left out of the ranges, so
 // what was planned does leave the SSD.
 func noEffectSample(batch []unit, checked map[int]bool, res *Result) *noEffectCheck {
 	nc := &noEffectCheck{files: map[int][]*Candidate{}, inBatch: map[key]uint64{}}

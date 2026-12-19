@@ -15,7 +15,7 @@ import (
 // The space guard: a move frees the
 // SSD copy of a block only if nothing else holds it. Blocks shared with
 // a snapshot (born at or before the newest one) or block-cloned (with
-// skip_cloned off) stay allocated, the HDD copy comes on top. That growth counts
+// clone_shared move) stay allocated, the HDD copy comes on top. That growth counts
 // against the quota of the member and of every ancestor (`available`,
 // applications get EDQUOT once it is used up) and against the pool. And
 // every moved byte needs room on the HDDs. The plan keeps the moves in

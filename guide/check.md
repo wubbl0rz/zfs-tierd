@@ -83,6 +83,11 @@ What some short findings mean, and what to do:
   receive. Keep targets outside the tiered tree.
 - `snapshots`, `clone`: blocks a snapshot holds stay on the SSD until the
   snapshot is gone; blocks shared with a clone are never moved.
+- `block clones in the pool`: per `clone_shared` of the datasets named.
+  `moves copy them apart on the HDDs`: each file gets its own copy, so
+  the HDDs need the space the clones saved (`bclonesaved`). `kept on
+  the SSD`: they stay shared on the SSD. If the block reference table
+  cannot be read, the run skips the datasets with `skip` that night.
 - `NFSv3 export`: nfsd hides its writers, so a file written over NFSv3
   may be moved while open; the data is safe. NFSv4 only
   (`vers3=n` in `/etc/nfs.conf`) avoids it.

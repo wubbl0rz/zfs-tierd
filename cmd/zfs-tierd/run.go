@@ -62,7 +62,6 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	env.Datasets = cfg.Datasets // one inventory per pool
 	env.StateDir = cfg.StateDir // read only
-	env.SkipCloned = cfg.RewriteFlags.SkipCloned != "off"
 	env.Emergency = em
 	reportReceived(ctx, log, c, cfg.Pools())
 	reportUnclosed(ctx, log, c, check.Scope(cfg), em == nil)
@@ -507,7 +506,6 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	r.env = mover.NewEnv(r.c, log)
 	r.env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	r.env.Datasets = cfg.Datasets // one inventory per pool
-	r.env.SkipCloned = cfg.RewriteFlags.SkipCloned != "off"
 	r.env.StateDir, r.env.SaveOpen = cfg.StateDir, !dry && target == nil
 	r.env.PruneKeep = r.env.SaveOpen
 	r.env.Target = target

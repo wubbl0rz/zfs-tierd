@@ -411,13 +411,13 @@ func TestJSONFieldNames(t *testing.T) {
 			total total.move_files total.move_bytes total.to_ssd_files total.skipped_files`},
 		{datasetDoc{}, `version time config_path config_exists datasets datasets.dataset datasets.enabled
 			datasets.ssd_value_bytes datasets.min_age_seconds datasets.min_size_bytes datasets.max_size_bytes
-			datasets.pinned datasets.snapshot_shared datasets.filesystems datasets.reason datasets.fixes pool_findings
+			datasets.pinned datasets.snapshot_shared datasets.clone_shared datasets.filesystems datasets.reason datasets.fixes pool_findings
 			pool_findings.level pool_findings.scope pool_findings.message pool_findings.note pool_findings.fixes
 			can_be_added can_be_added.dataset can_be_added.status can_be_added.filesystems can_be_added.reason
 			can_be_added.fixes`},
 		{configDoc{}, `version time path exists schedule batch batch.max_bytes batch.max_seconds batch.max_open_ratio
 			emergency emergency.enabled emergency.start_at_percent emergency.stop_at_percent emergency.min_age_seconds
-			emergency.cooldown_seconds rewrite_flags rewrite_flags.physical rewrite_flags.skip_cloned hooks hooks.before
+			emergency.cooldown_seconds rewrite_flags rewrite_flags.physical hooks hooks.before
 			hooks.after hooks.timeout_seconds metrics metrics.listen datasets`},
 		{checkDoc{}, `version time zfs_version kmod_version rewrite_physical files_scanned rows
 			rows.name rows.type rows.special rows.fill_percent rows.ssd_used_bytes rows.data_limit_bytes rows.special_small_blocks_bytes rows.filesystems

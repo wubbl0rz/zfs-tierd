@@ -90,6 +90,7 @@ signal), stdout stays empty; the exit status is the same as without
       "max_size_bytes": 0,
       "pinned": [],
       "snapshot_shared": "move",
+      "clone_shared": "move",
       "filesystems": 1,
       "reason": null,
       "fixes": []
@@ -103,6 +104,7 @@ signal), stdout stays empty; the exit status is the same as without
       "max_size_bytes": 0,
       "pinned": [],
       "snapshot_shared": "move",
+      "clone_shared": "move",
       "filesystems": 0,
       "reason": "no such dataset",
       "fixes": []
@@ -147,8 +149,8 @@ signal), stdout stays empty; the exit status is the same as without
   `datasets` is `[]`.
 - `datasets[]`: the rows of the table in config order: `dataset`,
   `enabled`, `ssd_value_bytes`, `min_age_seconds`, `min_size_bytes`,
-  `max_size_bytes` (0: no limit), `pinned`, `snapshot_shared`;
-  `filesystems` of its tree, 0 if it is no tree root: `reason` then
+  `max_size_bytes` (0: no limit), `pinned`, `snapshot_shared`,
+  `clone_shared`; `filesystems` of its tree, 0 if it is no tree root: `reason` then
   holds the TREE cell and `fixes` its commands.
 - `pool_findings[]`: the pool findings, as in
   [check --json](check.md#json).

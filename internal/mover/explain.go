@@ -124,7 +124,7 @@ func (e *Env) objectInventory(ctx context.Context, p *Plan, m *Member, ino uint6
 	}
 	pl := p.placement()
 	var err error
-	if pl.Cloned, p.BcloneUsed, p.BcloneSaved, err = e.clonedBlocks(ctx, p.Pool); err != nil {
+	if pl.Cloned, p.BcloneUsed, p.BcloneSaved, err = e.clonedBlocks(ctx, p.Pool, !p.skipClones()); err != nil && p.skipClones() {
 		return err
 	}
 	size, btime, blksize, ok := m.Tree.Info(ino)
@@ -189,7 +189,7 @@ func (e *Env) explained(p *Plan, fn func(Explained)) {
 				case zfs.ClassSSD:
 					x.SSD += ext.Length
 					why := m.Shared.why(ext.Birth)
-					if why == "" && ext.Cloned && e.SkipCloned {
+					if why == "" && ext.Cloned && p.skipClones() {
 						why = SkipBlockCloned
 					}
 					if why != "" {

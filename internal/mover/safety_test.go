@@ -489,7 +489,7 @@ func TestMoveNoEffect(t *testing.T) {
 	}
 }
 
-// A file with a block-cloned block (skip_cloned on) is rewritten by its
+// A file with a block-cloned block (clone_shared skip) is rewritten by its
 // other ranges, without -C (SKIP_BRT skips whole 16 MiB ranges of the
 // vdev), and the no-effect check runs: the cloned block left on the SSD
 // is no failure, a range that stayed is.

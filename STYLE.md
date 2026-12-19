@@ -45,7 +45,8 @@ keeps the key's underscore. One header per concept (`TestTableHeaders`):
 - `UNTIL`: when a keep entry ends, `pinned` for a pin.
 - `ALREADY`: files already where they should go.
 - `SMALL BLOCKS`: the `special_small_blocks` property now.
-- Config keys: `ENABLED`, `SSD_VALUE`, `MIN_AGE`, `PINNED`, `SNAPSHOT_SHARED`;
+- Config keys: `ENABLED`, `SSD_VALUE`, `MIN_AGE`, `PINNED`, `SNAPSHOT_SHARED`,
+  `CLONE_SHARED`;
   `FILE SIZE` is `min_size`–`max_size`.
 - The others: `ACTION`, `DATASET`, `DURATION`, `EMERGENCY RUNS (ND)`,
   `ERRORS`, `FILE`, `FILESYSTEMS`, `KIND`, `MOVE`, `NAME`,

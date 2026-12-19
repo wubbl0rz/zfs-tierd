@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -746,6 +747,53 @@ func TestZdbExtraNote(t *testing.T) {
 	f.Fail(dedupCmd+"tiertest", "boom")
 	if r := run(t, f, c); find(r, "cannot read the size of the dedup table") == nil {
 		t.Errorf("no warning:\n%s", dump(r))
+	}
+}
+
+// The block clone note follows rules.clone_shared of the pool's enabled
+// datasets, one note per setting naming its datasets (the plan logs the
+// same text per dataset).
+func TestBcloneNoteCloneShared(t *testing.T) {
+	on, off := true, false
+	ds := func(name, mode string, enabled *bool) config.Dataset {
+		return config.Dataset{Name: name, Enabled: enabled, Rules: config.Rules{CloneShared: mode}}
+	}
+	for _, tc := range []struct {
+		name string
+		ds   []config.Dataset
+		want map[string]string // message → datasets
+	}{
+		{"move", []config.Dataset{ds("tiertest/a", config.CloneMove, nil)},
+			map[string]string{mover.BcloneMsg: "tiertest/a"}},
+		{"skip", []config.Dataset{ds("tiertest/a", config.CloneSkip, &on)},
+			map[string]string{mover.BcloneKeptMsg: "tiertest/a"}},
+		{"mixed", []config.Dataset{ds("tiertest/a", config.CloneMove, nil), ds("tiertest/b", config.CloneSkip, nil),
+			ds("tiertest/c", config.CloneSkip, nil), ds("tiertest/off", config.CloneMove, &off), ds("other/x", config.CloneMove, nil)},
+			map[string]string{mover.BcloneMsg: "tiertest/a", mover.BcloneKeptMsg: "tiertest/b, tiertest/c"}},
+	} {
+		f := healthy(t)
+		f.On(bcloneCmd+"tiertest", "4096\n8192\n")
+		f.On("zdb -P -TT tiertest", "BRT: vdev 0: refcnt 1; used 4096; saved 4096\n")
+		r := &Report{}
+		checkBclone(context.Background(), &zfs.Client{R: f}, "tiertest", tc.ds, r)
+		got := map[string]string{}
+		for _, fd := range r.Findings {
+			if !strings.HasPrefix(fd.Msg, "block clones in the pool") {
+				continue
+			}
+			a := slog.GroupValue(attrsOf(fd.Attrs)...).String()
+			if !fd.Note || fd.Level != slog.LevelInfo || fd.Scope != "tiertest" || !strings.Contains(a, "bcloneused=4K") {
+				t.Errorf("%s: %+v", tc.name, fd)
+			}
+			for _, x := range attrsOf(fd.Attrs) {
+				if x.Key == "datasets" {
+					got[fd.Msg] = x.Value.String()
+				}
+			}
+		}
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

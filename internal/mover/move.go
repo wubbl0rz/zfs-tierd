@@ -171,7 +171,7 @@ type Result struct {
 	// failed (not in Moved).
 	MoveFailed Tally
 	// Decoupled are the block-cloned bytes of the moved files, now stored
-	// separately (skip_cloned off).
+	// separately (clone_shared move).
 	Decoupled uint64
 	// Files is the outcome of every file, only with Env.RecordFiles:
 	// planned moves, corrections, then the skips of the plan.
@@ -566,7 +566,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		}
 	}
 	e.finish(p, &res)
-	// Candidate.Cloned is 0 with skip_cloned on.
+	// Candidate.Cloned is 0 with clone_shared skip.
 	var cloned uint64
 	for i := range p.Selection.Move {
 		c := &p.Selection.Move[i]

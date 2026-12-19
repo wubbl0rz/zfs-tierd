@@ -78,21 +78,23 @@
   zfs-tierd no longer passes `-C`: the plan leaves the cloned blocks
   out itself (block reference table) and rewrites a file by its other
   ranges; a file with only cloned blocks on the SSD is skipped
-  `block_cloned` as before. The no-effect check runs with
-  `skip_cloned` too. If the block reference table cannot be read and
-  `skip_cloned` is on, the pool's datasets are skipped tonight (error)
-  instead of copying the clones apart.
-- Changed: `rewrite_flags.skip_cloned` takes `on` (the default) or
-  `off`; `auto` is gone (a config with it fails to load: run
-  `zfs-tierd config set rewrite_flags.skip_cloned on`). It works with
-  every supported ZFS, not only with a 2.4.5 kernel module; `check`
-  no longer reports `skip_cloned is on, but zfs rewrite -C needs ZFS
-  2.4.5`. `check` shows `zfs rewrite -P` (or `without -P`) and
-  `check --json` has no `rewrite_skip_cloned` any more; the `rewrite
-  available` and `rewrite mode` log lines lose `skip_cloned_C`. The
-  pool note is `block clones in the pool: kept on the SSD`, or
-  `block clones in the pool: moves copy them apart` with
-  `skip_cloned: off`.
+  `block_cloned` as before (with `clone_shared: skip`). The no-effect
+  check runs with `skip` too.
+- Changed: the global `rewrite_flags.skip_cloned` is replaced by the
+  dataset rule `rules.clone_shared: move|skip`. `move` (the default)
+  moves block-cloned data, each file with its own copy on the HDDs
+  (the space guard counts it); `skip` keeps it on the SSD. A config
+  with `skip_cloned` fails to load (unknown field). It works with every
+  supported ZFS; `check` no longer reports `skip_cloned is on, but zfs
+  rewrite -C needs ZFS 2.4.5`. `config`, `dataset` and their `--json`
+  show `clone_shared` per dataset (`CLONE_SHARED` column) instead of
+  `skip_cloned`; the `config` log record loses `rewrite_skip_cloned`,
+  the `rewrite available` and `rewrite mode` log lines lose
+  `skip_cloned_C`. If the block reference table cannot be read, the
+  datasets with `skip` are skipped tonight (error); those with `move`
+  go on (warning). `check` and the plan note block clones per setting:
+  `block clones in the pool: moves copy them apart on the HDDs` or
+  `block clones in the pool: kept on the SSD`, naming the datasets.
 - Changed: `min_age` counts from the newest of a file's creation and
   modification time (its age), not from its ctime. `mv`, `chmod`,
   `chown`, links and xattrs no longer make a file young again; a copy

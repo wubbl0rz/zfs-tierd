@@ -127,6 +127,63 @@ func TestExplainAgreesWithNight(t *testing.T) {
 	}
 }
 
+// explain of a file with a block-cloned block: with clone_shared move it
+// moves, with skip the block stays (block_cloned) and so does the file.
+// A block reference table that cannot be read stops explain only with
+// skip.
+func TestExplainCloneShared(t *testing.T) {
+	const name = "tiertest/a"
+	dir := t.TempDir()
+	inode := write(t, filepath.Join(dir, "clone.bin"), 4096)
+	registerFS(t, name, dir)
+	for _, tc := range []struct {
+		mode     string
+		readable bool
+		want     string // verdict, or "error"
+	}{
+		{config.CloneMove, true, "move"},
+		{config.CloneSkip, true, "skip " + SkipBlockCloned.Word()},
+		{config.CloneMove, false, "move"},
+		{config.CloneSkip, false, "error"},
+	} {
+		resp := map[string]string{
+			"zpool status -j --json-int tiertest": readFixture(t, "zpool-status-j.json"),
+			"zdb -C tiertest":                     readFixture(t, "zdb-C.txt"),
+			planPropsCmd + name:                   planPropsOut(name, dir),
+			"zfs get -j -p -r -t filesystem,volume " + strings.Join(zfs.TreePropNames, ",") + " " + name: treeOut(
+				nodeSpec{name, "filesystem", "1048576", "local", "yes", "-", dir, "on"}),
+		}
+		if tc.readable {
+			// objRunner's one block is at <1:1000>.
+			resp["zpool get -Hp -o value bcloneused,bclonesaved tiertest"] = "4096\n4096\n"
+			resp["zdb -TTTT tiertest"] = "DVA REFCNT\n1:1000 2\n"
+		}
+		r := &objRunner{treeRunner: &treeRunner{resp: resp}}
+		env := NewEnv(&zfs.Client{R: zfstest.Plain(r)}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		env.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		d := config.Dataset{Name: name, SSDValue: 1 << 20, Rules: config.Rules{CloneShared: tc.mode}}
+		it := TargetItem{Arg: "clone.bin", Dataset: name, Member: name, Rel: "clone.bin", Ino: inode}
+		x, _, err := env.ExplainFile(context.Background(), d, []string{name}, it)
+		got := "error"
+		switch {
+		case err != nil:
+			if !strings.Contains(err.Error(), "block reference table unreadable") {
+				t.Errorf("%s readable %v: %v", tc.mode, tc.readable, err)
+			}
+		case x.Action == ActMove:
+			got = "move"
+		default:
+			got = "skip " + x.Reason.Word()
+		}
+		if got != tc.want {
+			t.Errorf("%s readable %v: %s, want %s (err %v)", tc.mode, tc.readable, got, tc.want, err)
+		}
+		if wantWhy := tc.want != "move" && tc.want != "error"; err == nil && (x.SharedWhy == SkipBlockCloned) != wantWhy {
+			t.Errorf("%s readable %v: shared %d why %q", tc.mode, tc.readable, x.Shared, x.SharedWhy)
+		}
+	}
+}
+
 func ino(t *testing.T, path string) uint64 {
 	t.Helper()
 	var st syscall.Stat_t

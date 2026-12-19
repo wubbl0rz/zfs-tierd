@@ -174,7 +174,6 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 		x.log.Error("cannot use pool", "pool", d.Pool(), "err", err)
 		return 1
 	}
-	env.SkipCloned = x.cfg.RewriteFlags.SkipCloned != "off"
 	nw := x.newWrites(ctx, it.Member)
 
 	if !it.IsDir && !it.Whole {
