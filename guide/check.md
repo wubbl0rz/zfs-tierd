@@ -53,8 +53,9 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 `--full` also scans every file, as long as a night's scan, and reports:
 files the mover can never move (immutable, append-only, owner at its
-quota), `pinned` patterns that match nothing or pin more than fits on
-the SSD, and change times in the future.
+quota), `pinned` patterns that match nothing, pinned files (`pinned`
+patterns and [pins](pin.md)) that do not fit on the SSD, and change
+times in the future.
 
 ## Findings
 

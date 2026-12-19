@@ -242,6 +242,32 @@ const (
 	FutureCtimeMsg = "files with a ctime in the future: treated as old"
 )
 
+// ScanPinBytes returns the size of the files of members a pin of keep
+// covers that match none of patterns (ScanTotals counts those): check
+// --full adds them to the pinned bytes, as every plan does.
+func ScanPinBytes(keep []KeepEntry, dataset string, patterns []string, members []*Member) uint64 {
+	at := map[uint64]KeepPlace{}
+	for _, m := range members {
+		if m.GUID != 0 {
+			at[m.GUID] = KeepPlace{Name: m.Name, Mountpoint: m.Mountpoint}
+		}
+	}
+	keep = keepIn(keep, dataset, at)
+	var n uint64
+	for _, m := range members {
+		pin := pinCover(keep, dataset, m.Name, m.Tree)
+		if pin == nil {
+			continue
+		}
+		for i, f := range m.Tree.All() {
+			if pin[i] >= 0 && !matchAny(patterns, m.Fold, m.patternPaths(f.Paths)) {
+				n += uint64(max(f.Size, 0))
+			}
+		}
+	}
+	return n
+}
+
 // ScanTotals sums, over the scanned members, the size of the pinned
 // files and counts the files with a ctime in the future (check --full;
 // the plan counts both in Select), with the first three of them.

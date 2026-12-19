@@ -25,7 +25,7 @@ func TestScanFindings(t *testing.T) {
 	d := config.Dataset{Name: "tank/data", Rules: config.Rules{Pinned: []string{"*.tmp", "db/", "projects/current", "*.part"}}}
 	sp := mover.Special{Size: 2 << 30, Alloc: 0, ReservePct: 25}
 	r := &Report{}
-	scanFindings(d, "/tank/data", []*mover.Member{m}, sp, r)
+	scanFindings(d, "/tank/data", []*mover.Member{m}, sp, nil, r)
 	var got []string
 	for _, f := range r.Findings {
 		got = append(got, f.Level.String()+" "+f.Text())
@@ -43,5 +43,40 @@ func TestScanFindings(t *testing.T) {
 	}
 	if r.Warnings() != 3 || r.Findings[0].Level != slog.LevelInfo || !r.Findings[0].Note {
 		t.Errorf("warnings %d\n%s", r.Warnings(), all)
+	}
+}
+
+// Pins count as pinned bytes in check --full like in every plan: a
+// pinned file no pattern matches can make the pinned files not fit;
+// a file both pinned and matched counts once.
+func TestScanFindingsCountsPins(t *testing.T) {
+	m := mover.NewMember("/tank/data", "tank/data", "/tank/data")
+	m.GUID = 7
+	now := time.Now()
+	m.Tree = scan.TreeOf("/tank/data", 0,
+		scan.File{Ino: 9, Paths: []string{"vm/disk.raw"}, Size: 1 << 30, Ctime: now},
+		scan.File{Ino: 10, Paths: []string{"a.tmp"}, Size: 3 << 29, Ctime: now},
+		scan.File{Ino: 11, Paths: []string{"other"}, Size: 5 << 30, Ctime: now},
+	)
+	d := config.Dataset{Name: "tank/data", Rules: config.Rules{Pinned: []string{"*.tmp"}}}
+	sp := mover.Special{Size: 4 << 30, ReservePct: 25} // room 3 GiB
+	pin := func(ino uint64) mover.KeepEntry {
+		return mover.KeepEntry{Dataset: "tank/data", Member: "tank/old", GUID: 7, Inode: ino, Pinned: true}
+	}
+	fits := func(keep []mover.KeepEntry) bool {
+		r := &Report{}
+		scanFindings(d, "/tank/data", []*mover.Member{m}, sp, keep, r)
+		for _, f := range r.Findings {
+			if strings.Contains(f.Text(), mover.PinnedTooBigMsg) {
+				return false
+			}
+		}
+		return true
+	}
+	if !fits(nil) || !fits([]mover.KeepEntry{pin(9), pin(10)}) {
+		t.Error("1 GiB pin + 1.5 GiB pattern (also pinned) in 3 GiB: want no warning")
+	}
+	if fits([]mover.KeepEntry{pin(9), pin(11)}) {
+		t.Errorf("pins (renamed member, by GUID) of 6 GiB + 1.5 GiB pattern in 3 GiB: want %q", mover.PinnedTooBigMsg)
 	}
 }
