@@ -26,6 +26,9 @@ change to the pool or the config. It reads no files; it checks:
   overlaps;
 - a trial `zdb` inventory per pool;
 - the state directory: a test write, which leaves no file.
+- the running daemon: whether it read the config file as it is now
+  (`config changed since the daemon read it`, fix
+  `systemctl reload zfs-tierd`).
 
 `check` reads every disk of the configured pools (`zdb`, a few MB
 each), which wakes sleeping HDDs. For monitoring use

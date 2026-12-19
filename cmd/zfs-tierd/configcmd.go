@@ -321,7 +321,8 @@ func logConfig(log *slog.Logger, path string, cfg *config.Config) {
 }
 
 // writeConfig validates text as a config and writes it atomically,
-// keeping the mode and owner of an existing file.
+// keeping the mode and owner of an existing file, and makes the daemon
+// read it.
 func writeConfig(log *slog.Logger, f *configFile, text []byte) int {
 	perm := os.FileMode(0o644)
 	var owner *syscall.Stat_t
@@ -338,6 +339,7 @@ func writeConfig(log *slog.Logger, f *configFile, text []byte) int {
 			log.Warn("cannot keep the owner of the config", "path", f.path, "err", err)
 		}
 	}
+	tellDaemon(log, f.path)
 	return 0
 }
 
@@ -353,8 +355,7 @@ func keepOwner(path string, old *syscall.Stat_t) error {
 	return os.Chown(path, int(old.Uid), int(old.Gid))
 }
 
-// nextSteps names what to run next; the daemon reads the changed
-// config by itself.
+// nextSteps names what to run next; writeConfig told the daemon.
 func nextSteps(log *slog.Logger, out *ui.Out) {
 	const next = "next: zfs-tierd check, zfs-tierd run-once --dry-run"
 	if out != nil {

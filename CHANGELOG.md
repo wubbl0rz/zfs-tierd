@@ -36,6 +36,21 @@
   allowed with `IPAddressDeny=any` and `IPAddressAllow=localhost`, so
   only localhost can connect (hooks too). Remote scraping takes a
   drop-in with `IPAddressAllow=`.
+- The daemon no longer looks at its config file every minute.
+  `config edit`, `config set`, `dataset add` and `dataset remove` make
+  it read the config at once (SIGHUP to the daemon that reads that
+  file); no reload needed after them. Edited another way (an editor,
+  Ansible): `systemctl reload zfs-tierd`. Until then `status`
+  (`running, config changed since read`; `--short`: `config changed`;
+  `--json`: `daemon.config_changed`), `check`, `run-once` (also with
+  `--dry-run`) and the nightly run warn
+  `config changed since the daemon read it` with that fix. The daemon
+  records the file it read in `zfs-tierd-config.json` next to its lock
+  (was `zfs-tierd-config-invalid.json`, only while invalid).
+- The reload log names what changed: `config reloaded changes=N`, then
+  one `config changed` record per option (`option=`, `old=`, `new=`,
+  `dataset=` for a dataset's option) and per dataset added or removed
+  (`change=added`/`removed`).
 
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files

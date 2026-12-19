@@ -83,7 +83,7 @@ a mover with another lock file for a crash. `--version` runs without root.
 2. `zfs-tierd check`: fix what it reports.
 3. `zfs-tierd run-once --dry-run`: see what a night would move.
 4. `systemctl enable --now zfs-tierd`; if the package already started
-   it, it reads the new config within a minute.
+   it, it reads the new config at once.
 
 ```
 zfs-tierd dataset
@@ -124,8 +124,8 @@ systemctl enable --now zfs-tierd
   `problems.json`, `problems-dry-run.json`, `metrics-totals.json`.
   `--config` alone does not move it.
 - `/run/zfs-tierd.lock` (mover), `/run/zfs-tierd-daemon.lock` and,
-  while the daemon's config is invalid,
-  `/run/zfs-tierd-config-invalid.json`; with `metrics.listen` set,
+  while the daemon runs, `/run/zfs-tierd-config.json` (the config it
+  read); with `metrics.listen` set,
   `/run/zfs-tierd-metrics.json`.
 - `zfs-tierd.service`, which runs `zfs-tierd daemon`.
 

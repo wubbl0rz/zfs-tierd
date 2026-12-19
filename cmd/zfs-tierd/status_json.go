@@ -106,6 +106,8 @@ type daemonDoc struct {
 	Fix        *string `json:"fix"`
 	// ConfigInvalidSince: the daemon's config file is invalid since then.
 	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
+	// ConfigChanged: the config file changed since the daemon read it.
+	ConfigChanged bool `json:"config_changed"`
 }
 
 // placedDoc is a dataset with where its data was after the last run
@@ -217,6 +219,7 @@ func (si *statusInfo) doc() statusDoc {
 	if dm.invalid != nil {
 		d.Daemon.ConfigInvalidSince = jsonTime(dm.invalid.Since)
 	}
+	d.Daemon.ConfigChanged = dm.changed
 	_, fix := si.daemonState()
 	d.Daemon.Fix = optString(fix)
 	for _, k := range si.kept {

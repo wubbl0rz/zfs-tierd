@@ -174,7 +174,7 @@ After the editor exits:
   (q)uit without saving [e]:`. Quit writes nothing (exit 1).
 
 Datasets are not checked against ZFS: run `zfs-tierd check`. The daemon
-reads the saved config within a minute.
+reads the saved config at once.
 
 A second `config edit` at the same time is refused. If the config
 changed on disk while the editor was open (say by `dataset add`), it is
@@ -253,8 +253,10 @@ the file:
   than 10 seconds (another is still asking a question) writes nothing
   and names the command to run again (exit 1); `config edit` keeps its
   copy.
-- The daemon reads a changed config within a minute (see
-  [daemon](daemon.md#config-changes)); run `check` and
+- The daemon reads the config at once after these commands; no
+  `systemctl reload` needed. Edited another way (an editor, Ansible):
+  run `systemctl reload zfs-tierd` (see
+  [daemon](daemon.md#config-changes)). Run `check` and
   `run-once --dry-run` to see what it will do.
 
 ## Options
@@ -288,7 +290,7 @@ Each option has a one-line comment in the file. The details:
   copied apart and take space once per copy.
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
   metrics at `/metrics`, e.g. `127.0.0.1:10067`; `""` (the default)
-  serves none. Another address applies within a minute, no restart.
+  serves none. Another address applies with the config, no restart.
   The unit lets only localhost connect; see
   [daemon](daemon.md#metrics) for the metrics and remote scraping.
 - `enabled: false`: skipped; crashed windows are still closed.

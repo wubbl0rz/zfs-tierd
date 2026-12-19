@@ -17,7 +17,8 @@ it by hand. At start it closes windows left open by a crash
 - runs the mover once a night in the schedule, like `run-once`: at its
   start, or at once when started or reloaded inside the schedule without
   a run yet. If a manual run holds the lock, it waits.
-- reads the config again within a minute of a change (see
+- reads the config again on `systemctl reload zfs-tierd` and after
+  `config edit`, `config set`, `dataset add` and `dataset remove` (see
   [Config changes](#config-changes)).
 - outside the schedule, checks the SSD fill every 5 minutes and starts an
   emergency run on a pool above `emergency.start_at` (see
@@ -50,15 +51,29 @@ Global flags: `--config`, `--state-dir`, `--log-format`, `--debug`, `--lock`, `-
 
 ## Config changes
 
-The daemon looks at the config file once a minute (its time, size and
-inode; it reads the file only when these change). A changed file is
-loaded once it stayed the same for 5 seconds, for the next run; a
-running night goes on with the config it started with. No reload is
-needed after `config edit`, `config set` or `dataset add`.
+Change the config with `zfs-tierd config edit` (recommended) or
+`config set`: the daemon reads it at once, and so after `dataset add`
+and `dataset remove`. No reload is needed after these. Edited another
+way (an editor, Ansible, a copy): run `systemctl reload zfs-tierd`.
+The daemon does not watch the file; until the reload `status`,
+`check`, `run-once` and the next night warn
+`config changed since the daemon read it` with
+`systemctl reload zfs-tierd` as the fix.
+
+A new config counts from the next run; a running night goes on with the
+config it started with. The log names what changed, one record per
+change:
+
+```
+INFO config reloaded changes=3 schedule=02:00-06:00 time_zone="Europe/Berlin (CET, +01:00)" datasets=2
+INFO config changed option=metrics.listen old="" new=127.0.0.1:10067
+INFO config changed dataset=tank/data option=rules.min_age old=24h new=7d
+INFO config changed dataset=tank/media change=removed
+```
 
 A broken or missing file keeps the previous config: one error,
 `config reload failed: keeping the previous config`, with its fix,
-logged once per change of the file. `systemctl status zfs-tierd` then
+logged at each reload. `systemctl status zfs-tierd` then
 ends in `config invalid: previous config in use`, and
 [`zfs-tierd status`](status.md) shows
 `daemon:    running, config invalid since Wed 16 Dec 14:02` with
@@ -67,8 +82,7 @@ ends in `config invalid: previous config in use`, and
 
 ## Signals
 
-- SIGHUP (`systemctl reload zfs-tierd`): read the config at once, as
-  after a change of the file.
+- SIGHUP (`systemctl reload zfs-tierd`): read the config at once.
 - SIGTERM, SIGINT (`systemctl stop zfs-tierd`): stop the mover, close
   its window, exit 0.
 
@@ -77,8 +91,8 @@ ends in `config invalid: previous config in use`, and
 With a broken or missing config, or `datasets: []` (the package
 default), the daemon only closes crashed windows. Without datasets it
 warns `no datasets configured: tiering is off` at its start and at
-every reload. Fix the config or run `zfs-tierd dataset add DATASET`;
-the daemon starts tiering within a minute.
+every reload. Fix the config with `zfs-tierd config edit` or run
+`zfs-tierd dataset add DATASET`; the daemon starts tiering at once.
 
 Killed for lack of memory: zfs-tierd needs about 0.3 GB RAM per million
 files in the tiered datasets of all pools together (0.55 GB the first

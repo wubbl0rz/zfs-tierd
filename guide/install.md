@@ -80,7 +80,7 @@ zfs-tierd check
 zfs-tierd run-once --dry-run
 ```
 
-The daemon reads the changed config within a minute.
+The daemon reads the changed config at once.
 
 Upgrades never change the config.
 

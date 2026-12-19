@@ -217,6 +217,7 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 		return pendingCode
 	}
 	logMetricsFindings(ctx, log, cfg, lockPath)
+	logConfigFindings(ctx, log, cfg, lockPath)
 	start := time.Now()
 	deadline, inside := cfg.Schedule.EndAfter(start)
 	if !inside {

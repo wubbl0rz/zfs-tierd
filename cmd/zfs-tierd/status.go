@@ -123,6 +123,9 @@ type daemonState struct {
 	// invalid: the running daemon keeps a previous config, or runs
 	// recover-only, because its config file is invalid (nil: not).
 	invalid *configMark
+	// changed: the config file differs from the one the running daemon
+	// read.
+	changed bool
 }
 
 // statusSources are the readers of status; tests replace them.
@@ -134,8 +137,10 @@ type statusSources struct {
 	markers  func(ctx context.Context, pool string) ([]zfs.Marked, error)
 	systemd  func(ctx context.Context) (map[string]string, error)
 	holder   func(path string) (int, bool)
-	// mark reads the daemon's config marker (nil: none).
+	// mark reads the daemon's config marker (nil: none); sum is
+	// fileSum.
 	mark func(path string) (configMark, bool)
+	sum  func(path string) string
 	// metricsMark reads the daemon's metrics marker (nil: none).
 	metricsMark func(path string) (metricsMark, bool)
 	// places maps the dataset GUIDs of a pool's filesystems to where
@@ -227,6 +232,7 @@ func statusSourcesFor(log *slog.Logger, c *zfs.Client, lockPath string) statusSo
 		systemd:     systemctlShow,
 		holder:      func(p string) (int, bool) { return runActive(log, p) },
 		mark:        readConfigMark,
+		sum:         fileSum,
 		metricsMark: readMetricsMark,
 		places: func(ctx context.Context, pool string) (map[uint64]mover.KeepPlace, error) {
 			return mover.KeepPlaces(ctx, c, pool)
@@ -339,7 +345,10 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	si.daemon.pid, si.daemon.running = src.holder(filepath.Join(filepath.Dir(src.lockPath), daemonLockName))
 	if si.daemon.running && src.mark != nil {
 		if m, ok := src.mark(configMarkPath(src.lockPath)); ok {
-			si.daemon.invalid = &m
+			if m.invalid() {
+				si.daemon.invalid = &m
+			}
+			si.daemon.changed = src.sum != nil && sameFile(m.Path, cfg.Path) && m.Sum != src.sum(cfg.Path)
 		}
 	}
 	si.runPID, si.runActive = src.holder(src.lockPath)
@@ -644,6 +653,9 @@ func runText(r runlog.Run, now time.Time) string {
 		ui.Plural(r.Files, "file"), ui.Bytes(r.Bytes), r.Skipped, ui.Plural(r.Errors, "error"))
 }
 
+// configChangedState: the daemon runs with an older config file.
+const configChangedState = "config changed since read"
+
 // startFix starts the installed but stopped daemon.
 const startFix = "systemctl enable --now zfs-tierd"
 
@@ -658,6 +670,8 @@ const noUnitText = "not running, no zfs-tierd.service"
 func (si *statusInfo) daemonState() (state, fix string) {
 	d := si.daemon
 	switch {
+	case d.changed:
+		return "running, " + configChangedState, reloadFix
 	case d.invalid != nil:
 		return d.invalid.state(si.now), d.invalid.Fix
 	case d.unit && d.active == "active" && d.text != "":
@@ -1001,6 +1015,9 @@ func logStatus(log *slog.Logger, si *statusInfo) {
 				log.Warn("problem", attrs...)
 			}
 		}
+	}
+	if si.daemon.changed {
+		log.Warn(configChangedMsg, "fix", reloadFix)
 	}
 	state, fix := si.daemonState()
 	attrs := []any{"daemon", state}

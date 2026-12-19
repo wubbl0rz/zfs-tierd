@@ -197,6 +197,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 	if o.json {
 		jsonOut = os.Stdout
 	}
+	writerLock = o.lock
 	switch o.cmd.fullName() {
 	case "dataset":
 		return cmdDataset(ctx, log, out, c, o.config, jsonOut)
@@ -270,6 +271,7 @@ func runCommand(ctx context.Context, log *slog.Logger, out *ui.Out, o opts) int 
 func dryRun(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, cfg *config.Config, o opts) int {
 	log = runLog(log, runlog.KindDryRun)
 	logMetricsFindings(ctx, log, cfg, o.lock)
+	logConfigFindings(ctx, log, cfg, o.lock)
 	if o.emergency {
 		return cmdDryRunEmergency(ctx, log, out, c, cfg, o.minAge, o.lock)
 	}
@@ -592,6 +594,7 @@ func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	r.Findings = append(r.Findings, hookFindings(cfg)...)
 	m, ok := daemonMetricsMark(log, lockPath, cfg.Metrics.Listen)
 	r.Findings = append(r.Findings, metricsFindings(cfg, m, ok)...)
+	r.Findings = append(r.Findings, configFindings(daemonConfigChanged(log, lockPath, cfg.Path))...)
 	if jsonOut != nil {
 		if ctx.Err() != nil {
 			return 1
