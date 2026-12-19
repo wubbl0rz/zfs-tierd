@@ -16,6 +16,7 @@
 <a href="guide/install.md#from-the-apt-repository"><img src="https://img.shields.io/badge/deb-apt%20repo-A81D33?logo=debian" /></a>
 <img src="https://img.shields.io/badge/OpenZFS-2.4.1%2B-2A667F" />
 <a target="_blank" href="https://github.com/wubbl0rz/zfs-tierd/blob/master/LICENSE"><img src="https://img.shields.io/github/license/wubbl0rz/zfs-tierd" /></a>
+<a target="_blank" href="https://github.com/wubbl0rz/zfs-tierd/commits/master"><img src="https://img.shields.io/github/last-commit/wubbl0rz/zfs-tierd" /></a>
 </div>
 
 ## 🔧 Prerequisites
