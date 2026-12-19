@@ -13,8 +13,10 @@ import (
 
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/metrics"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/night"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
@@ -246,5 +248,80 @@ func TestNightWindowOpen(t *testing.T) {
 	f.OnWindows("")
 	if nightWindowOpen(context.Background(), &zfs.Client{R: f}, n) {
 		t.Error("no windows")
+	}
+}
+
+// What the correction of an unfinished night and of members back since
+// a night bring to the SSD counts in the run's to_ssd files and in the
+// metrics totals (moved_*_total{direction="to_ssd"}), like the
+// correction run of a night.
+func TestCorrectionsCounted(t *testing.T) {
+	oldP, oldM := envCorrectPending, envCorrectMarked
+	t.Cleanup(func() { envCorrectPending, envCorrectMarked = oldP, oldM })
+	envCorrectPending = func(*mover.Env, context.Context, config.Dataset, []string, *night.Night, mover.Options) (mover.Result, error) {
+		return mover.Result{Corrected: mover.Tally{Files: 3, Bytes: 3000}}, nil
+	}
+	envCorrectMarked = func(_ *mover.Env, _ context.Context, _ config.Dataset, _ []string, ms []night.Away, _ mover.Options) (mover.Result, []string, []mover.SkippedMember, error) {
+		return mover.Result{Corrected: mover.Tally{Files: 2, Bytes: 200}}, awayNames(ms), nil, nil
+	}
+	t0 := time.Unix(1765000000, 0)
+	f := markerFake(t, "tiertest-scrub/data/rc\t4242,10,1765000000\tlocal\n", "zpool-status-scrub-paused.json")
+	f.On("zfs version", testdata(t, "zfs-version.txt"))
+	f.On("zpool get -H -o value feature@physical_rewrite tiertest-scrub", "active\n")
+	f.OnGUIDs("tiertest-scrub", "tiertest-scrub/data\t11\ntiertest-scrub/data/rc\t12\n")
+	cfg := markerCfg(t)
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 4242, 10, t0, "tiertest-scrub/data", 11); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (night.AwayStore{Dir: cfg.StateDir}).Mark([]night.Away{
+		{Pool: "tiertest-scrub", PoolGUID: 4242, Dataset: "tiertest-scrub/data/rc", GUID: 12, Txg: 10, Started: t0},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	s, ctx, log := newRunSum(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), runlog.KindNight, "daemon")
+	g := newGuard(log, &zfs.Client{R: f}, cfg, true)
+	code := correctPending(ctx, log, nil, &zfs.Client{R: f}, cfg, g)
+	code = max(code, correctMarked(ctx, log, nil, &zfs.Client{R: f}, cfg, g))
+	if code != 0 {
+		t.Errorf("exit %d\n%s", code, &logs)
+	}
+	if s.run.ToSSD != 5 {
+		t.Errorf("run to_ssd files %d, want 5\n%s", s.run.ToSSD, &logs)
+	}
+	want := []metrics.Moved{{Pool: "tiertest-scrub", Direction: metrics.ToSSD, Files: 5, Bytes: 3200}}
+	if !slices.Equal(s.totals.Moved, want) {
+		t.Errorf("totals %+v, want %+v\n%s", s.totals.Moved, want, &logs)
+	}
+}
+
+// What the daemon corrects at its start counts in the metrics totals,
+// without a last run.
+func TestDaemonCorrectCounted(t *testing.T) {
+	selfTestsPass(t)
+	old := envCorrectPending
+	t.Cleanup(func() { envCorrectPending = old })
+	envCorrectPending = func(*mover.Env, context.Context, config.Dataset, []string, *night.Night, mover.Options) (mover.Result, error) {
+		return mover.Result{Corrected: mover.Tally{Files: 3, Bytes: 3000}}, nil
+	}
+	f := markerFake(t, "tiertest-scrub/data/rc\t4242,10,1765000000\tlocal\n", "zpool-status-scrub-paused.json")
+	f.On("zfs version", testdata(t, "zfs-version.txt"))
+	f.On("zpool get -H -o value feature@physical_rewrite tiertest-scrub", "active\n")
+	f.OnGUIDs("tiertest-scrub", "tiertest-scrub/data\t11\ntiertest-scrub/data/rc\t12\n")
+	cfg := markerCfg(t)
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 4242, 10, time.Unix(1765000000, 0), "tiertest-scrub/data", 11); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	if code := daemonCorrect(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), &zfs.Client{R: f}, cfg); code != 0 {
+		t.Fatalf("exit %d\n%s", code, &logs)
+	}
+	tot, err := metrics.LoadTotals(cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []metrics.Moved{{Pool: "tiertest-scrub", Direction: metrics.ToSSD, Files: 3, Bytes: 3000}}
+	if !slices.Equal(tot.Moved, want) || len(tot.Last) != 0 {
+		t.Errorf("totals %+v last %v, want %+v and no last run\n%s", tot.Moved, tot.Last, want, &logs)
 	}
 }

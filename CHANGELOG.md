@@ -21,7 +21,10 @@
   remove keep entries and pins whose file or directory is gone, or
   whose filesystem is destroyed (`pinned path gone: pin removed`,
   `kept path gone: entry removed`, INFO), and record the path after a
-  `mv` and where the files are.
+  `mv` and where the files are. A pinned file replaced by a new file at
+  its path (an editor saving by rename, `rsync` without `--inplace`)
+  keeps its pin: it moves to the new file (`pinned file replaced: pin
+  moved to the new file`, INFO).
 - `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
   of a pinned target, a path inside a pin or one holding a pin is an
   error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;
@@ -30,9 +33,13 @@
   `0.0.0.0:9567` for a remote Prometheus; off by default) the daemon
   serves `/metrics`: SSD and HDD fill, the SSD forecast, the data of
   each dataset on SSD and HDDs, the last run of each kind, files and
-  bytes moved and emergency runs as counters, skipped files, problems,
+  bytes moved and emergency runs as counters (`to_ssd` with the
+  corrections of unfinished nights, also at the daemon's start, and of
+  filesystems back since a night), skipped files, problems,
   open windows and the keep list. A scrape runs what `status` runs and
-  wakes no disk; answers are reused for 10 s. A changed address applies
+  wakes no disk; answers are reused for 10 s. It serves at most 8
+  connections at once, one request each; `0.0.0.0` is IPv4 only,
+  `[::]` IPv6 and IPv4. A changed address applies
   with the config; one the daemon cannot use is an error in its log,
   retried every 30 s, shown by `status`, an error in `check` and a
   warning in `run-once` and the dry run. The counters live in
@@ -54,10 +61,28 @@
   `config changed since the daemon read it` with that fix. The daemon
   records the file it read in `zfs-tierd-config.json` next to its lock
   (was `zfs-tierd-config-invalid.json`, only while invalid).
+  A path through a symlink to the same file counts as that file.
 - The reload log names what changed: `config reloaded changes=N`, then
   one `config changed` record per option (`option=`, `old=`, `new=`,
   `dataset=` for a dataset's option) and per dataset added or removed
   (`change=added`/`removed`).
+
+- `move --to ssd` and `pin` with several targets: a target whose files
+  the space guard cut entirely no longer gets a keep entry or pin when
+  it is not the first target.
+- Changed: `min_age` counts from the newest of a file's creation and
+  modification time (its age), not from its ctime. `mv`, `chmod`,
+  `chown`, links and xattrs no longer make a file young again; a copy
+  (`cp -a`, `rsync -a`) is still young. Where the filesystem reports no
+  creation time the ctime counts as before. The moves of a night and an
+  emergency run go oldest age first. An age more than 5 minutes ahead
+  of the clock counts as old: the warning is now
+  `files created or modified in the future: treated as old` (nights,
+  dry run, `check --full`); a ctime in the future alone gives none.
+  `explain` says `young, created ...` or `young, modified ...`;
+  `explain --json` has `age` and `age_from`. Detecting changes (files
+  changed since the inventory, before a batch, since the first window)
+  stays on the ctime.
 
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files

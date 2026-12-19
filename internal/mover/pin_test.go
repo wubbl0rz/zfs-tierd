@@ -194,6 +194,96 @@ func TestRefreshKeep(t *testing.T) {
 	}
 }
 
+// A pinned file replaced by a new file at its path (an editor saving by
+// rename) keeps its pin: it moves to the new file (INFO), which the next
+// plan covers; a timed entry of the new file goes. A replaced pinned
+// directory, a replaced file of a timed entry, a pinned file whose path
+// is empty or a directory now, or whose new file another pin has: as
+// before, the entry goes.
+func TestRefreshKeepReplaced(t *testing.T) {
+	dir := t.TempDir()
+	bt := time.Unix(6000, 0)
+	files := []scan.File{
+		{Ino: 20, Paths: []string{"doc.odt"}, Btime: bt},
+		{Ino: 21, Paths: []string{"sub/r.txt"}, Btime: bt},
+		{Ino: 22, Paths: []string{"proj/f"}, Btime: bt},
+		{Ino: 23, Paths: []string{"t.txt"}, Btime: bt},
+		{Ino: 25, Paths: []string{"dup"}, Btime: bt},
+		{Ino: 26, Paths: []string{"a/x/inner"}, Btime: bt},
+	}
+	entry := func(rel string, ino uint64, pinned bool) KeepEntry {
+		e := KeepEntry{Dataset: "tank/d", Member: "tank/d", GUID: 7, Path: "/tank/d/" + rel, Rel: rel,
+			Inode: ino, Btime: 5000, Pinned: pinned}
+		if !pinned {
+			e.Until = now.Add(time.Hour)
+		}
+		return e
+	}
+	doc := entry("doc.odt", 10, true)
+	sub := entry("sub/r.txt", 11, true)
+	proj := entry("proj", 12, true)
+	proj.IsDir = true
+	timed := entry("t.txt", 13, false)
+	empty := entry("nothing", 14, true)
+	dup := entry("dup", 15, true)
+	other := entry("dup", 25, true)
+	other.Btime, other.Path = bt.Unix(), "/tank/d/dup-pinned"
+	newTimed := entry("sub/r.txt", 21, false)
+	newTimed.Btime = bt.Unix()
+	nowDir := entry("a/x", 16, true)
+	all := []KeepEntry{doc, sub, proj, timed, empty, dup, other, newTimed, nowDir}
+	if _, err := UpdateKeep(dir, all, nil, now); err != nil {
+		t.Fatal(err)
+	}
+	plan := func() (*Env, *Plan, *strings.Builder) {
+		var logs strings.Builder
+		env := NewEnv(nil, slogTo(&logs))
+		env.StateDir = dir
+		env.Now = func() time.Time { return now }
+		env.PruneKeep = true
+		p := &Plan{Dataset: config.Dataset{Name: "tank/d"}, Pool: "tank",
+			Members: []*Member{{Name: "tank/d", GUID: 7, Mountpoint: "/tank/d", Tree: identTree(t, files...)}}}
+		env.markMembers(p)
+		return env, p, &logs
+	}
+	env, p, logs := plan()
+	env.RefreshKeep(context.Background(), p)
+	got, _ := LoadKeep(dir)
+	var left []string
+	for _, e := range got {
+		left = append(left, fmt.Sprintf("%s %d %d %v %v", e.Path, e.Inode, e.Btime, e.Pinned, e.Placed != nil))
+	}
+	want := []string{"/tank/d/doc.odt 20 6000 true false", "/tank/d/sub/r.txt 21 6000 true false", "/tank/d/dup 25 6000 true true"}
+	if !slices.Equal(left, want) {
+		t.Fatalf("left:\n%s\nwant:\n%s\n%s", strings.Join(left, "\n"), strings.Join(want, "\n"), logs)
+	}
+	for _, want := range []string{
+		`level=INFO msg="pinned file replaced: pin moved to the new file" dataset=tank/d path=/tank/d/doc.odt`,
+		`level=INFO msg="pinned file replaced: pin moved to the new file" dataset=tank/d path=/tank/d/sub/r.txt`,
+		`level=INFO msg="pinned path gone: pin removed" dataset=tank/d path=/tank/d/proj`,
+		`level=INFO msg="kept path gone: entry removed" dataset=tank/d path=/tank/d/t.txt`,
+		`level=INFO msg="pinned path gone: pin removed" dataset=tank/d path=/tank/d/nothing`,
+		`level=INFO msg="pinned path gone: pin removed" dataset=tank/d path=/tank/d/dup`,
+		`level=INFO msg="pinned path gone: pin removed" dataset=tank/d path=/tank/d/a/x`,
+	} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log lacks %s:\n%s", want, logs)
+		}
+	}
+
+	// The next plan pins the new files.
+	env, p, logs = plan()
+	pinned := pathsOf(p.Members[0].Tree, p.Members[0].pin, 0)
+	pinned = append(pinned, pathsOf(p.Members[0].Tree, p.Members[0].pin, 1)...)
+	if want := []string{"doc.odt", "sub/r.txt"}; !slices.Equal(pinned, want) {
+		t.Errorf("pinned by the moved pins: %q, want %q", pinned, want)
+	}
+	env.RefreshKeep(context.Background(), p)
+	if s := logs.String(); strings.Contains(s, "pin") {
+		t.Errorf("second night logged:\n%s", s)
+	}
+}
+
 // The blocks a pinned file has on the HDDs come back like those of a
 // rules.pinned file: a planned correction, also for a file entirely on
 // the HDDs (the inventory keeps its placement) and below a timed entry

@@ -66,14 +66,15 @@ func chunkRanges(rs []zfs.Range, chunk uint64) []zfs.Range {
 }
 
 // keepReason says why a file belongs on the SSD by its rules: pinned, or
-// younger than min_age (by ctime; a ctime in the future is not
-// young); "" if the mover may move it (the size rules only keep
+// younger than min_age (by its age, scan.File.Age; an age in the future
+// is not young); "" if the mover may move it (the size rules only keep
 // the mover away). fold: Member.Fold.
-func keepReason(r config.Rules, fold bool, paths []string, ctime, now time.Time) Reason {
+func keepReason(r config.Rules, fold bool, paths []string, f *scan.File, now time.Time) Reason {
+	age, _ := f.Age()
 	switch {
 	case matchAny(r.Pinned, fold, paths):
 		return SkipPinned
-	case r.MinAge > 0 && !ctime.After(now.Add(FutureSlack)) && now.Sub(ctime) < time.Duration(r.MinAge):
+	case r.MinAge > 0 && !age.After(now.Add(FutureSlack)) && now.Sub(age) < time.Duration(r.MinAge):
 		return SkipYoung
 	}
 	return ""
@@ -206,7 +207,7 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 			}
 			c := in.candidate(f, pos, nil)
 			c.Bytes = uint64(f.Size)
-			c.Why = keepReason(p.Dataset.Rules, m.Fold, m.patternPaths(f.Paths), f.Ctime, now)
+			c.Why = keepReason(p.Dataset.Rules, m.Fold, m.patternPaths(f.Paths), f, now)
 			if pin != nil && pin[pos] >= 0 {
 				c.Why = SkipPinned
 			}

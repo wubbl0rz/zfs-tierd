@@ -843,11 +843,10 @@ func movedPlaced(pd *planned, i int, now time.Time) *mover.KeepPlaced {
 // them are there already. A target the space guard cut entirely moves
 // nothing and gets none.
 func kept(pd *planned, i int, full bool) bool {
-	ts := pd.p.Selection.Targets
-	if i >= len(ts) || ts[i] == nil {
+	x := pd.p.Selection.Targets[i]
+	if x == nil {
 		return !full
 	}
-	x := ts[i]
 	if x.NoSpace > 0 && x.Move.Files == 0 {
 		return false
 	}

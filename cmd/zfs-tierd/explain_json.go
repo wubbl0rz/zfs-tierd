@@ -63,6 +63,8 @@ type explainFileDoc struct {
 	HDDBytes         uint64   `json:"hdd_bytes"`
 	RemovedVdevBytes uint64   `json:"removed_vdev_bytes"`
 	Changed          jsonTime `json:"changed"`
+	Age              jsonTime `json:"age"`
+	AgeFrom          string   `json:"age_from"`
 	Action           string   `json:"action"`
 	Reason           *string  `json:"reason"`
 	MoveBytes        uint64   `json:"move_bytes"`
@@ -141,8 +143,10 @@ func actionKey(a mover.Action) string { return cmp.Or(string(a), "none") }
 
 func fileDocOf(arg string, d config.Dataset, v verdictOf, nw newWrites) explainFileDoc {
 	e := v.e
+	age, from := e.File.Age()
 	doc := explainFileDoc{Path: arg, Kind: "file", Dataset: d.Name, Member: e.Member.Name, SizeBytes: e.File.Size,
 		SSDBytes: e.SSD, HDDBytes: e.HDD, RemovedVdevBytes: e.Unknown, Changed: jsonTime(e.File.Ctime),
+		Age: jsonTime(age), AgeFrom: string(from),
 		Action: actionKey(e.Action), Reason: optString(string(e.Reason)), NextRun: v.next, MovesAt: jsonTime(v.at),
 		Pinned: optString(e.Pinned), ToSSDBytes: e.ToSSD}
 	if e.Action == mover.ActMove {

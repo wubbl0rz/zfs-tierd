@@ -119,8 +119,9 @@ zfs-tierd config set metrics.listen 127.0.0.1:9567
 curl -s http://127.0.0.1:9567/metrics
 ```
 
-For a Prometheus on another host, set `0.0.0.0:9567` or a host IP
-and restrict access with a firewall if wanted:
+For a Prometheus on another host, set `0.0.0.0:9567` (IPv4),
+`[::]:9567` (IPv6 and IPv4) or a host IP, and restrict access with a
+firewall if wanted:
 
 ```
 zfs-tierd config set metrics.listen 0.0.0.0:9567
@@ -133,6 +134,8 @@ names and numbers.
 - A scrape runs what `status` runs (`zpool status`, `zfs get`) and
   reads the state files: it wakes no disk. Scrapes within 10 s get the
   same answer.
+- At most 8 connections are served at once, one request each; more
+  wait. A flood of connections slows the scrapes, not the runs.
 - A changed `metrics.listen` applies with the config, no restart.
 - An address it cannot use (taken, not up yet) is an error in the
   daemon's log, `metrics not served: retrying every 30s`, and at the
@@ -155,12 +158,12 @@ names and numbers.
 | `zfs_tierd_last_run_timestamp_seconds` | `kind` | end of the last run |
 | `zfs_tierd_last_run_success` | `kind` | 1 `ok`; 0 `partial`, `failed`, `stopped` |
 | `zfs_tierd_last_run_duration_seconds` | `kind` | its duration |
-| `zfs_tierd_moved_files_total` | `pool`, `direction` | counter: files moved, `to_hdd` or `to_ssd` |
+| `zfs_tierd_moved_files_total` | `pool`, `direction` | counter: files moved, `to_hdd` or `to_ssd` (corrections too) |
 | `zfs_tierd_moved_bytes_total` | `pool`, `direction` | counter: bytes moved |
 | `zfs_tierd_skipped_files` | `pool`, `reason` | files the last run skipped (`young`, `kept_on_ssd`, ...) |
 | `zfs_tierd_emergency_runs_total` | `pool` | counter: emergency runs |
 | `zfs_tierd_problems` | `level` | warnings (`warn`) and errors (`error`) of the last run |
-| `zfs_tierd_pinned_entries` | | paths kept on the SSD by `move --to ssd` |
+| `zfs_tierd_pinned_entries` | | pins and paths kept on the SSD by `move --to ssd` |
 
 - `kind`: `night`, `emergency`, `manual` (`run-once`) or `move`.
 - A pool whose disks cannot be read has no fill metrics.

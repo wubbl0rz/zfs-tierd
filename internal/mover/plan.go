@@ -1421,8 +1421,8 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 	if m := PinnedFit(p.Dataset.Name, pinnedBytes, p.SpecialSpace); m != nil {
 		e.logMsg(ctx, *m)
 	}
-	if s.FutureCtime > 0 {
-		e.Log.Warn(FutureCtimeMsg, "dataset", p.Dataset.Name, "files", s.FutureCtime, "first", s.FutureFirst)
+	if s.FutureAge > 0 {
+		e.Log.Warn(FutureAgeMsg, "dataset", p.Dataset.Name, "files", s.FutureAge, "first", s.FutureFirst)
 	}
 	for _, sk := range p.SkippedMembers {
 		lvl := slog.LevelWarn

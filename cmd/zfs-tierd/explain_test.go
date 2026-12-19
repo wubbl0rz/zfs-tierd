@@ -74,6 +74,25 @@ func TestExplainWords(t *testing.T) {
 		t.Errorf("young moves at %s (next %v), want %s", v.at, v.next, want)
 	}
 
+	// The age, not the ctime: a copy is young from its creation, a
+	// written file from its last write; chmod's ctime does not count.
+	cp := &scan.File{Paths: []string{"a"}, Size: 4 << 20, Btime: now.Add(-time.Hour), Mtime: now.Add(-72 * time.Hour), Ctime: now.Add(-time.Hour)}
+	v = x.verdict(d, mover.Explained{Member: m, File: cp, SSD: 4 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung})
+	if got, want := nextText(v), "stays: young, created Tue 15 Dec 18:00"; got != want {
+		t.Errorf("copy: %q, want %q", got, want)
+	}
+	if a := fileAttrs(v); !slices.Contains(a, any("created")) || !slices.Contains(a, any(now.Add(-time.Hour).Format("2006-01-02 15:04-07:00"))) {
+		t.Errorf("copy, log attributes: %v", a)
+	}
+	wr := &scan.File{Paths: []string{"a"}, Size: 4 << 20, Btime: now.Add(-90 * time.Hour), Mtime: now.Add(-47 * time.Hour), Ctime: now.Add(-time.Hour)}
+	v = x.verdict(d, mover.Explained{Member: m, File: wr, SSD: 4 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung})
+	if got, want := nextText(v), "stays: young, modified Sun 13 Dec 20:00"; got != want {
+		t.Errorf("written: %q, want %q", got, want)
+	}
+	if want := time.Date(2026, 12, 16, 2, 0, 0, 0, time.Local); !v.at.Equal(want) {
+		t.Errorf("written moves at %s, want %s", v.at, want)
+	}
+
 	move := mover.Explained{Member: m, File: file(now.Add(-72 * time.Hour)), SSD: 1 << 20, HDD: 3 << 20, Action: mover.ActMove, Move: 1 << 20, Partial: true}
 	v = x.verdict(d, move)
 	if got, want := nextText(v), "moves 1M to the HDDs, Wed 16 Dec 02:00"; got != want {

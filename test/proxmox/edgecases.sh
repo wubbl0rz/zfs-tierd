@@ -20,8 +20,9 @@
 #                files' (export from a fresh dataset): the tier files still move
 #   nfs-over-member-child   hard NFS mount over a member's mountpoint, server cut off
 #   nfs-over-member-parent  the same over a parent directory of a member
-#   future-ctime files with a ctime 2 days ahead (clock moved, written, moved
-#                back): moved, not young, WARN in dry run/check/run-once/daemon
+#   future-ctime files with a ctime and age 2 days ahead (clock moved, written,
+#                moved back), one with a future mtime (touch -d): moved, not
+#                young, WARN in dry run/check/run-once/daemon
 #   guest-disks-setup guest-disks-open guest-disks-nights
 #   guest-disks-stopmove guest-disks-verify
 #                cirros VM (qcow2 + raw) and an Alpine CT (raw, loop) on a

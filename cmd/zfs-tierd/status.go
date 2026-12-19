@@ -73,6 +73,9 @@ type statusInfo struct {
 	metrics       string
 	metricsListen string
 	metricsDown   *metricsMark
+	// metricsServed: the running daemon's marker says it listens on
+	// metricsListen (not on the address of an older config).
+	metricsServed bool
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -367,6 +370,7 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 	if mok && mm.Err != "" {
 		si.metricsDown = &mm
 	}
+	si.metricsServed = mok && mm.Err == "" && mm.Addr != ""
 
 	si.schedule, si.sched = cfg.Schedule.String(), cfg.Schedule
 	si.nextWindow = cfg.Schedule.NextStart(now)

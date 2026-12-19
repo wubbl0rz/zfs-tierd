@@ -291,14 +291,18 @@ Each option has a one-line comment in the file. The details:
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
   metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
   serves none. Another address applies with the config, no restart.
-  For a Prometheus on another host `0.0.0.0:9567` or a host IP; see
+  For a Prometheus on another host `0.0.0.0:9567` (IPv4), `[::]:9567`
+  (IPv6 and IPv4) or a host IP; see
   [daemon](daemon.md#metrics).
 - `enabled: false`: skipped; crashed windows are still closed.
 - `ssd_value`: 16M = every block of any recordsize lands on the SSD.
-- `min_age`: from the last change (ctime). With 24h a file written at
-  22:00 is 4 h old at 02:00 and moves a night later, so the SSD holds
-  about two days of writes. 0 = move all every night; 7d keeps a week
-  on the SSD.
+- `min_age`: from the newest of creation and modification time. With
+  24h a file written at 22:00 is 4 h old at 02:00 and moves a night
+  later, so the SSD holds about two days of writes. 0 = move all every
+  night; 7d keeps a week on the SSD. Renaming, moving within the
+  dataset, `chmod` or `chown` do not make a file young; a copy
+  (`cp -a`, `rsync -a`) is a new file and is young. A time in the
+  future counts as old.
 - `pinned`: pinned blocks that reach the HDDs are brought back, as
   for the pins of [`zfs-tierd pin`](pin.md).
 - `snapshot_shared`: `move` suits rolling snapshots: the snapshot keeps

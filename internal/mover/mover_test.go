@@ -33,6 +33,8 @@ type fileSpec struct {
 	size  int64
 	mtime time.Time
 	ctime time.Time
+	// btime: zero is unknown (the age is the ctime).
+	btime time.Time
 	ext   []zfs.Extent
 	noInv bool
 	// embedded: no inventory entry, the data lies in a block pointer.
@@ -56,7 +58,7 @@ func input(rules config.Rules, open map[uint64]bool, files map[uint64]fileSpec) 
 		if ct.IsZero() {
 			ct = mt
 		}
-		fs = append(fs, scan.File{Ino: ino, Paths: f.paths, Size: f.size, Mtime: mt, Ctime: ct,
+		fs = append(fs, scan.File{Ino: ino, Paths: f.paths, Size: f.size, Mtime: mt, Ctime: ct, Btime: f.btime,
 			Immutable: f.immutable, AppendOnly: f.appendOnly, Uid: f.uid, Gid: f.gid})
 		if !f.noInv && !f.embedded {
 			inv[ino] = zfs.FileMap{Obj: ino, Extents: f.ext}

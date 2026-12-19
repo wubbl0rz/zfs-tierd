@@ -102,6 +102,17 @@ func (s *runSum) tally(pool string, toHDD, toSSD mover.Tally, skips map[string]i
 	}
 }
 
+// corrected counts what a correction-only pass (an unfinished night,
+// members back since a night) brought back to the SSD of pool, like the
+// correction run of a move: in the run's to_ssd files and the metrics.
+func (s *runSum) corrected(pool string, toSSD mover.Tally) {
+	if s == nil {
+		return
+	}
+	s.run.ToSSD += toSSD.Files
+	s.tally(pool, mover.Tally{}, toSSD, nil)
+}
+
 // emergencyOn counts an emergency run on pool, for the metrics.
 func (s *runSum) emergencyOn(pool string) {
 	if s == nil {
@@ -209,9 +220,7 @@ func (s *runSum) finish(ctx context.Context, code int, end time.Time) runlog.Run
 // warning: the totals only serve the metrics.
 func (s *runSum) saveTotals(stateDir string, run runlog.Run) {
 	err := metrics.UpdateTotals(stateDir, func(t *metrics.Totals) {
-		for _, m := range s.totals.Moved {
-			t.Add(m.Pool, m.Direction, m.Files, m.Bytes)
-		}
+		s.addMoved(t)
 		for pool, n := range s.totals.EmergencyRuns {
 			if t.EmergencyRuns == nil {
 				t.EmergencyRuns = map[string]uint64{}
@@ -225,6 +234,25 @@ func (s *runSum) saveTotals(stateDir string, run runlog.Run) {
 		t.Skipped = &metrics.Skipped{Kind: run.Kind, Started: run.Started, Pools: s.skips}
 	})
 	if err != nil {
+		s.log.Warn("cannot save the metrics totals", "err", err)
+	}
+}
+
+// addMoved adds the moved numbers of the run to t.
+func (s *runSum) addMoved(t *metrics.Totals) {
+	for _, m := range s.totals.Moved {
+		t.Add(m.Pool, m.Direction, m.Files, m.Bytes)
+	}
+}
+
+// saveCorrected adds what a correction outside a run (the daemon's
+// start) brought back to the metrics totals in stateDir. It is no run:
+// the last runs and the skips stay as they are.
+func (s *runSum) saveCorrected(stateDir string) {
+	if s == nil || len(s.totals.Moved) == 0 {
+		return
+	}
+	if err := metrics.UpdateTotals(stateDir, s.addMoved); err != nil {
 		s.log.Warn("cannot save the metrics totals", "err", err)
 	}
 }

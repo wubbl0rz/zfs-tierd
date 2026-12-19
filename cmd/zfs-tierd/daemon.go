@@ -218,13 +218,16 @@ func daemonRun(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config
 }
 
 // daemonCorrect corrects an unfinished night at the daemon's start:
-// the rest of that night's run, so its lines are run=night.
+// the rest of that night's run, so its lines are run=night. What it
+// brings back counts in the metrics.
 func daemonCorrect(ctx context.Context, log *slog.Logger, c *zfs.Client, cfg *config.Config) int {
 	log = runLog(log, runlog.KindNight)
 	if !selfTest(log) {
 		return 1
 	}
-	return correctPending(ctx, log, nil, c, cfg, nil)
+	s := &runSum{log: log}
+	defer s.saveCorrected(cfg.StateDir)
+	return correctPending(context.WithValue(ctx, sumKey{}, s), log, nil, c, cfg, nil)
 }
 
 // daemonRecover is one pass of the recover loop: close the

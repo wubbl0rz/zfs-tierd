@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/night"
 	"zfs-tierd/internal/rewrite"
+	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
 	"zfs-tierd/internal/zfs/zfstest"
 )
@@ -169,28 +171,46 @@ func TestDataRanges(t *testing.T) {
 	}
 }
 
-// A ctime in the future is no change and not young; the
-// file is moved and counted.
+// A ctime in the future is no change, an age in the future is not
+// young; such a file is moved, and one with an age in the future is
+// counted.
 func TestFutureCtime(t *testing.T) {
 	rules := config.Rules{MinAge: config.Duration(time.Hour)}
+	recent := invStart.Add(-time.Second)
 	in := input(rules, nil, map[uint64]fileSpec{
 		1: {paths: []string{"future.bin"}, size: M, ctime: now.Add(48 * time.Hour), ext: []zfs.Extent{ssd(0, M)}},
 		2: {paths: []string{"slightly.bin"}, size: M, ctime: now.Add(time.Minute), ext: []zfs.Extent{ssd(0, M)}},
 		3: {paths: []string{"young.bin"}, size: M, ctime: now.Add(-time.Minute), ext: []zfs.Extent{ssd(0, M)}},
+		// touch -d: the mtime in the future, the ctime not.
+		4: {paths: []string{"touched.bin"}, size: M, btime: old, mtime: now.Add(48 * time.Hour), ctime: old,
+			ext: []zfs.Extent{ssd(0, M)}},
+		// chmod while the clock was ahead: only the ctime in the
+		// future, the file itself is young.
+		5: {paths: []string{"chmod.bin"}, size: M, btime: recent, mtime: recent, ctime: now.Add(48 * time.Hour),
+			ext: []zfs.Extent{ssd(0, M)}},
 	})
 	s := Select(in)
-	if len(s.Move) != 1 || s.Move[0].rel() != "future.bin" {
-		t.Errorf("move %+v", s.Move)
+	var moved []string
+	for _, c := range s.Move {
+		moved = append(moved, c.rel())
 	}
-	if s.FutureCtime != 1 || !reflect.DeepEqual(s.FutureFirst, []string{"future.bin"}) {
-		t.Errorf("future %d %v", s.FutureCtime, s.FutureFirst)
+	slices.Sort(moved)
+	if !reflect.DeepEqual(moved, []string{"future.bin", "touched.bin"}) {
+		t.Errorf("move %v", moved)
+	}
+	slices.Sort(s.FutureFirst)
+	if s.FutureAge != 2 || !reflect.DeepEqual(s.FutureFirst, []string{"future.bin", "touched.bin"}) {
+		t.Errorf("future %d %v", s.FutureAge, s.FutureFirst)
 	}
 	// slightly ahead (within FutureSlack): changed since the inventory.
 	if s.SkippedTally(SkipChanged).Files != 2 {
 		t.Errorf("changed %+v", s.SkippedTally(SkipChanged))
 	}
+	if s.SkippedTally(SkipYoung).Files != 1 {
+		t.Errorf("young %+v", s.SkippedTally(SkipYoung))
+	}
 	// The correction run's rule: not young.
-	if r := keepReason(rules, false, []string{"future.bin"}, now.Add(48*time.Hour), now); r != "" {
+	if r := keepReason(rules, false, []string{"future.bin"}, &scan.File{Ctime: now.Add(48 * time.Hour)}, now); r != "" {
 		t.Errorf("keepReason %q", r)
 	}
 }
@@ -317,5 +337,42 @@ func TestCorrectionStopsAtDataLimit(t *testing.T) {
 	if rewrites != 1 || res.Corrected.Files != 1 || res.CorrectionCut != 2 ||
 		!strings.Contains(logs.String(), `level=WARN msg="`+CorrectionCutMsg+`" dataset=tiertest/d files_left=2 bytes_left=8K`) {
 		t.Errorf("rewrites %d corrected %+v cut %d\n%s", rewrites, res.Corrected, res.CorrectionCut, logs.String())
+	}
+}
+
+// min_age counts from the age (scan.File.Age): a file renamed or
+// chmod'ed (new ctime, old btime and mtime) is old and moves, oldest age
+// first; a copy (new btime) and a written file (new mtime) are young;
+// without a btime the ctime counts. A ctime since the inventory still
+// skips the file as changed.
+func TestSelectAge(t *testing.T) {
+	rules := config.Rules{MinAge: config.Duration(time.Hour)}
+	recent := invStart.Add(-time.Second)
+	ext := []zfs.Extent{ssd(0, M)}
+	in := input(rules, nil, map[uint64]fileSpec{
+		1: {paths: []string{"mv.bin"}, size: M, btime: old, mtime: old.Add(time.Hour), ctime: recent, ext: ext},
+		2: {paths: []string{"chmod.bin"}, size: M, btime: old.Add(3 * time.Hour), mtime: old, ctime: recent.Add(-time.Second), ext: ext},
+		3: {paths: []string{"copy.bin"}, size: M, btime: recent, mtime: old, ctime: recent, ext: ext},
+		4: {paths: []string{"written.bin"}, size: M, btime: old, mtime: recent, ctime: recent, ext: ext},
+		5: {paths: []string{"nobtime.bin"}, size: M, mtime: old, ctime: recent, ext: ext},
+		6: {paths: []string{"changed.bin"}, size: M, btime: old, mtime: old, ctime: invStart, ext: ext},
+	})
+	s := Select(in)
+	var moved []string
+	for _, c := range s.Move {
+		moved = append(moved, c.rel())
+	}
+	// Oldest age first, though chmod.bin has the older ctime and mtime.
+	if !reflect.DeepEqual(moved, []string{"mv.bin", "chmod.bin"}) {
+		t.Errorf("move %v", moved)
+	}
+	if n := s.SkippedTally(SkipYoung).Files; n != 3 {
+		t.Errorf("young %d", n)
+	}
+	if n := s.SkippedTally(SkipChanged).Files; n != 1 {
+		t.Errorf("changed %d", n)
+	}
+	if s.FutureAge != 0 {
+		t.Errorf("future %d", s.FutureAge)
 	}
 }

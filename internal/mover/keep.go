@@ -249,6 +249,10 @@ const (
 	PinGoneMsg  = "pinned path gone: pin removed"
 )
 
+// PinReplacedMsg: the night found a pinned file replaced by a new file
+// at the same path (an editor saving by rename): the pin moves to it.
+const PinReplacedMsg = "pinned file replaced: pin moved to the new file"
+
 // KeepUnreadableMsg warns about a corrupt keep list.
 const KeepUnreadableMsg = "keep list unreadable: ignored"
 

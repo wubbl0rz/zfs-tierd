@@ -76,7 +76,7 @@ planning (`zdb` inventory).
 
 | Reason | Key (log, `--json`) | Why the file stays on the SSD |
 |---|---|---|
-| `young` | `younger_than_min_age` | changed less than `min_age` ago |
+| `young` | `younger_than_min_age` | created or modified less than `min_age` ago |
 | `pinned` | `pinned` | matches a `pinned` pattern |
 | `kept on SSD` | `kept_on_ssd` | moved there by `move --to ssd`, not expired yet |
 | `pinned on SSD` | `pinned_on_ssd` | pinned by `zfs-tierd pin` |
@@ -170,13 +170,13 @@ signal), stdout stays empty; the exit status is the same as without
   key, `partial` or `window`, or `null`), `size_bytes`, `ssd_bytes`.
 - `total`: the sums over the datasets.
 
-## min_age and ctime
+## min_age
 
-`min_age` counts from the last change (ctime), which metadata writes
-(xattrs, ACLs, renames) also reset. On Samba shares with macOS clients
-(`vfs objects = fruit streams_xattr`), macOS tags files it opens, so a
-file on the SSD waits another `min_age`. Files already on the HDDs stay
-there.
+`min_age` counts from the newest of the file's creation and
+modification time. Renames, `chmod`, `chown`, xattrs and ACLs do not
+reset it; a copy (`cp -a`, `rsync -a`) is a new file and young again,
+even when it keeps the old modification time. A filesystem that reports
+no creation time counts from the last change (ctime).
 
 ## Examples
 
