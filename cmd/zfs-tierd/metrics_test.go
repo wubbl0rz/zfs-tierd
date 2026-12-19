@@ -508,6 +508,54 @@ func TestStatusMetrics(t *testing.T) {
 	}
 }
 
+// status --json has the metrics endpoint (null when off) and --short
+// names it only while the running daemon cannot listen there.
+func TestStatusMetricsJSONShort(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	ctx, log := context.Background(), slog.New(slog.DiscardHandler)
+	running := fakeSources()
+	running.holder = func(p string) (int, bool) { return 42, strings.HasSuffix(p, daemonLockName) }
+	down := running
+	down.metricsMark = func(string) (metricsMark, bool) {
+		return metricsMark{Listen: "127.0.0.1:9567", Err: "bind: address already in use", Since: now.Add(-time.Hour)}, true
+	}
+	metricsOf := func(cfg *config.Config, src statusSources) string {
+		var out bytes.Buffer
+		statusJSONWith(ctx, log, &out, cfg, src, 0, now)
+		var d struct {
+			Metrics json.RawMessage `json:"metrics"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		return string(d.Metrics)
+	}
+	short := func(cfg *config.Config, src statusSources) string {
+		var out bytes.Buffer
+		statusShortWith(ctx, log, &out, cfg, src, now)
+		return out.String()
+	}
+	on := metricsCfg(t, "127.0.0.1:9567")
+	for _, c := range []struct {
+		name string
+		cfg  *config.Config
+		src  statusSources
+		want string
+	}{
+		{"off", metricsCfg(t, ""), running, `null`},
+		{"served", on, running, `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":true,"error":null,"not_served_since":null}`},
+		{"no daemon", on, fakeSources(), `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":false,"error":null,"not_served_since":null}`},
+		{"down", on, down, `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":false,"error":"bind: address already in use","not_served_since":"2026-12-18T11:00:00Z"}`},
+	} {
+		if got := metricsOf(c.cfg, c.src); got != c.want {
+			t.Errorf("%s: metrics %s, want %s", c.name, got, c.want)
+		}
+		if got, want := strings.Contains(short(c.cfg, c.src), "metrics not served"), c.name == "down"; got != want {
+			t.Errorf("%s: --short has \"metrics not served\" %v, want %v", c.name, got, want)
+		}
+	}
+}
+
 // Pins have no expiry: they count, as do unexpired timed keeps.
 func TestPinnedEntriesCountsPins(t *testing.T) {
 	dir := t.TempDir()
