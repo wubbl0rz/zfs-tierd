@@ -225,7 +225,8 @@ func (e *Env) logMsg(ctx context.Context, m PatternMsg) {
 	e.Log.Log(ctx, m.Level, m.Msg, attrs...)
 }
 
-// pinnedHDD sums the bytes of the pinned corrections.
+// pinnedHDD sums the bytes of the pinned corrections (rules.pinned and
+// pins).
 func pinnedHDD(cs []Candidate) uint64 {
 	var n uint64
 	for _, c := range cs {

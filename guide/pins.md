@@ -33,8 +33,9 @@ tank/data  *.iso cache/
 - `FILES`, `ON SSD`, `ON HDD`: the files of the target when the last
   run planned its dataset (or the pin or move made it). `-` if no run
   did yet.
-- `STATUS`: `all on SSD`, `partly` with the share on the SSD, `not yet`
-  (nothing on the SSD), `not found` (the path shows another file or
+- `STATUS`: `all on SSD`, `partly` with the share on the SSD (the
+  correction run of the next night brings the rest of a pin back),
+  `not yet` (nothing on the SSD), `not found` (the path shows another file or
   none: deleted, or renamed since the last run; the next night finds a
   renamed one and removes a deleted one), `not checked yet`.
 

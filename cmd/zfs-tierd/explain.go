@@ -544,11 +544,19 @@ func nextText(v verdictOf) string {
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.ToSSD > 0:
-		return fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.ToSSD), e.Pinned)
+		return fmt.Sprintf("brings %s back to the SSD: pinned by %s", ui.Bytes(e.ToSSD), pinnedBy(e))
 	case e.SSD == 0 && e.HDD > 0:
 		return "nothing to move: already on the HDDs"
 	}
 	return "nothing to move"
+}
+
+// pinnedBy names what pins e: its rules.pinned pattern, else its pin.
+func pinnedBy(e mover.Explained) string {
+	if e.Pinned == "" && e.Pin != nil {
+		return ui.Safe(e.Pin.Path)
+	}
+	return strconv.Quote(e.Pinned)
 }
 
 // dsText names the dataset and, if it is another one, the tree member.
@@ -633,7 +641,7 @@ func fileAttrs(v verdictOf) []any {
 func extraLines(e mover.Explained, now time.Time) [][2]string {
 	var ls [][2]string
 	if e.ToSSD > 0 && e.Action != "" {
-		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD: pinned by %q", ui.Bytes(e.ToSSD), e.Pinned)})
+		ls = append(ls, [2]string{"correction", fmt.Sprintf("brings %s back to the SSD: pinned by %s", ui.Bytes(e.ToSSD), pinnedBy(e))})
 	}
 	if e.Shared > 0 && e.Action == mover.ActMove {
 		what := "snapshot"
@@ -867,7 +875,7 @@ func shortVerdict(v verdictOf) string {
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.ToSSD > 0:
-		return fmt.Sprintf("back to the SSD: pinned by %q", e.Pinned)
+		return "back to the SSD: pinned by " + pinnedBy(e)
 	case e.HDD > 0:
 		return "on the HDDs"
 	}

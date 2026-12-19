@@ -168,6 +168,9 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		log.Info("stopped before the overview: nothing moved")
 		return 1 // run turns it into the code of the signal
 	}
+	if refusePinned(log, target, plans) {
+		return 1
+	}
 	switch {
 	case asked:
 		// Planned again under the lock: the numbers that are moved now.
@@ -270,8 +273,37 @@ func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clie
 		log.Info("stopped before the overview: nothing moved")
 		return nil, nil, nil, nil, 1, false // run turns it into the code of the signal
 	}
+	if refusePinned(log, target, plans) {
+		return nil, nil, nil, nil, 1, false
+	}
 	showOverview(log, out, cfg, target, plans)
 	return cfg, target, r, plans, 0, true
+}
+
+// refusePinned logs the targets of move --to hdd that meet a pin, one
+// error each with unpin as the fix, and reports whether there were any:
+// the move then moves nothing.
+func refusePinned(log *slog.Logger, t *mover.Target, plans []*planned) bool {
+	found := false
+	for _, pd := range plans {
+		for _, x := range pd.p.PinnedTargets {
+			found = true
+			log.Error(pinnedTargetMsg(t.Items[x.Target].Arg, x), "fix", "zfs-tierd unpin "+shell.Quote(x.Pin))
+		}
+	}
+	return found
+}
+
+// pinnedTargetMsg is the error of target arg that meets a pin.
+func pinnedTargetMsg(arg string, x mover.PinnedTarget) string {
+	what := "pinned"
+	switch x.Meet {
+	case mover.PinAbove:
+		what = "inside the pinned " + ui.Safe(x.Pin)
+	case mover.PinBelow:
+		what = "holds the pinned " + ui.Safe(x.Pin)
+	}
+	return ui.Safe(arg) + ": " + what + ", nothing moved"
 }
 
 // refuseMove ends a move whose plans cannot move anything: none could be
@@ -779,11 +811,6 @@ func updateKeep(log *slog.Logger, cfg *config.Config, t *mover.Target, pd *plann
 	if err != nil {
 		log.Error(keepSaveMsg, "err", err, "fix", moveCommand(a)+keepSaveFixNote)
 		return 1
-	}
-	for _, e := range remove {
-		if pinned(e) {
-			log.Info("pin removed", "dataset", d.Name, "target", e.Path)
-		}
 	}
 	for _, e := range add {
 		switch {

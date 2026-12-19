@@ -60,9 +60,20 @@ While it moves, a progress line on a terminal shows the dataset
 ## To the HDDs
 
 Like a night: in windows, with a correction run afterwards.
-Pinned files are skipped; young files move (`min_age`, the size rules
-and the keep list do not apply). `--to hdd` removes its targets
-from the keep list, pins of [pin](pin.md) too (`pin removed`).
+Files of `rules.pinned` are skipped; young files move (`min_age`, the
+size rules and the keep list do not apply). `--to hdd` removes its
+targets from the keep list.
+
+A target pinned with [pin](pin.md), inside a pin or holding one is an
+error (exit 1), also with `--dry-run`: nothing moves, the keep list
+stays. Unpin first:
+
+```
+/tank/data/db: pinned, nothing moved
+  zfs-tierd unpin /tank/data/db
+/tank/data: holds the pinned /tank/data/db, nothing moved
+  zfs-tierd unpin /tank/data/db
+```
 
 ## To the SSD
 
@@ -123,8 +134,9 @@ guard, output) but ignores the schedule: a move may run for days.
 ## Exit status
 
 - 0: moved, or nothing to move.
-- 1: a failure, no room on the SSD, the keep list cannot be written,
-  another run holds the lock, or the answer was no.
+- 1: a failure, a pinned target (`--to hdd`), no room on the SSD, the
+  keep list cannot be written, another run holds the lock, or the
+  answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM, also if an

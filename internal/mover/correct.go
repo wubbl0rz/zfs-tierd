@@ -108,8 +108,8 @@ type nightRun struct {
 }
 
 // correctionCandidates lists the files of the correction run:
-//   - the planned corrections (pinned files that had blocks on the HDDs
-//     in the inventory); a file changed since the plan is read again
+//   - the planned corrections (pinned files, by rules.pinned or a pin,
+//     that had blocks on the HDDs in the inventory); a file changed since the plan is read again
 //     with zdb (Recheck);
 //   - if a window was opened (nr set): every file of every member (each
 //     scanned again, unless the scan of a correction-only pass is fresh)
@@ -187,6 +187,7 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 				e.logMsg(context.Background(), msg)
 			}
 		}
+		pin := pinCover(p.keep, p.Dataset.Name, m.Name, tree)
 		in := Input{Member: i, Tree: tree}
 		if i > 0 {
 			in.Show = m.Show
@@ -206,6 +207,9 @@ func (e *Env) correctionCandidates(p *Plan, nr *nightRun, skip map[int]bool, res
 			c := in.candidate(f, pos, nil)
 			c.Bytes = uint64(f.Size)
 			c.Why = keepReason(p.Dataset.Rules, m.Fold, m.patternPaths(f.Paths), f.Ctime, now)
+			if pin != nil && pin[pos] >= 0 {
+				c.Why = SkipPinned
+			}
 			c.Recheck = true
 			todo = append(todo, c)
 		}

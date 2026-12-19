@@ -2,8 +2,10 @@ package mover
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +191,156 @@ func TestRefreshKeep(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "level=WARN") {
 		t.Errorf("warned:\n%s", logs)
+	}
+}
+
+// The blocks a pinned file has on the HDDs come back like those of a
+// rules.pinned file: a planned correction, also for a file entirely on
+// the HDDs (the inventory keeps its placement) and below a timed entry
+// inside the pinned directory. A move run plans none.
+func TestSelectPinCorrects(t *testing.T) {
+	files := map[uint64]fileSpec{
+		1: {paths: []string{"p/a.bin"}, size: 2 * M, ext: []zfs.Extent{hdd(0, M), ssd(M, M)}},
+		2: {paths: []string{"p/t/b.bin"}, size: M, ext: []zfs.Extent{hdd(0, M)}},
+		3: {paths: []string{"k/c.bin"}, size: M, ext: []zfs.Extent{hdd(0, M)}},
+	}
+	in := input(config.Rules{}, nil, files)
+	for d := 0; d < in.Tree.Dirs(); d++ {
+		in.Tree.SetDirIdent(int32(d), uint64(100+d), time.Time{})
+	}
+	pIno, _ := dirIdent(t, in.Tree, "p")
+	tIno, _ := dirIdent(t, in.Tree, "p/t")
+	kIno, _ := dirIdent(t, in.Tree, "k")
+	keep := []KeepEntry{
+		{Dataset: "tank/d", Member: "tank/d", Inode: pIno, IsDir: true, Pinned: true},
+		{Dataset: "tank/d", Member: "tank/d", Inode: tIno, IsDir: true, Until: now.Add(time.Hour)},
+		{Dataset: "tank/d", Member: "tank/d", Inode: kIno, IsDir: true, Until: now.Add(time.Hour)},
+	}
+	ms, whole := keepMarks(keep, "tank/d", "tank/d", now)
+	in.Kept = cover(in.Tree, ms, whole)
+	in.KeptPin = func(i int) bool { return keep[i].Pinned }
+	in.Pin = pinCover(keep, "tank/d", "tank/d", in.Tree)
+	s := Select(in)
+	var got []string
+	for _, c := range s.Correct {
+		got = append(got, c.rel()+" "+string(c.Why))
+	}
+	slices.Sort(got)
+	if want := []string{"p/a.bin pinned", "p/t/b.bin pinned"}; !slices.Equal(got, want) {
+		t.Errorf("corrections %q, want %q", got, want)
+	}
+
+	// The inventory keeps the placement of a pinned file on the HDDs.
+	m := &Member{Tree: in.Tree, pin: in.Pin}
+	m.hddOnly = make(bitset, 1)
+	for ino := range files {
+		m.placed(zfs.FileMap{Obj: ino, Extents: []zfs.Extent{hdd(0, M)}}, nil)
+	}
+	var inv []uint64
+	for _, f := range m.inv {
+		inv = append(inv, f.Obj)
+	}
+	slices.Sort(inv)
+	if !slices.Equal(inv, []uint64{1, 2}) {
+		t.Errorf("placements kept for %v, want the pinned 1 2", inv)
+	}
+
+	// A move run (to the HDDs) corrects nothing.
+	in.Target = make([]int32, in.Tree.Len())
+	in.Kept, in.Pin = nil, nil
+	if s := Select(in); len(s.Correct) != 0 {
+		t.Errorf("move run corrects %d files", len(s.Correct))
+	}
+}
+
+// The correction run of the night brings back every HDD block of a
+// pinned file written since the windows opened, also below a timed
+// entry inside the pin; other files only their window blocks.
+func TestCorrectionCandidatesPin(t *testing.T) {
+	p, _ := correctPlan(t, config.Rules{}, map[string]int{"db/live.sqlite": M, "db/t/x.bin": M, "other.bin": M})
+	m := p.Members[0]
+	dbIno, dbBt := dirIdent(t, m.Tree, "db")
+	tIno, tBt := dirIdent(t, m.Tree, "db/t")
+	p.keep = []KeepEntry{
+		{Dataset: "tank/d", Member: "tank/d", Inode: tIno, Btime: tBt, IsDir: true, Until: time.Now().Add(time.Hour)},
+		{Dataset: "tank/d", Member: "tank/d", Inode: dbIno, Btime: dbBt, IsDir: true, Pinned: true},
+	}
+	env, _ := scriptEnv(&scriptRunner{})
+	env.Now = time.Now
+	res := Result{failed: map[key]bool{}, skipped: map[key]string{}, corrected: map[key]bool{}}
+	nr := &nightRun{Txg: 100, Since: time.Now().Add(-time.Minute), Moved: map[key]bool{}}
+	var got []string
+	for _, c := range env.correctionCandidates(p, nr, nil, &res) {
+		got = append(got, c.rel()+" "+string(c.Why))
+	}
+	slices.Sort(got)
+	if want := []string{"db/live.sqlite pinned", "db/t/x.bin pinned", "other.bin "}; !slices.Equal(got, want) {
+		t.Errorf("candidates %q, want %q", got, want)
+	}
+}
+
+// move --to hdd finds the targets that are pinned, lie inside a pin or
+// hold one, by inode in the scanned trees; whole filesystems too. A
+// target beside a pin, or a timed entry, is no conflict.
+func TestPinnedTargets(t *testing.T) {
+	bt := time.Unix(5000, 0)
+	tr := identTree(t,
+		scan.File{Ino: 1, Paths: []string{"a/b/f1"}, Btime: bt},
+		scan.File{Ino: 2, Paths: []string{"a/f2"}, Btime: bt},
+		scan.File{Ino: 3, Paths: []string{"x/f3"}, Btime: bt},
+		scan.File{Ino: 4, Paths: []string{"y/f4"}, Btime: bt},
+	)
+	sub := identTree(t, scan.File{Ino: 9, Paths: []string{"g"}, Btime: bt})
+	aIno, aBt := dirIdent(t, tr, "a")
+	bIno, bBt := dirIdent(t, tr, "a/b")
+	xIno, xBt := dirIdent(t, tr, "x")
+	yIno, yBt := dirIdent(t, tr, "y")
+	entry := func(ino uint64, btime int64, dir, pinned bool) KeepEntry {
+		return KeepEntry{Dataset: "tank/d", Member: "tank/d", Inode: ino, Btime: btime, IsDir: dir, Pinned: pinned,
+			Until: now.Add(time.Hour)}
+	}
+	item := func(arg string, ino uint64, btime int64, dir bool) TargetItem {
+		return TargetItem{Arg: arg, Dataset: "tank/d", Member: "tank/d", Ino: ino, Btime: btime, IsDir: dir}
+	}
+	p := &Plan{Dataset: config.Dataset{Name: "tank/d"}, Members: []*Member{
+		{Name: "tank/d", Mountpoint: "/tank/d", Tree: tr},
+		{Name: "tank/d/sub", Mountpoint: "/tank/d/sub", Tree: sub},
+	}}
+	p.keep = []KeepEntry{
+		entry(bIno, bBt, true, true),  // pin a/b
+		entry(1, 5000, false, false),  // timed a/b/f1
+		entry(xIno, xBt, true, true),  // pin x
+		entry(yIno, yBt, true, false), // timed y
+		{Dataset: "tank/d", Member: "tank/d/sub", Path: "tank/d/sub", Whole: true, IsDir: true, Pinned: true},
+	}
+	tg := &Target{To: ToHDD, Items: []TargetItem{
+		item("/tank/d/a", aIno, aBt, true),                                // holds a/b
+		item("/tank/d/a/b/f1", 1, 5000, false),                            // inside a/b
+		item("/tank/d/x", xIno, xBt, true),                                // is x
+		item("/tank/d/y", yIno, yBt, true),                                // timed only
+		item("/tank/d/a/f2", 2, 5000, false),                              // beside a/b
+		{Arg: "tank/d", Dataset: "tank/d", Member: "tank/d", Whole: true}, // holds them all
+		{Arg: "/tank/d/sub/g", Dataset: "tank/d", Member: "tank/d/sub", Ino: 9, Btime: 5000},
+	}}
+	var got []string
+	for _, x := range pinnedTargets(p, tg) {
+		got = append(got, fmt.Sprintf("%s %d %s", tg.Items[x.Target].Arg, x.Meet, x.Pin))
+	}
+	want := []string{
+		"/tank/d/a 2 /tank/d/a/b",
+		"/tank/d/a/b/f1 1 /tank/d/a/b",
+		"/tank/d/x 0 /tank/d/x",
+		"tank/d 2 /tank/d/a/b",
+		"tank/d 2 /tank/d/sub",
+		"tank/d 2 /tank/d/x",
+		"/tank/d/sub/g 1 /tank/d/sub",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// No pin: nothing.
+	p.keep = []KeepEntry{entry(yIno, yBt, true, false)}
+	if got := pinnedTargets(p, tg); len(got) != 0 {
+		t.Errorf("without pins: %+v", got)
 	}
 }

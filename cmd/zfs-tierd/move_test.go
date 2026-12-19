@@ -238,6 +238,35 @@ func TestTargetErrorLine(t *testing.T) {
 	}
 }
 
+// move --to hdd of a target that meets a pin: one error per pin, unpin
+// as the fix; nothing to refuse without one.
+func TestRefusePinned(t *testing.T) {
+	var b bytes.Buffer
+	log := slog.New(logx.NewPretty(&b, slog.LevelWarn, false))
+	tg := &mover.Target{To: mover.ToHDD, Items: []mover.TargetItem{{Arg: "/tank/data/db"}, {Arg: "/tank/data"}, {Arg: "/tank/data/db/x"}}}
+	p := &mover.Plan{PinnedTargets: []mover.PinnedTarget{
+		{Target: 0, Meet: mover.PinIsTarget, Pin: "/tank/data/db"},
+		{Target: 1, Meet: mover.PinBelow, Pin: "/tank/data/my db"},
+		{Target: 2, Meet: mover.PinAbove, Pin: "/tank/data/db"},
+	}}
+	if !refusePinned(log, tg, []*planned{{p: &mover.Plan{}}, {p: p}}) {
+		t.Fatal("not refused")
+	}
+	want := "error: /tank/data/db: pinned, nothing moved\n" +
+		"  zfs-tierd unpin /tank/data/db\n" +
+		"error: /tank/data: holds the pinned /tank/data/my db, nothing moved\n" +
+		"  zfs-tierd unpin '/tank/data/my db'\n" +
+		"error: /tank/data/db/x: inside the pinned /tank/data/db, nothing moved\n" +
+		"  zfs-tierd unpin /tank/data/db\n"
+	if b.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", b.String(), want)
+	}
+	b.Reset()
+	if refusePinned(log, tg, []*planned{{p: &mover.Plan{}}}) || b.Len() != 0 {
+		t.Errorf("refused without a pin:\n%s", &b)
+	}
+}
+
 // --until: a duration from now, a date (kept through that day) or an
 // RFC 3339 time; a time not in the future, garbage and --to hdd are
 // usage errors. The question's fix repeats it.

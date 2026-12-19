@@ -297,7 +297,8 @@ Each option has a one-line comment in the file. The details:
   22:00 is 4 h old at 02:00 and moves a night later, so the SSD holds
   about two days of writes. 0 = move all every night; 7d keeps a week
   on the SSD.
-- `pinned`: pinned blocks that reach the HDDs are brought back.
+- `pinned`: pinned blocks that reach the HDDs are brought back, as
+  for the pins of [`zfs-tierd pin`](pin.md).
 - `snapshot_shared`: `move` suits rolling snapshots: the snapshot keeps
   the old copy on the SSD until it is destroyed. `skip` keeps blocks
   older than the newest snapshot on the SSD; with daily snapshots the

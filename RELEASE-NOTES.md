@@ -16,7 +16,9 @@ zfs-tierd unpin /tank/data/db    # the nightly runs move it by the rules again
 ```
 
 No pattern needed for one file or directory; a pin follows `mv` and
-`zfs rename` and ends when the file is deleted. See
+`zfs rename` and ends when the file is deleted. Writes that land on the
+HDDs during the night come back to the SSD at its end. `move --to hdd`
+refuses pinned paths: unpin them first. See
 [pin](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/pin.md).
 
 ### 📈 Prometheus metrics
