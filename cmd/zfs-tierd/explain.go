@@ -472,12 +472,13 @@ func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
 	v.stay = e.Reason.Word()
 	switch e.Reason {
 	case mover.SkipYoung:
-		v.at = movesAt(sched, e.File.Ctime.Add(minAge), x.now)
+		age, _ := e.File.Age()
+		v.at = movesAt(sched, age.Add(minAge), x.now)
 	case mover.SkipKept:
 		if e.Kept != nil {
 			due := e.Kept.Until
-			if young := e.File.Ctime.Add(minAge); young.After(due) {
-				due = young
+			if age, _ := e.File.Age(); age.Add(minAge).After(due) {
+				due = age.Add(minAge)
 			}
 			v.at = movesAt(sched, due, x.now)
 		}
@@ -540,7 +541,8 @@ func nextText(v verdictOf) string {
 	case e.Action == mover.ActMove:
 		return fmt.Sprintf("moves %s to the HDDs, %s", ui.Bytes(e.Move), v.when(v.at))
 	case v.stay != "" && e.Reason == mover.SkipYoung:
-		return "stays: " + v.stay + ", changed " + v.when(e.File.Ctime.Local())
+		age, from := e.File.Age()
+		return "stays: " + v.stay + ", " + string(from) + " " + v.when(age.Local())
 	case v.stay != "":
 		return "stays: " + v.stay
 	case e.ToSSD > 0:
@@ -614,6 +616,10 @@ func fileAttrs(v verdictOf) []any {
 	var attrs []any
 	if v.stay != "" {
 		attrs = append(attrs, "stays", v.stay)
+	}
+	if e.Reason == mover.SkipYoung {
+		age, from := e.File.Age()
+		attrs = append(attrs, string(from), age.Local().Format(logx.Minute))
 	}
 	if !v.at.IsZero() {
 		attrs = append(attrs, "moves_at", v.at.Format(logx.Minute))

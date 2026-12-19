@@ -129,7 +129,7 @@ metrics:
 #   enabled: false = skip the dataset.
 #   ssd_value: the special_small_blocks it should have ("check" warns).
 #   rules:
-#     min_age: keep files on the SSD until they are this old (ctime).
+#     min_age: keep files on the SSD this long after creation or last write.
 #     min_size, max_size: smallest / largest file to move; 0 = no limit.
 #     pinned: files that always stay on the SSD; .gitignore patterns.
 #     snapshot_shared: blocks a snapshot holds. move: moved anyway (for

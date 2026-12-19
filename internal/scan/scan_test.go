@@ -401,3 +401,27 @@ func TestStatNoSymlink(t *testing.T) {
 		t.Error("StatState followed the symlinked parent")
 	}
 }
+
+// The age is the newer of creation and modification time: mv, chmod and
+// chown (a new ctime) leave it, a copy (cp -a: new btime, old mtime) and
+// a write (new mtime) renew it; without a btime it is the ctime.
+func TestAge(t *testing.T) {
+	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	recent := time.Date(2026, 12, 19, 10, 0, 0, 500, time.UTC)
+	for _, tc := range []struct {
+		name string
+		f    File
+		want time.Time
+		from AgeFrom
+	}{
+		{"mv, chmod", File{Btime: old, Mtime: old.Add(time.Hour), Ctime: recent}, old.Add(time.Hour), AgeModified},
+		{"cp -a", File{Btime: recent, Mtime: old, Ctime: recent}, recent, AgeCreated},
+		{"written", File{Btime: old, Mtime: recent, Ctime: recent}, recent, AgeModified},
+		{"same second", File{Btime: recent.Truncate(time.Second), Mtime: recent, Ctime: recent}, recent.Truncate(time.Second), AgeCreated},
+		{"no btime", File{Mtime: old, Ctime: recent}, recent, AgeChanged},
+	} {
+		if got, from := tc.f.Age(); !got.Equal(tc.want) || from != tc.from {
+			t.Errorf("%s: %v %s, want %v %s", tc.name, got, from, tc.want, tc.from)
+		}
+	}
+}

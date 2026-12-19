@@ -81,16 +81,39 @@ func TestCorrectRanges(t *testing.T) {
 
 func TestKeepReason(t *testing.T) {
 	r := config.Rules{Pinned: []string{"db/**"}, MinAge: config.Duration(time.Hour), MaxSize: M}
-	if got := keepReason(r, false, []string{"db/x.sqlite"}, old, now); got != SkipPinned {
+	if got := keepReason(r, false, []string{"db/x.sqlite"}, &scan.File{Ctime: old}, now); got != SkipPinned {
 		t.Errorf("pinned: %q", got)
 	}
-	if got := keepReason(r, false, []string{"a.bin"}, now.Add(-time.Minute), now); got != SkipYoung {
+	if got := keepReason(r, false, []string{"a.bin"}, &scan.File{Ctime: now.Add(-time.Minute)}, now); got != SkipYoung {
 		t.Errorf("young: %q", got)
 	}
 	// The size rules only keep the mover away: not a reason to pull
 	// the file's old HDD blocks back.
-	if got := keepReason(r, false, []string{"a.tmp"}, old, now); got != "" {
+	if got := keepReason(r, false, []string{"a.tmp"}, &scan.File{Ctime: old}, now); got != "" {
 		t.Errorf("not pinned, not young: %q", got)
+	}
+}
+
+// The correction run's young test counts from the age (scan.File.Age),
+// not the ctime: a file renamed or chmod'ed since is not young, a copy
+// or a written file is.
+func TestKeepReasonAge(t *testing.T) {
+	r := config.Rules{MinAge: config.Duration(time.Hour)}
+	recent := now.Add(-time.Minute)
+	for _, tc := range []struct {
+		name string
+		f    scan.File
+		want Reason
+	}{
+		{"mv, chmod", scan.File{Btime: old, Mtime: old, Ctime: recent}, ""},
+		{"cp -a", scan.File{Btime: recent, Mtime: old, Ctime: recent}, SkipYoung},
+		{"written", scan.File{Btime: old, Mtime: recent, Ctime: recent}, SkipYoung},
+		{"no btime", scan.File{Mtime: old, Ctime: recent}, SkipYoung},
+		{"mtime in the future", scan.File{Btime: old, Mtime: now.Add(48 * time.Hour), Ctime: recent}, ""},
+	} {
+		if got := keepReason(r, false, []string{"a.bin"}, &tc.f, now); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -138,7 +161,7 @@ func TestCorrectionCandidates(t *testing.T) {
 	// (pinned, unchanged).
 	live := candidate(f[ino["db/live.sqlite"]], []zfs.Extent{hdd(0, M)})
 	live.Why = SkipPinned
-	live.SetTimes(live.Mtime(), live.Ctime().Add(-time.Hour))
+	live.SetTimes(live.Age(), live.Ctime().Add(-time.Hour))
 	still := candidate(f[ino["db/still.sqlite"]], []zfs.Extent{hdd(0, M)})
 	still.Why = SkipPinned
 	p.Selection.Correct = []Candidate{live, still}

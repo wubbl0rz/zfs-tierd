@@ -89,8 +89,9 @@ What some short findings mean, and what to do:
   opens no window, so nothing moves. Free space or `chattr -i` it.
 - `open for writing every night`: likely guest disk images; keep them
   out of the tree (a zvol or an untiered dataset) or pin them.
-- `files with a ctime in the future`: the clock went back. They count
-  as old until the clock passes their ctime or they change.
+- `files created or modified in the future`: the clock went back, or
+  a modification time was set ahead (`touch -d`). They count as old
+  until the clock passes that time or they are written.
 - `immutable`, `append-only`, `owners at their quota`: `chattr -i`/`-a`,
   pin them, or raise the quota.
 - `pinned files do not fit`, `SSD reaches its data limit`, `frequent

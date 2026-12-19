@@ -59,6 +59,20 @@
   `dataset=` for a dataset's option) and per dataset added or removed
   (`change=added`/`removed`).
 
+- Changed: `min_age` counts from the newest of a file's creation and
+  modification time (its age), not from its ctime. `mv`, `chmod`,
+  `chown`, links and xattrs no longer make a file young again; a copy
+  (`cp -a`, `rsync -a`) is still young. Where the filesystem reports no
+  creation time the ctime counts as before. The moves of a night and an
+  emergency run go oldest age first. An age more than 5 minutes ahead
+  of the clock counts as old: the warning is now
+  `files created or modified in the future: treated as old` (nights,
+  dry run, `check --full`); a ctime in the future alone gives none.
+  `explain` says `young, created ...` or `young, modified ...`;
+  `explain --json` has `age` and `age_from`. Detecting changes (files
+  changed since the inventory, before a batch, since the first window)
+  stays on the ctime.
+
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files
   next to the config and in `/run` and the commands with `--json`;

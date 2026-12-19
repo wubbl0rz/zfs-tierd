@@ -118,7 +118,7 @@ func TestMoveRecordsOutcomes(t *testing.T) {
 	}
 	b := candidate(byName["b.bin"], []zfs.Extent{ssd(0, 1024)})
 	chg := whole("chg.bin")
-	chg.SetTimes(chg.Mtime(), chg.Ctime().Add(-time.Hour))          // changed since the plan
+	chg.SetTimes(chg.Age(), chg.Ctime().Add(-time.Hour))            // changed since the plan
 	bad := candidate(byName["bad.bin"], []zfs.Extent{ssd(0, 2048)}) // own rewrite call
 	pin := candidate(byName["pin.bin"], []zfs.Extent{hdd(0, 4096)})
 	pin.Why = SkipPinned
@@ -261,7 +261,7 @@ func TestMoveMergesSkipsAndCorrections(t *testing.T) {
 	a := candidate(byName["a.bin"], nil)
 	a.Bytes = 4096
 	chg := candidate(byName["chg.bin"], []zfs.Extent{ssd(0, M), ssd(M, M)})
-	chg.SetTimes(chg.Mtime(), chg.Ctime().Add(-time.Hour)) // changed since the plan
+	chg.SetTimes(chg.Age(), chg.Ctime().Add(-time.Hour)) // changed since the plan
 	sel := Selection{Move: []Candidate{a, chg}, Skipped: map[Reason]*Tally{}}
 	sel.skip(SkipSmall, 4096, byName["x.tmp"], &Input{Record: true})
 	sel.skip(SkipOpen, 4096, byName["open.bin"], &Input{Record: true})

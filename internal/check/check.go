@@ -1061,7 +1061,7 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 // with the messages of the plan log: pinned patterns that match nothing,
 // pinned files (rules.pinned and pins of keep) that do not fit the
 // special class (by their size; the plan counts the inventory's bytes)
-// and files with a ctime in the future.
+// and files created or modified in the future.
 func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.Special, keep []mover.KeepEntry, r *Report) {
 	add := func(m mover.PatternMsg) {
 		f := r.add(m.Level, d.Name, m.Text, m.Attrs...)
@@ -1079,7 +1079,7 @@ func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.
 		add(*m)
 	}
 	if future > 0 {
-		r.add(slog.LevelWarn, d.Name, fmt.Sprintf("%s: %d files (%s)", mover.FutureCtimeMsg, future, strings.Join(first, ", ")),
+		r.add(slog.LevelWarn, d.Name, fmt.Sprintf("%s: %d files (%s)", mover.FutureAgeMsg, future, strings.Join(first, ", ")),
 			"files", future, "first", first)
 	}
 }

@@ -532,7 +532,7 @@ func TestMoveToSSDNoWindow(t *testing.T) {
 	big.Bytes, big.Size, big.Why = 300*M, 300*M, WhyToSSD
 	ch := candidate(f[ino["changed.bin"]], []zfs.Extent{hdd(0, M)})
 	ch.Why = WhyToSSD
-	ch.SetTimes(ch.Mtime(), ch.Ctime().Add(-time.Hour)) // the file changed since
+	ch.SetTimes(ch.Age(), ch.Ctime().Add(-time.Hour)) // the file changed since
 	p.Selection.Correct = []Candidate{big, ch}
 
 	r := &scriptRunner{}

@@ -35,6 +35,18 @@ INFO config reloaded changes=1 schedule=02:00-06:00 ...
 INFO config changed dataset=tank/data option=rules.min_age old=24h new=7d
 ```
 
+### 🕰️ Renaming a file no longer keeps it on the SSD
+
+`min_age` now counts from when a file was created or last written,
+not from its last change of any kind. Moving files into another folder,
+sorting a photo collection or a recursive `chmod` no longer keeps them
+on the SSD for another `min_age`; a fresh copy (`cp -a`, `rsync -a`)
+still counts as new. `explain` shows which time counts:
+
+```
+  next run    stays: young, created Tue 15 Dec 18:00
+```
+
 ### 📈 Prometheus metrics
 
 The daemon can serve metrics for Prometheus: SSD and HDD fill, the

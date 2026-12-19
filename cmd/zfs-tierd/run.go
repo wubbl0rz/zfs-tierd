@@ -324,7 +324,7 @@ func tieringOff(log *slog.Logger, cfg *config.Config) bool {
 // memory is the only place the rules are read from, so the selection,
 // the correction run (young files written during the windows go back to
 // the SSD, keepReason), a correction of an unfinished night and the
-// future-ctime handling all use the override; pinned, the keep
+// future-age handling all use the override; pinned, the keep
 // list (its expiry is stored when move writes it) and the size rules stay.
 // It logs one INFO per enabled dataset and prints one line (one per
 // dataset if their configured min_age differs).
