@@ -34,8 +34,8 @@
   serves `/metrics`: SSD and HDD fill, the SSD forecast, the data of
   each dataset on SSD and HDDs, the last run of each kind, files and
   bytes moved and emergency runs as counters (`to_ssd` with the
-  corrections of unfinished nights and of filesystems back since a
-  night), skipped files, problems,
+  corrections of unfinished nights, also at the daemon's start, and of
+  filesystems back since a night), skipped files, problems,
   open windows and the keep list. A scrape runs what `status` runs and
   wakes no disk; answers are reused for 10 s. It serves at most 8
   connections at once, one request each; `0.0.0.0` is IPv4 only,

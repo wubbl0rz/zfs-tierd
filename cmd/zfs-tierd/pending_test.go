@@ -294,3 +294,34 @@ func TestCorrectionsCounted(t *testing.T) {
 		t.Errorf("totals %+v, want %+v\n%s", s.totals.Moved, want, &logs)
 	}
 }
+
+// What the daemon corrects at its start counts in the metrics totals,
+// without a last run.
+func TestDaemonCorrectCounted(t *testing.T) {
+	selfTestsPass(t)
+	old := envCorrectPending
+	t.Cleanup(func() { envCorrectPending = old })
+	envCorrectPending = func(*mover.Env, context.Context, config.Dataset, []string, *night.Night, mover.Options) (mover.Result, error) {
+		return mover.Result{Corrected: mover.Tally{Files: 3, Bytes: 3000}}, nil
+	}
+	f := markerFake(t, "tiertest-scrub/data/rc\t4242,10,1765000000\tlocal\n", "zpool-status-scrub-paused.json")
+	f.On("zfs version", testdata(t, "zfs-version.txt"))
+	f.On("zpool get -H -o value feature@physical_rewrite tiertest-scrub", "active\n")
+	f.OnGUIDs("tiertest-scrub", "tiertest-scrub/data\t11\ntiertest-scrub/data/rc\t12\n")
+	cfg := markerCfg(t)
+	if _, err := (night.Store{Dir: cfg.StateDir}).Begin("tiertest-scrub", 4242, 10, time.Unix(1765000000, 0), "tiertest-scrub/data", 11); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	if code := daemonCorrect(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), &zfs.Client{R: f}, cfg); code != 0 {
+		t.Fatalf("exit %d\n%s", code, &logs)
+	}
+	tot, err := metrics.LoadTotals(cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []metrics.Moved{{Pool: "tiertest-scrub", Direction: metrics.ToSSD, Files: 3, Bytes: 3000}}
+	if !slices.Equal(tot.Moved, want) || len(tot.Last) != 0 {
+		t.Errorf("totals %+v last %v, want %+v and no last run\n%s", tot.Moved, tot.Last, want, &logs)
+	}
+}

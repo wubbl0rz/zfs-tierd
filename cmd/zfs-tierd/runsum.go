@@ -220,9 +220,7 @@ func (s *runSum) finish(ctx context.Context, code int, end time.Time) runlog.Run
 // warning: the totals only serve the metrics.
 func (s *runSum) saveTotals(stateDir string, run runlog.Run) {
 	err := metrics.UpdateTotals(stateDir, func(t *metrics.Totals) {
-		for _, m := range s.totals.Moved {
-			t.Add(m.Pool, m.Direction, m.Files, m.Bytes)
-		}
+		s.addMoved(t)
 		for pool, n := range s.totals.EmergencyRuns {
 			if t.EmergencyRuns == nil {
 				t.EmergencyRuns = map[string]uint64{}
@@ -236,6 +234,25 @@ func (s *runSum) saveTotals(stateDir string, run runlog.Run) {
 		t.Skipped = &metrics.Skipped{Kind: run.Kind, Started: run.Started, Pools: s.skips}
 	})
 	if err != nil {
+		s.log.Warn("cannot save the metrics totals", "err", err)
+	}
+}
+
+// addMoved adds the moved numbers of the run to t.
+func (s *runSum) addMoved(t *metrics.Totals) {
+	for _, m := range s.totals.Moved {
+		t.Add(m.Pool, m.Direction, m.Files, m.Bytes)
+	}
+}
+
+// saveCorrected adds what a correction outside a run (the daemon's
+// start) brought back to the metrics totals in stateDir. It is no run:
+// the last runs and the skips stay as they are.
+func (s *runSum) saveCorrected(stateDir string) {
+	if s == nil || len(s.totals.Moved) == 0 {
+		return
+	}
+	if err := metrics.UpdateTotals(stateDir, s.addMoved); err != nil {
 		s.log.Warn("cannot save the metrics totals", "err", err)
 	}
 }
