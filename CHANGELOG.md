@@ -37,7 +37,10 @@
   retried every 30 s, shown by `status`, an error in `check` and a
   warning in `run-once` and the dry run. The counters live in
   `metrics-totals.json` in the state directory. `status` and `config`
-  show the address, `config --json` has `metrics.listen`.
+  show the address, `config --json` has `metrics.listen`,
+  `status --json` has `metrics` (address, URL, served, error);
+  `status --short` says `metrics not served` while the daemon cannot
+  listen.
 - `zfs-tierd.service`: no `PrivateNetwork=` any more; IP sockets are
   allowed for the metrics endpoint, so hooks have the network too.
 - The daemon no longer looks at its config file every minute.

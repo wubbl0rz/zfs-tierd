@@ -67,8 +67,12 @@ type statusInfo struct {
 	// (zfs-tierd pin).
 	kept   []keptPath
 	pinned []string
-	// metrics is the metrics line ("": off).
-	metrics string
+	// metrics is the metrics line ("": off); metricsListen
+	// metrics.listen, metricsDown the daemon's marker while it cannot
+	// listen there (nil: it can, or no daemon runs).
+	metrics       string
+	metricsListen string
+	metricsDown   *metricsMark
 	// errs are the state files that could not be read (exit 1).
 	errs []error
 }
@@ -359,6 +363,10 @@ func gatherStatus(ctx context.Context, log *slog.Logger, cfg *config.Config, src
 		mok = mok && mm.Listen == l
 	}
 	si.metrics = metricsText(cfg.Metrics.Listen, mm, mok, now)
+	si.metricsListen = cfg.Metrics.Listen
+	if mok && mm.Err != "" {
+		si.metricsDown = &mm
+	}
 
 	si.schedule, si.sched = cfg.Schedule.String(), cfg.Schedule
 	si.nextWindow = cfg.Schedule.NextStart(now)

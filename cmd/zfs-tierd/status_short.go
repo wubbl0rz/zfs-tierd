@@ -34,7 +34,7 @@ func statusShortWith(ctx context.Context, log *slog.Logger, w io.Writer, cfg *co
 // "tank: SSD 62%, HDDs 10%, last run ok 41G, next Thu 17 Dec 02:00".
 // Trouble shows as words: "pool SUSPENDED", "full", "last run failed",
 // "daemon failed", "open window", "config changed", "config invalid",
-// "state unreadable".
+// "metrics not served", "state unreadable".
 func (si *statusInfo) shortLines() []string {
 	last := "no run yet"
 	if r := si.last; r != nil {
@@ -88,6 +88,9 @@ func (si *statusInfo) shortLines() []string {
 			f = append(f, "config changed")
 		case si.daemon.invalid != nil:
 			f = append(f, "config invalid")
+		}
+		if si.metricsDown != nil {
+			f = append(f, "metrics not served")
 		}
 		if len(si.errs) > 0 {
 			f = append(f, "state unreadable")

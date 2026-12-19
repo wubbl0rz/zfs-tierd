@@ -15,29 +15,30 @@ import (
 
 // statusDoc is the document of status --json (guide/status.md).
 type statusDoc struct {
-	Version          int          `json:"version"`
-	Time             jsonTime     `json:"time"`
-	Pools            []poolDoc    `json:"pools"`
-	EmergencyDays    int          `json:"emergency_days"`
-	LastRun          *runDoc      `json:"last_run"`
-	Daemon           daemonDoc    `json:"daemon"`
-	RunActive        bool         `json:"run_active"`
-	RunPID           *int         `json:"run_pid"`
-	Schedule         string       `json:"schedule"`
-	InSchedule       bool         `json:"in_schedule"`
-	ScheduleEnd      jsonTime     `json:"schedule_end"`
-	NextSchedule     jsonTime     `json:"next_schedule"`
-	Datasets         int          `json:"datasets"`
-	DisabledDatasets int          `json:"disabled_datasets"`
-	Placement        []placedDoc  `json:"placement"`
-	Problems         *problemsDoc `json:"problems"`
-	OpenWindows      []string     `json:"open_windows"`
-	Markers          []string     `json:"correction_markers"`
-	UnfinishedNights []string     `json:"unfinished_nights"`
-	KeptOnSSD        []keptDoc    `json:"kept_on_ssd"`
-	PinnedOnSSD      []pinnedDoc  `json:"pinned_on_ssd"`
-	Days             int          `json:"days"`
-	Runs             []runDoc     `json:"runs"`
+	Version          int               `json:"version"`
+	Time             jsonTime          `json:"time"`
+	Pools            []poolDoc         `json:"pools"`
+	EmergencyDays    int               `json:"emergency_days"`
+	LastRun          *runDoc           `json:"last_run"`
+	Daemon           daemonDoc         `json:"daemon"`
+	Metrics          *metricsStatusDoc `json:"metrics"`
+	RunActive        bool              `json:"run_active"`
+	RunPID           *int              `json:"run_pid"`
+	Schedule         string            `json:"schedule"`
+	InSchedule       bool              `json:"in_schedule"`
+	ScheduleEnd      jsonTime          `json:"schedule_end"`
+	NextSchedule     jsonTime          `json:"next_schedule"`
+	Datasets         int               `json:"datasets"`
+	DisabledDatasets int               `json:"disabled_datasets"`
+	Placement        []placedDoc       `json:"placement"`
+	Problems         *problemsDoc      `json:"problems"`
+	OpenWindows      []string          `json:"open_windows"`
+	Markers          []string          `json:"correction_markers"`
+	UnfinishedNights []string          `json:"unfinished_nights"`
+	KeptOnSSD        []keptDoc         `json:"kept_on_ssd"`
+	PinnedOnSSD      []pinnedDoc       `json:"pinned_on_ssd"`
+	Days             int               `json:"days"`
+	Runs             []runDoc          `json:"runs"`
 }
 
 // poolDoc is one pool: the SSD fill and its forecast. The forecast
@@ -108,6 +109,16 @@ type daemonDoc struct {
 	ConfigInvalidSince jsonTime `json:"config_invalid_since"`
 	// ConfigChanged: the config file changed since the daemon read it.
 	ConfigChanged bool `json:"config_changed"`
+}
+
+// metricsStatusDoc is the metrics endpoint of metrics.listen (null: off).
+type metricsStatusDoc struct {
+	Listen string `json:"listen"`
+	URL    string `json:"url"`
+	// Served: the daemon runs and listens there.
+	Served         bool     `json:"served"`
+	Error          *string  `json:"error"`
+	NotServedSince jsonTime `json:"not_served_since"`
 }
 
 // placedDoc is a dataset with where its data was after the last run
@@ -220,6 +231,13 @@ func (si *statusInfo) doc() statusDoc {
 		d.Daemon.ConfigInvalidSince = jsonTime(dm.invalid.Since)
 	}
 	d.Daemon.ConfigChanged = dm.changed
+	if si.metricsListen != "" {
+		m := &metricsStatusDoc{Listen: si.metricsListen, URL: metricsURL(si.metricsListen), Served: dm.running && si.metricsDown == nil}
+		if md := si.metricsDown; md != nil {
+			m.Error, m.NotServedSince = optString(md.Err), jsonTime(md.Since)
+		}
+		d.Metrics = m
+	}
 	_, fix := si.daemonState()
 	d.Daemon.Fix = optString(fix)
 	for _, k := range si.kept {

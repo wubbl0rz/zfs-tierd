@@ -198,6 +198,8 @@ Trouble shows as words on the line:
 - `daemon failed`, `daemon not running` instead of the next start.
 - `config changed`: the daemon has not read the config file yet.
 - `config invalid`: the daemon keeps a previous config.
+- `metrics not served`: the daemon cannot listen on `metrics.listen`
+  (`check` names the error).
 - `open window`, `correction marker`, `unfinished night`.
 - `state unreadable`: a state file cannot be read (exit status 1).
 
@@ -269,6 +271,13 @@ signal), stdout stays empty; the exit status is the same as without
     "fix": null,
     "config_invalid_since": null,
     "config_changed": false
+  },
+  "metrics": {
+    "listen": "127.0.0.1:9567",
+    "url": "http://127.0.0.1:9567/metrics",
+    "served": false,
+    "error": null,
+    "not_served_since": null
   },
   "run_active": false,
   "run_pid": null,
@@ -343,6 +352,9 @@ signal), stdout stays empty; the exit status is the same as without
   daemon line, if any; `config_invalid_since`: the daemon's config
   file is invalid since then (`null` if it is valid); `config_changed`:
   the file changed since the daemon read it.
+- `metrics` (`null` if `metrics.listen` is not set): `listen`, `url`;
+  `served`: the daemon runs and listens there; `error` and
+  `not_served_since` while it cannot (`null` otherwise).
 - `run_active`, `run_pid`: a run holds the mover lock.
 - `schedule`, `in_schedule`, `schedule_end` (inside the schedule), `next_schedule`.
 - `datasets`, `disabled_datasets`; `open_windows`, `correction_markers`
