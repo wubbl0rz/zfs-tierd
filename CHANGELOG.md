@@ -16,7 +16,7 @@
   The correction run of a night brings the blocks of a pin that
   reached the HDDs back, like those of `rules.pinned` (same SSD data
   limit, log lines and counters); `pinned files do not fit on the SSD`
-  counts the pins too.
+  counts the pins too, in the nights and in `check --full`.
 - Runs that hold the mover lock (nights, `run-once`, emergency runs)
   remove keep entries and pins whose file or directory is gone, or
   whose filesystem is destroyed (`pinned path gone: pin removed`,

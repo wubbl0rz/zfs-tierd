@@ -523,6 +523,8 @@ type poolInfo struct {
 	env    Env
 	// space is the special class (pinned files vs its data limit).
 	space mover.Special
+	// keep is the keep list (check --full: pins count as pinned bytes).
+	keep []mover.KeepEntry
 	// openLong are the large files open for writing for nights, per
 	// dataset.
 	openLong map[string][]mover.OpenLong
@@ -588,6 +590,10 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 	}
 
 	pi.space = mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam))
+	if env.ScanFiles && cfg.StateDir != "" {
+		// Unreadable: the runs warn about it; here the pins just don't count.
+		pi.keep, _ = mover.LoadKeep(cfg.StateDir)
+	}
 	if pi.space.DataLimit() > 0 {
 		// Of the data limit, like status and emergency.start_at.
 		fill, used, limit := emergency.FillPct(pi.space), pi.space.Alloc, pi.space.DataLimit()
@@ -1024,6 +1030,7 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 		}
 		m := mover.NewMember(rootMp, n.Name, mp)
 		m.Fold = mover.Fold(n.Props)
+		m.GUID = mover.NodeGUID(n)
 		var err error
 		if m.Tree, err = scan.Walk(mp); err != nil {
 			r.add(slog.LevelWarn, d.Name, "directory scan failed, member skipped", "member", n.Name, "err", err)
@@ -1045,17 +1052,17 @@ func checkMembers(ctx context.Context, c *zfs.Client, d config.Dataset, t *zfs.T
 		}
 	}
 	if env.ScanFiles {
-		scanFindings(d, rootMp, scanned, pi.space, r)
+		scanFindings(d, rootMp, scanned, pi.space, pi.keep, r)
 	}
 	return rootOK
 }
 
 // scanFindings reports what check --full finds in the scanned members
 // with the messages of the plan log: pinned patterns that match nothing,
-// pinned files that do not fit the special class (by their size; the
-// plan counts the inventory's bytes) and files with a ctime in the
-// future.
-func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.Special, r *Report) {
+// pinned files (rules.pinned and pins of keep) that do not fit the
+// special class (by their size; the plan counts the inventory's bytes)
+// and files with a ctime in the future.
+func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.Special, keep []mover.KeepEntry, r *Report) {
 	add := func(m mover.PatternMsg) {
 		f := r.add(m.Level, d.Name, m.Text, m.Attrs...)
 		if m.Fix != "" {
@@ -1067,6 +1074,7 @@ func scanFindings(d config.Dataset, rootMp string, ms []*mover.Member, sp mover.
 		add(m)
 	}
 	pinned, future, first := mover.ScanTotals(d.Rules.Pinned, ms, time.Now())
+	pinned += mover.ScanPinBytes(keep, d.Name, d.Rules.Pinned, ms)
 	if m := mover.PinnedFit(d.Name, pinned, sp); m != nil {
 		add(*m)
 	}
