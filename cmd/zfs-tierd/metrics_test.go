@@ -209,6 +209,9 @@ func TestMetricsServe(t *testing.T) {
 	if mk, ok := readMetricsMark(mark); !ok || mk.Addr != addr || mk.Err != "" {
 		t.Errorf("marker %+v %v", mk, ok)
 	}
+	if st, err := os.Stat(mark); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("marker mode: %v %v, want 0600", st.Mode(), err)
+	}
 	if !strings.Contains(logs.String(), `msg="metrics served" url=`+url) {
 		t.Errorf("log:\n%s", logs.String())
 	}
@@ -257,6 +260,73 @@ func TestMetricsRebind(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), `msg="metrics off"`) {
 		t.Errorf("log:\n%s", logs.String())
+	}
+}
+
+// A flood of connections cannot take the daemon's file descriptors:
+// it serves metricsMaxConns at once, one request each, the rest wait.
+func TestMetricsConnLimit(t *testing.T) {
+	m, _, _ := testServer(t, io.Discard)
+	m.maxConns = 2
+	addr := freeAddr(t)
+	m.apply(metricsCfg(t, addr))
+	var idle []net.Conn
+	for range m.maxConns {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		idle = append(idle, c)
+	}
+	scrape := func(timeout time.Duration) (*http.Response, error) {
+		cl := &http.Client{Timeout: timeout}
+		resp, err := cl.Get("http://" + addr + "/metrics")
+		if err == nil {
+			io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		return resp, err
+	}
+	if resp, err := scrape(500 * time.Millisecond); err == nil {
+		t.Fatalf("served with %d connections held: %s", m.maxConns, resp.Status)
+	}
+	idle[0].Close()
+	resp, err := scrape(5 * time.Second)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("not served after a connection closed: %v", err)
+	}
+	if !resp.Close {
+		t.Error("connection kept alive: an idle one would hold a slot")
+	}
+}
+
+// An IPv4 address is served on IPv4 only: Go's "tcp" would serve
+// 0.0.0.0 on IPv6 as well.
+func TestMetricsListenIPv4Only(t *testing.T) {
+	for listen, want := range map[string]string{"0.0.0.0:9567": "tcp4", "127.0.0.1:9567": "tcp4",
+		"[::]:9567": "tcp", "[::1]:9567": "tcp", "localhost:9567": "tcp"} {
+		if got := listenNetwork(listen); got != want {
+			t.Errorf("%s: %s, want %s", listen, got, want)
+		}
+	}
+	if ln, err := net.Listen("tcp6", "[::1]:0"); err != nil {
+		t.Skip("no IPv6 loopback:", err)
+	} else {
+		ln.Close()
+	}
+	m, _, _ := testServer(t, io.Discard)
+	_, port, _ := net.SplitHostPort(freeAddr(t))
+	m.apply(metricsCfg(t, "0.0.0.0:"+port))
+	if m.addrNow() == "" {
+		t.Fatal("not served")
+	}
+	if c, err := net.DialTimeout("tcp6", "[::1]:"+port, time.Second); err == nil {
+		c.Close()
+		t.Error("0.0.0.0 served on IPv6")
+	}
+	if code, _, _ := get(t, http.MethodGet, "http://127.0.0.1:"+port+"/metrics"); code != 200 {
+		t.Errorf("IPv4: %d", code)
 	}
 }
 

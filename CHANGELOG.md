@@ -32,7 +32,9 @@
   each dataset on SSD and HDDs, the last run of each kind, files and
   bytes moved and emergency runs as counters, skipped files, problems,
   open windows and the keep list. A scrape runs what `status` runs and
-  wakes no disk; answers are reused for 10 s. A changed address applies
+  wakes no disk; answers are reused for 10 s. It serves at most 8
+  connections at once, one request each; `0.0.0.0` is IPv4 only,
+  `[::]` IPv6 and IPv4. A changed address applies
   with the config; one the daemon cannot use is an error in its log,
   retried every 30 s, shown by `status`, an error in `check` and a
   warning in `run-once` and the dry run. The counters live in

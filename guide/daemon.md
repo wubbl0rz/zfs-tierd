@@ -119,8 +119,9 @@ zfs-tierd config set metrics.listen 127.0.0.1:9567
 curl -s http://127.0.0.1:9567/metrics
 ```
 
-For a Prometheus on another host, set `0.0.0.0:9567` or a host IP
-and restrict access with a firewall if wanted:
+For a Prometheus on another host, set `0.0.0.0:9567` (IPv4),
+`[::]:9567` (IPv6 and IPv4) or a host IP, and restrict access with a
+firewall if wanted:
 
 ```
 zfs-tierd config set metrics.listen 0.0.0.0:9567
@@ -133,6 +134,8 @@ names and numbers.
 - A scrape runs what `status` runs (`zpool status`, `zfs get`) and
   reads the state files: it wakes no disk. Scrapes within 10 s get the
   same answer.
+- At most 8 connections are served at once, one request each; more
+  wait. A flood of connections slows the scrapes, not the runs.
 - A changed `metrics.listen` applies with the config, no restart.
 - An address it cannot use (taken, not up yet) is an error in the
   daemon's log, `metrics not served: retrying every 30s`, and at the
