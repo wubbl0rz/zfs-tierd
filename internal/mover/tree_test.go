@@ -428,6 +428,70 @@ func TestMakePlanOneInventoryPerPool(t *testing.T) {
 	}
 }
 
+// rules.clone_shared per dataset in one pool (one inventory, one block
+// reference table): tiertest/a (move) rewrites its block-cloned file and
+// counts it as copied apart, tiertest/b (skip) keeps it on the SSD
+// (block_cloned). Each plan logs the note of its own setting.
+func TestMakePlanCloneSharedPerDataset(t *testing.T) {
+	resp := map[string]string{
+		"zpool status -j --json-int tiertest":                    readFixture(t, "zpool-status-j.json"),
+		"zdb -C tiertest":                                        readFixture(t, "zdb-C.txt"),
+		"zpool get -Hp -o value bcloneused,bclonesaved tiertest": "4096\n4096\n",
+		// Every fake block is at <1:1000>: all of them are cloned.
+		"zdb -TTTT tiertest":                     "BRT: used 4K\nDVA REFCNT\n1:1000 2\n",
+		"zpool status -D -j --json-int tiertest": `{"pools":{"tiertest":{"name":"tiertest"}}}`,
+	}
+	modes := map[string]string{"tiertest/a": config.CloneMove, "tiertest/b": config.CloneSkip}
+	var ds []config.Dataset
+	for _, name := range []string{"tiertest/a", "tiertest/b"} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "f.bin"), 4096)
+		registerFS(t, name, dir)
+		resp[planPropsCmd+name] = planPropsOut(name, dir)
+		resp["zfs get -j -p -r -t filesystem,volume "+strings.Join(zfs.TreePropNames, ",")+" "+name] = treeOut(
+			nodeSpec{name, "filesystem", "1048576", "local", "yes", "-", dir, "on"})
+		ds = append(ds, config.Dataset{Name: name, SSDValue: 1 << 20, Rules: config.Rules{CloneShared: modes[name]}})
+	}
+	r := &treeRunner{resp: resp}
+	var buf bytes.Buffer
+	env := NewEnv(&zfs.Client{R: zfstest.Plain(r)}, slog.New(slog.NewTextHandler(&buf, nil)))
+	env.Now = func() time.Time { return time.Now().Add(time.Hour) }
+	env.Datasets = ds
+	names := []string{"tiertest/a", "tiertest/b"}
+	pa, err := env.MakePlan(context.Background(), ds[0], names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := pa.Selection; len(s.Move) != 1 || s.Move[0].Cloned != 4096 || s.SkippedTally(SkipBlockCloned).Files != 0 {
+		t.Errorf("a (move): moves %+v skipped %+v", s.Move, s.Skipped)
+	}
+	pb, err := env.MakePlan(context.Background(), ds[1], names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := pb.Selection; len(s.Move) != 0 || s.SkippedTally(SkipBlockCloned).Files != 1 {
+		t.Errorf("b (skip): moves %+v skipped %+v", s.Move, s.Skipped)
+	}
+	if r.inv != 1 || !slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasPrefix(c, "zdb -TTTT") }) {
+		t.Errorf("%d inventories, calls %q", r.inv, r.calls)
+	}
+	env.LogPlan(context.Background(), pa)
+	env.LogPlan(context.Background(), pb)
+	log := buf.String()
+	for _, w := range []string{
+		`msg="` + BcloneMsg + `" pool=tiertest dataset=tiertest/a`,
+		`msg="` + BcloneKeptMsg + `" pool=tiertest dataset=tiertest/b`,
+		`msg="` + ClonedPlanMsg + `" dataset=tiertest/a`,
+	} {
+		if !strings.Contains(log, w) {
+			t.Errorf("log lacks %s:\n%s", w, log)
+		}
+	}
+	if strings.Contains(log, `msg="`+ClonedPlanMsg+`" dataset=tiertest/b`) {
+		t.Errorf("b copies clones apart:\n%s", log)
+	}
+}
+
 // A member recorded for a pending marker correction is left out of the
 // plans that move (the correction would pull back what they move) until
 // its record is gone.

@@ -1,10 +1,13 @@
 #!/bin/bash
 # Guest side of test/proxmox/edgecases.sh (runs in the PVE test VM only).
 # In the PVE guest: which SMB client actions on a Samba share with
-# vfs_fruit + streams_xattr (macOS settings) change a file's ctime, which
-# makes it young again for min_age. Files are written with the clock two days
-# back (old ctime), then a client lists, reads, writes an xattr/EA or a
-# stream (macOS Finder data, last-used date) on each.
+# vfs_fruit + streams_xattr (macOS settings) change a file's ctime and
+# which make it young again for min_age: the age is the newer of btime and
+# mtime, so only an action that sets the mtime counts (streams_xattr does
+# for a stream write; a plain xattr changes only the ctime). Files are
+# written with the clock two days back (old times), then a client lists,
+# reads, writes an xattr/EA or a stream (macOS Finder data, last-used date)
+# on each.
 . /root/t/common.sh
 DIR=/tank/data/mac
 MNT=/mnt/mac
@@ -36,7 +39,7 @@ systemctl restart smbd || exit 1
 mountpoint -q $MNT || mount -t cifs //127.0.0.1/mac $MNT -o vers=3.1.1,username=smbt,password=smbtpw || exit 1
 dpkg-query -W samba
 
-note "files with an old ctime (clock two days back while writing)"
+note "files with old times (clock two days back while writing)"
 timedatectl set-ntp false
 clock_mark
 date -s '-2 days' >/dev/null
@@ -60,14 +63,14 @@ smbclient //127.0.0.1/mac "${U[@]}" -c 'put /root/t/afpinfo.dat "finder.bin:AFP_
 smbclient //127.0.0.1/mac "${U[@]}" -c 'put /root/t/stream.dat "tag.bin:com.apple.metadata_kMDItemUserTags"' 2>&1 | tail -n 1
 sleep 1
 ct >/root/t/mac.after
-note "ctime before / after (changed = young again)"
+note "ctime before / after (young again only if the mtime changed too: see the dry run)"
 join <(sort /root/t/mac.before) <(sort /root/t/mac.after) | awk '{printf "%-14s %s  %s %s\n", $1, ($2$3 == $5$6 ? "same   " : "CHANGED"), $5, $6}'
 for f in $DIR/stream.bin $DIR/finder.bin $DIR/tag.bin $DIR/ea.bin; do echo "$(basename "$f"): $(getfattr -d -m - "$f" 2>/dev/null | grep -v '^#' | cut -d= -f1 | tr '\n' ' ')"; done
 
 config "00:00-23:59" 1h
 note "run-once --dry-run -v, min_age 1h"
 timeout -s KILL 300 $Z run-once --dry-run -v 2>&1 | grep -E '^ACTION|mac/' | cut -c1-200
-note "files already on the HDD, then a stream write (ctime bump): do they come back?"
+note "files already on the HDD, then a stream write (new mtime) and an xattr (ctime only): do they come back?"
 timeout -s KILL 600 $Z run-once --now --min-age 0 2>&1 | tail -n 1
 smbclient //127.0.0.1/mac "${U[@]}" -c 'put /root/t/stream.dat "untouched.bin:com.apple.lastuseddate#PS"' 2>&1 | tail -n 1
 setfattr -n user.test2 -v y $MNT/read.bin

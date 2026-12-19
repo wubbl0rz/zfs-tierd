@@ -37,13 +37,10 @@ type noEffect struct {
 
 // noEffectSample picks the files the no-effect check reads back after
 // batch: up to noEffectSample files of every member whose first batch
-// this is (checked records them); nil if there is none. With -C the
-// check is off: block-cloned blocks stay on the SSD on purpose, which
-// zdb cannot tell apart.
-func noEffectSample(batch []unit, opt Options, checked map[int]bool, res *Result) *noEffectCheck {
-	if opt.Flags.SkipCloned {
-		return nil
-	}
+// this is (checked records them); nil if there is none. It runs with
+// clone_shared skip too: the cloned blocks are left out of the ranges, so
+// what was planned does leave the SSD.
+func noEffectSample(batch []unit, checked map[int]bool, res *Result) *noEffectCheck {
 	nc := &noEffectCheck{files: map[int][]*Candidate{}, inBatch: map[key]uint64{}}
 	for _, u := range batch {
 		k := u.c.key()

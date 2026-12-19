@@ -81,9 +81,9 @@ func TestSetValueInserts(t *testing.T) {
 		{"tank/a", "rules.max_size", "4G", "      min_age: 7d\n", "      max_size: 4G\n"},
 		{"tank/c", "rules.min_size", "1M", "tank/c           # last one\n    rules:\n", "      min_size: 1M\n"},
 		{"tank/c", "rules.snapshot_shared", "skip", "      max_size: 1G\n", "      snapshot_shared: skip\n"},
+		{"tank/c", "rules.clone_shared", "skip", "      max_size: 1G\n", "      clone_shared: skip\n"},
 		// A new block after the block before it.
 		{"", "emergency.enabled", "false", "  max_seconds: 3\n", "emergency:\n  enabled: false\n"},
-		{"", "rewrite_flags.skip_cloned", "off", "  physical: auto           # keep\n", "  skip_cloned: \"off\"\n"},
 		// The last key of an entry, with trailing comment lines.
 		{"tank/b", "ssd_value", "4M", "    enabled: false\n", "    ssd_value: 4M\n"},
 	} {
@@ -128,8 +128,8 @@ func mustSetRaw(t *testing.T, data, dataset, key string, values ...string) strin
 func TestSetValueTemplate(t *testing.T) {
 	tmpl := Template([]string{"tank/a", "tank/b"})
 	got := mustSet(t, tmpl, "tank/b", "rules.pinned")
-	old := "      pinned: [\"*.tmp\", \"*.part\"]\n      snapshot_shared: move\n"
-	if i := strings.LastIndex(tmpl, old); i < 0 || got != tmpl[:i]+"      pinned: []\n      snapshot_shared: move\n" {
+	old := "      pinned: [\"*.tmp\", \"*.part\"]\n      snapshot_shared: move\n      clone_shared: move\n"
+	if i := strings.LastIndex(tmpl, old); i < 0 || got != tmpl[:i]+"      pinned: []\n      snapshot_shared: move\n      clone_shared: move\n" {
 		t.Errorf("\n%s", got)
 	}
 	c, _ := Parse([]byte(got))

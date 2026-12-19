@@ -24,7 +24,9 @@
   `mv` and where the files are. A pinned file replaced by a new file at
   its path (an editor saving by rename, `rsync` without `--inplace`)
   keeps its pin: it moves to the new file (`pinned file replaced: pin
-  moved to the new file`, INFO).
+  moved to the new file`, INFO), which that night already plans as
+  pinned (not moved to the HDDs; `run-once --dry-run` and `explain`
+  show it pinned).
 - `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
   of a pinned target, a path inside a pin or one holding a pin is an
   error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;
@@ -70,6 +72,31 @@
 - `move --to ssd` and `pin` with several targets: a target whose files
   the space guard cut entirely no longer gets a keep entry or pin when
   it is not the first target.
+- Files next to a block clone (`cp --reflink`, `cp` on Debian 13) move
+  to the HDDs again. `zfs rewrite -C` (used with a ZFS 2.4.5 kernel
+  module) skips every block in a 16 MiB range of the special vdev that
+  holds a cloned block, so unshared files there stayed on the SSD while
+  the run counted them as moved, and every night tried again.
+  zfs-tierd no longer passes `-C`: the plan leaves the cloned blocks
+  out itself (block reference table) and rewrites a file by its other
+  ranges; a file with only cloned blocks on the SSD is skipped
+  `block_cloned` as before (with `clone_shared: skip`). The no-effect
+  check runs with `skip` too.
+- Changed: the global `rewrite_flags.skip_cloned` is replaced by the
+  dataset rule `rules.clone_shared: move|skip`. `move` (the default)
+  moves block-cloned data, each file with its own copy on the HDDs
+  (the space guard counts it); `skip` keeps it on the SSD. A config
+  with `skip_cloned` fails to load (unknown field). It works with every
+  supported ZFS; `check` no longer reports `skip_cloned is on, but zfs
+  rewrite -C needs ZFS 2.4.5`. `config`, `dataset` and their `--json`
+  show `clone_shared` per dataset (`CLONE_SHARED` column) instead of
+  `skip_cloned`; the `config` log record loses `rewrite_skip_cloned`,
+  the `rewrite available` and `rewrite mode` log lines lose
+  `skip_cloned_C`. If the block reference table cannot be read, the
+  datasets with `skip` are skipped tonight (error); those with `move`
+  go on (warning). `check` and the plan note block clones per setting:
+  `block clones in the pool: moves copy them apart on the HDDs` or
+  `block clones in the pool: kept on the SSD`, naming the datasets.
 - Changed: `min_age` counts from the newest of a file's creation and
   modification time (its age), not from its ctime. `mv`, `chmod`,
   `chown`, links and xattrs no longer make a file young again; a copy
@@ -89,6 +116,32 @@
   next to the config and in `/run` and the commands with `--json`;
   `status` describes the `--days` table; `daemon` names its warning
   without datasets; `completion` names the keys of `config get`/`set`.
+
+- `explain` of a file whose creation or modification time lies in the
+  future says so: `age  modified Tue 1 Jan 2030 00:00, in the future:
+  treated as old`; `explain --json` has `age_future`.
+- `move --to ssd` of a pinned target (also with `--until`) says
+  `pinned on SSD: stays until zfs-tierd unpin` in its overview instead
+  of `kept on SSD until ...`; the pin stays as before.
+- `move --dry-run` and `pin --dry-run` while another run has a window
+  open on the dataset: `another zfs-tierd run is in progress: not
+  planned` (exit 1, no overview) instead of `window still open` with
+  the fix `zfs-tierd recover`.
+- `dataset remove` of a dataset in a window of a run in progress:
+  `window of the run in progress` with the `zfs inherit` to run after
+  it, instead of a warning with the fix `zfs-tierd recover --all`.
+- Metrics: a client that sends no request within 1 s (was 5 s) loses its
+  connection, so a few idle connections no longer delay a scrape past
+  Prometheus' 10 s timeout.
+- The daemon restarted in the schedule after that night's run finished
+  (a package upgrade) waits for the next night instead of running the
+  night again; it reads the run history. A night stopped by the restart
+  goes on as before.
+- Guide: an ERROR in the log of a run that moved what it should (a
+  DEGRADED special vdev) leaves the run `ok` and exit 0; `status` and
+  the metrics show it, `check` exits 1 on any error (`run-once`,
+  `daemon`, `check`). `config`: Samba with `streams_xattr` sets the
+  modification time when a macOS client writes Finder info or tags.
 
 ## 0.1.0-beta.2 - 2026-12-18
 

@@ -306,6 +306,35 @@ func TestMetricsConnLimit(t *testing.T) {
 	}
 }
 
+// Clients that send no request lose their slot quickly: twice as many
+// of them as slots delay a scrape by about metricsHeaderTimeout, far
+// below Prometheus' 10 s scrape timeout.
+func TestMetricsSlowClients(t *testing.T) {
+	m, _, _ := testServer(t, io.Discard)
+	m.maxConns = 2
+	addr := freeAddr(t)
+	m.apply(metricsCfg(t, addr))
+	for range 2*m.maxConns - 1 {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+	}
+	start := time.Now()
+	cl := &http.Client{Timeout: 4 * time.Second}
+	resp, err := cl.Get("http://" + addr + "/metrics")
+	if err != nil {
+		t.Fatalf("scrape behind %d silent clients: %v", 2*m.maxConns-1, err)
+	}
+	io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("scrape: %s", resp.Status)
+	}
+	t.Logf("served after %s", time.Since(start).Round(time.Millisecond))
+}
+
 // An IPv4 address is served on IPv4 only: Go's "tcp" would serve
 // 0.0.0.0 on IPv6 as well.
 func TestMetricsListenIPv4Only(t *testing.T) {

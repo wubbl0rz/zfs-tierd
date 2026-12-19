@@ -47,7 +47,9 @@ Then it asks, for example,
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files. It
-  excludes `--yes`.
+  excludes `--yes`. It takes no lock; a dataset another run is moving
+  right now is an error, `another zfs-tierd run is in progress: not
+  planned` (exit 1): try again after that run.
 
 In the log (`--log-format text`, journald) every line of the move
 carries `run=move`, with `--dry-run` `run=dry-run`.
@@ -104,7 +106,9 @@ It must lie in the future, at most 100 years ahead, and works only with
 `--to ssd`; anything else is a usage error before anything moves. A new
 `move --to ssd` of a target already kept replaces its entry, also with
 an earlier time; without `--until` the new entry ends after `min_age`.
-A pinned target keeps its pin (`already pinned: pin kept`). For files
+A pinned target keeps its pin: the overview says
+`pinned on SSD: stays until zfs-tierd unpin`, the log
+`already pinned: pin kept`. For files
 that stay on the SSD for good, use [pin](pin.md), or `rules.pinned`
 for patterns (see [config](config.md)).
 
@@ -135,8 +139,8 @@ guard, output) but ignores the schedule: a move may run for days.
 
 - 0: moved, or nothing to move.
 - 1: a failure, a pinned target (`--to hdd`), no room on the SSD, the
-  keep list cannot be written, another run holds the lock, or the
-  answer was no.
+  keep list cannot be written, another run holds the lock (also a
+  dry run that meets its window), or the answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM, also if an

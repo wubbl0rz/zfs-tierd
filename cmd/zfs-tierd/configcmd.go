@@ -244,7 +244,7 @@ func emergencyText(e config.Emergency) string {
 }
 
 func rewriteText(r config.Rewrite) string {
-	return "physical " + r.Physical + ", skip_cloned " + r.SkipCloned
+	return "physical " + r.Physical
 }
 
 // hookList are the hooks of cfg that are set: name and path.
@@ -310,7 +310,7 @@ func logConfig(log *slog.Logger, path string, cfg *config.Config) {
 		"batch_max_bytes", uint64(b.MaxBytes), "batch_max_seconds", b.MaxSeconds, "batch_max_open_ratio", b.OpenRatio(),
 		"emergency_enabled", e.IsEnabled(), "emergency_start_at", e.StartAt.String(), "emergency_stop_at", e.StopAt.String(),
 		"emergency_min_age", e.MinAge.String(), "emergency_cooldown", e.Cooldown.String(),
-		"rewrite_physical", cfg.RewriteFlags.Physical, "rewrite_skip_cloned", cfg.RewriteFlags.SkipCloned,
+		"rewrite_physical", cfg.RewriteFlags.Physical,
 		"datasets", len(cfg.Datasets))
 	for _, h := range hookList(cfg) {
 		log.Info("configured hook", "hook", h[0], "path", h[1], "timeout", cfg.Hooks.Timeout.String())

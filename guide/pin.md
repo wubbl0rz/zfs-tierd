@@ -41,7 +41,8 @@ Like [move](move.md#overview-and-question): an overview per target, then
 
 - `--yes`: do not ask. Without a terminal it is required (exit 2).
 - `--dry-run`: the overview only; with `-v` also the files. It
-  excludes `--yes`.
+  excludes `--yes`. A dataset another run is moving right now is an
+  error, as in [move](move.md#overview-and-question).
 
 The question holds no lock; after `y` pin takes the lock and plans
 again. Log lines carry `run=move`.
@@ -65,7 +66,9 @@ pinned all the same.
 - A pinned file saved as a new file (many editors, `rsync` without
   `--inplace`) keeps its pin: the next night moves the pin to the new
   file at the same path (`pinned file replaced: pin moved to the new
-  file`, INFO), the night after brings it to the SSD if needed. A
+  file`, INFO) and plans the new file as pinned, so it stays on the
+  SSD and the correction run brings back what it has on the HDDs.
+  `run-once --dry-run` and `explain` show it pinned already. A
   directory pin follows its directory, not its path: a directory
   replaced by a new one loses its pin.
 - Writes into a pinned directory go to the SSD as usual. Writes made
@@ -102,7 +105,8 @@ checks, space guard) and ignores the schedule.
 
 - 0: pinned, also when nothing had to move.
 - 1: a failure, no room on the SSD, the keep list cannot be written,
-  another run holds the lock, or the answer was no.
+  another run holds the lock (also a dry run that meets its window),
+  or the answer was no.
 - 2: usage error, a wrong target, a question without a terminal, or a
   start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.

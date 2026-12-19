@@ -7,6 +7,26 @@ are absolute.
 
 ## Unreleased
 
+### ⚠️ Before you update
+
+Remove `skip_cloned` from `rewrite_flags` in the config, or the
+daemon does not start (the error names the field):
+
+```
+zfs-tierd config edit
+```
+
+Block clones (`cp` makes them by default on Debian 13) now move to the
+HDDs by default, each file with its own copy. To keep them on the SSD,
+per dataset:
+
+```
+zfs-tierd config set DATASET rules.clone_shared skip
+```
+
+Files next to a block clone now move to the HDDs; with ZFS 2.4.5 they
+stayed on the SSD while the log counted them as moved.
+
 ### 📌 Pin files on the SSD
 
 ```

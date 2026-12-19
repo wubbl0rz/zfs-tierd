@@ -90,6 +90,7 @@ signal), stdout stays empty; the exit status is the same as without
       "max_size_bytes": 0,
       "pinned": [],
       "snapshot_shared": "move",
+      "clone_shared": "move",
       "filesystems": 1,
       "reason": null,
       "fixes": []
@@ -103,6 +104,7 @@ signal), stdout stays empty; the exit status is the same as without
       "max_size_bytes": 0,
       "pinned": [],
       "snapshot_shared": "move",
+      "clone_shared": "move",
       "filesystems": 0,
       "reason": "no such dataset",
       "fixes": []
@@ -147,8 +149,8 @@ signal), stdout stays empty; the exit status is the same as without
   `datasets` is `[]`.
 - `datasets[]`: the rows of the table in config order: `dataset`,
   `enabled`, `ssd_value_bytes`, `min_age_seconds`, `min_size_bytes`,
-  `max_size_bytes` (0: no limit), `pinned`, `snapshot_shared`;
-  `filesystems` of its tree, 0 if it is no tree root: `reason` then
+  `max_size_bytes` (0: no limit), `pinned`, `snapshot_shared`,
+  `clone_shared`; `filesystems` of its tree, 0 if it is no tree root: `reason` then
   holds the TREE cell and `fixes` its commands.
 - `pool_findings[]`: the pool findings, as in
   [check --json](check.md#json).
@@ -205,7 +207,9 @@ writes still go to the SSD. Undo the SSD setting with the printed
 HDDs first, run `zfs-tierd move --to hdd --dataset DATASET` before
 removing it (unpin its pins first). A dataset with a window
 left open by a crash gets a warning instead: close it first with
-`zfs-tierd recover --all`.
+`zfs-tierd recover --all`. A window of a run in progress needs
+nothing: that run closes it (`window of the run in progress`, with the
+`zfs inherit` to run after it).
 
 ## Writing the config
 

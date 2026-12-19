@@ -140,19 +140,18 @@ func TestPrintRecovered(t *testing.T) {
 	}
 }
 
+// The header names the flags passed: -P or none (-C never).
 func TestPrintCheckFlags(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
-		p, c *bool
+		p    *bool
 		want string
 	}{
-		{&yes, &yes, "OpenZFS 2.4.5, zfs rewrite -P -C\n"},
-		{&no, &yes, "OpenZFS 2.4.5, zfs rewrite -C\n"},
-		{&yes, nil, "OpenZFS 2.4.5, zfs rewrite -P\n"},
-		{&no, &no, "OpenZFS 2.4.5, zfs rewrite without -P\n"},
+		{&yes, "OpenZFS 2.4.5, zfs rewrite -P\n"},
+		{&no, "OpenZFS 2.4.5, zfs rewrite without -P\n"},
 	} {
 		var buf bytes.Buffer
-		printCheck(ui.New(&buf, &buf, false, false, false), &check.Report{Userland: "2.4.5", Kmod: "2.4.5", RewriteP: tc.p, RewriteC: tc.c})
+		printCheck(ui.New(&buf, &buf, false, false, false), &check.Report{Userland: "2.4.5", Kmod: "2.4.5", RewriteP: tc.p})
 		if !strings.HasPrefix(buf.String(), tc.want) {
 			t.Errorf("got %q, want prefix %q", buf.String(), tc.want)
 		}

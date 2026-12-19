@@ -280,7 +280,7 @@ func TestConfigOverview(t *testing.T) {
   schedule       01:00-05:00
   batch          512M / 3s, open 50%
   emergency      yes, 90% → 75%, min_age 1h, cooldown 2h
-  rewrite_flags  physical auto, skip_cloned auto
+  rewrite_flags  physical auto
   datasets       2: tiertest/media, tiertest/gone
 `
 	if rc != 0 || stdout != want || len(f.Calls) != 0 {
@@ -303,7 +303,7 @@ hooks:
   timeout: 2m
 `, 0o644)
 	_, stdout, _ = runCmd(t, f, path, "config")
-	if w := "  batch          1G / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off, skip_cloned auto\n" +
+	if w := "  batch          1G / 5s, open 100%\n  emergency      no\n  rewrite_flags  physical off\n" +
 		"  hooks.after    /usr/local/sbin/ntfy, timeout 2m\n" +
 		"  datasets       none\n    zfs-tierd dataset add DATASET\n"; !strings.HasSuffix(stdout, w) {
 		t.Errorf("got\n%s\nwant suffix\n%s", stdout, w)
@@ -326,7 +326,7 @@ func TestConfigOverviewLog(t *testing.T) {
 	for _, w := range []string{
 		`"msg":"config","path":"` + path + `","schedule":"01:00-05:00","batch_max_bytes":536870912,"batch_max_seconds":3,` +
 			`"batch_max_open_ratio":0.5,"emergency_enabled":true,"emergency_start_at":"90%","emergency_stop_at":"75%",` +
-			`"emergency_min_age":"1h","emergency_cooldown":"2h","rewrite_physical":"auto","rewrite_skip_cloned":"auto","datasets":2}`,
+			`"emergency_min_age":"1h","emergency_cooldown":"2h","rewrite_physical":"auto","datasets":2}`,
 		`"msg":"configured hook","hook":"before","path":"/usr/local/sbin/pre","timeout":"1m"}`,
 		`"msg":"configured hook","hook":"after","path":"/usr/local/sbin/ntfy","timeout":"1m"}`,
 	} {

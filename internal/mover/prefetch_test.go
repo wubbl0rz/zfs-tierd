@@ -147,13 +147,13 @@ func TestPrefetchSameSelection(t *testing.T) {
 	}
 	est := map[string]uint64{}
 	for _, d := range enabled {
-		b, ok := after.Estimate(d.Name, false)
+		b, ok := after.Estimate(d.Name)
 		if !ok {
 			t.Fatalf("%s: no estimate", d.Name)
 		}
 		est[d.Name] = b
 	}
-	if _, ok := after.Estimate("other/off", false); ok {
+	if _, ok := after.Estimate("other/off"); ok {
 		t.Errorf("estimate of a disabled dataset")
 	}
 	for _, d := range enabled {

@@ -149,7 +149,7 @@ func TestParseExampleAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Batch.MaxBytes != 512<<20 || c.Batch.OpenRatio() != 0.5 || !c.Off() ||
-		c.Path != "../../deploy/config.example.yaml" || c.RewriteFlags.SkipCloned != "auto" {
+		c.Path != "../../deploy/config.example.yaml" {
 		t.Fatalf("%+v", c)
 	}
 	c, err = Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n"))
@@ -158,7 +158,7 @@ func TestParseExampleAndDefaults(t *testing.T) {
 	}
 	d := c.Datasets[0]
 	if !d.IsEnabled() || d.SSDValue != 16<<20 || c.Batch.MaxSeconds != 5 || c.RewriteFlags.Physical != "auto" ||
-		c.RewriteFlags.SkipCloned != "auto" || d.Rules.SnapshotShared != SnapshotMove || c.Path != "" {
+		d.Rules.SnapshotShared != SnapshotMove || d.Rules.CloneShared != CloneMove || d.Rules.SkipClones() || c.Path != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
 }
@@ -173,6 +173,21 @@ func TestSnapshotShared(t *testing.T) {
 	}
 }
 
+func TestCloneShared(t *testing.T) {
+	c, err := Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n    rules:\n      clone_shared: skip\n  - name: tank/b\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := c.Datasets[0].Rules, c.Datasets[1].Rules; a.CloneShared != CloneSkip || !a.SkipClones() ||
+		b.CloneShared != CloneMove || b.SkipClones() {
+		t.Fatalf("%+v", c.Datasets)
+	}
+	_, err = Parse([]byte("schedule: \"02:00-06:00\"\ndatasets:\n  - name: tank/a\n    rules:\n      clone_shared: keep\n"))
+	if err == nil || !strings.Contains(err.Error(), `datasets[0] (tank/a): rules.clone_shared: "keep", expected move or skip`) {
+		t.Errorf("clone_shared keep: %v", err)
+	}
+}
+
 func TestParseRejects(t *testing.T) {
 	base := "schedule: \"02:00-06:00\"\n"
 	for name, in := range map[string]string{
@@ -183,7 +198,8 @@ func TestParseRejects(t *testing.T) {
 		"snapshot":                base + "datasets:\n  - name: tank/a@snap\n",
 		"bad ratio":               base + "batch:\n  max_open_ratio: 0\ndatasets:\n  - name: tank/a\n",
 		"bad physical":            base + "rewrite_flags:\n  physical: yes\ndatasets:\n  - name: tank/a\n",
-		"bad skip_cloned":         base + "rewrite_flags:\n  skip_cloned: yes\ndatasets:\n  - name: tank/a\n",
+		"skip_cloned (removed)":   base + "rewrite_flags:\n  skip_cloned: on\ndatasets:\n  - name: tank/a\n",
+		"bad clone_shared":        base + "datasets:\n  - name: tank/a\n    rules:\n      clone_shared: on\n",
 		"skip_snapshot (removed)": base + "rewrite_flags:\n  skip_snapshot: on\ndatasets:\n  - name: tank/a\n",
 		"bad snapshot_shared":     base + "datasets:\n  - name: tank/a\n    rules:\n      snapshot_shared: keep\n",
 		"abs pattern":             base + "datasets:\n  - name: tank/a\n    rules:\n      pinned: [\"/etc/**\"]\n",
@@ -321,7 +337,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 		}
 	}
 	for _, opt := range []string{"When the mover runs", "Data per batch", "Longest time a window", "Share of the run time", "-P:",
-		"encrypted", "-C:", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
+		"encrypted", "cp --reflink", "enabled:", "ssd_value:", "min_age:", "min_size, max_size:", "pinned:",
 		"snapshot_shared:", "move:", "skip:", "fills up", "Emergency run", "false = no runs", "Start when the SSD",
 		"Stop when", "Never move files younger", "At most one emergency run", "systemctl reload zfs-tierd"} {
 		if !strings.Contains(comments.String(), opt) {

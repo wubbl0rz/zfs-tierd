@@ -16,7 +16,9 @@ it by hand. At start it closes windows left open by a crash
 
 - runs the mover once a night in the schedule, like `run-once`: at its
   start, or at once when started or reloaded inside the schedule without
-  a run yet. If a manual run holds the lock, it waits.
+  a run yet. If a manual run holds the lock, it waits. Restarted after
+  tonight's run finished (a package upgrade), it waits for tomorrow's
+  schedule; a run the restart stopped goes on.
 - reads the config again on `systemctl reload zfs-tierd` and after
   `config edit`, `config set`, `dataset add` and `dataset remove` (see
   [Config changes](#config-changes)).
@@ -38,8 +40,11 @@ and every warning `check` would report. Every line of a run carries
 starts with `run started` (an emergency run with `emergency run
 started: the SSD is filling up`) and ends with its result and
 totals, e.g. `run finished: ok, moved 1203 files, 42.1G in 1h12m`
-with the skipped files, errors and the SSD fill before and after. A new
-time zone counts from the next wake-up or reload.
+with the skipped files, errors and the SSD fill before and after. An
+error in the log that kept nothing from moving (`special vdev mirror-1
+is DEGRADED`) leaves the result `ok`; `status` (`ok, ... 1 error`) and
+the metric `zfs_tierd_problems` show it. A new time zone counts from
+the next wake-up or reload.
 
 <!-- BEGIN GENERATED flags: go test ./cmd/zfs-tierd -run TestGuides -update -->
 ## Flags
@@ -135,7 +140,8 @@ names and numbers.
   reads the state files: it wakes no disk. Scrapes within 10 s get the
   same answer.
 - At most 8 connections are served at once, one request each; more
-  wait. A flood of connections slows the scrapes, not the runs.
+  wait. A client that sends no request within 1 s is dropped. A flood
+  of connections slows the scrapes, not the runs.
 - A changed `metrics.listen` applies with the config, no restart.
 - An address it cannot use (taken, not up yet) is an error in the
   daemon's log, `metrics not served: retrying every 30s`, and at the

@@ -49,6 +49,9 @@ const (
 	// rewrite -S; 2.4.5+). Never used.
 	FlagSkipSnapshot uint64 = 0x2
 	// FlagSkipBRT skips block-cloned blocks (zfs rewrite -C; 2.4.5+).
+	// Never used: it skips every block in a 16 MiB range of the vdev
+	// that holds any cloned block (brt_maybe_exists, 2.4.5); the block
+	// selection leaves the cloned blocks out itself.
 	FlagSkipBRT uint64 = 0x4
 )
 
@@ -91,28 +94,27 @@ func rewriteRetry(fd int, a *Args) error {
 
 // Capabilities are the flags the loaded kernel module accepts: zfs_rewrite
 // returns EINVAL for flags it does not know (2.4.4 accepts only PHYSICAL,
-// 2.4.5 also SKIP_SNAPSHOT and SKIP_BRT). Detected from the kernel module
-// version (/sys/module/zfs/version, the kmod line of `zfs version`), never
-// from the userland: after a package update both differ until the reboot,
-// and only the module counts.
+// 2.4.5 also SKIP_SNAPSHOT and SKIP_BRT, which are never passed).
+// Detected from the kernel module version (/sys/module/zfs/version, the
+// kmod line of `zfs version`), never from the userland: after a package
+// update both differ until the reboot, and only the module counts.
 type Capabilities struct {
 	Physical     bool // FlagPhysical
-	SkipCloned   bool // FlagSkipBRT
 	SkipSnapshot bool // FlagSkipSnapshot
 }
 
 // CapabilitiesFor returns the capabilities of kernel module kmod.
 func CapabilitiesFor(kmod zfs.Version) Capabilities {
 	skip := kmod.AtLeastPatch(zfs.SkipFlagsRelease)
-	return Capabilities{Physical: kmod.AtLeast(2, 4), SkipCloned: skip, SkipSnapshot: skip}
+	return Capabilities{Physical: kmod.AtLeast(2, 4), SkipSnapshot: skip}
 }
 
 // Flags are the optional behaviors of one rewrite. Skipping
-// snapshot-shared blocks is never asked for: the block selection leaves
-// them out itself (birth txg vs createtxg), on every version.
+// snapshot-shared or block-cloned blocks is never asked for: the block
+// selection leaves them out itself (birth txg vs createtxg, the block
+// reference table), on every version.
 type Flags struct {
-	Physical   bool // FlagPhysical (-P)
-	SkipCloned bool // FlagSkipBRT (-C)
+	Physical bool // FlagPhysical (-P)
 }
 
 // Bits returns the ioctl flags of fl.
@@ -121,21 +123,13 @@ func (fl Flags) Bits() uint64 {
 	if fl.Physical {
 		b |= FlagPhysical
 	}
-	if fl.SkipCloned {
-		b |= FlagSkipBRT
-	}
 	return b
 }
 
-// String is fl in the `zfs rewrite` notation ("-C -P", "" for none), for
+// String is fl in the `zfs rewrite` notation ("-P", "" for none), for
 // logs.
 func (fl Flags) String() string {
-	switch {
-	case fl.SkipCloned && fl.Physical:
-		return "-C -P"
-	case fl.SkipCloned:
-		return "-C"
-	case fl.Physical:
+	if fl.Physical {
 		return "-P"
 	}
 	return ""
@@ -145,9 +139,6 @@ func (fl Flags) String() string {
 func (caps Capabilities) Check(fl Flags) error {
 	if fl.Physical && !caps.Physical {
 		return errUnsupported("physical (-P)")
-	}
-	if fl.SkipCloned && !caps.SkipCloned {
-		return errUnsupported("skip cloned (-C)")
 	}
 	return nil
 }
