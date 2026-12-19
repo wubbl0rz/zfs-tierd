@@ -786,8 +786,8 @@ func TestConfigCommands(t *testing.T) {
 		t.Fatalf("dataset: %s", h)
 	}
 	expectRows(t, tableRows(t, h.stdout, "DATASET"),
-		ready[0]+" yes 1M 24h any *.tmp *.part move 2 filesystems",
-		ready[1]+" yes 1M 24h any *.tmp *.part move 1 filesystem")
+		ready[0]+" yes 1M 24h any *.tmp *.part move move 2 filesystems",
+		ready[1]+" yes 1M 24h any *.tmp *.part move move 1 filesystem")
 	if got := norm(addable(h.stdout, pool)); !slices.Equal(got, wantAddable[2:]) {
 		t.Errorf("CAN BE ADDED:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(wantAddable[2:], "\n"))
 	}
@@ -983,8 +983,8 @@ rewrite_flags:
 	}
 	h := human(t, "--config", cfg, "dataset")
 	expectRows(t, tableRows(t, h.stdout, "DATASET"),
-		ready[0]+" yes 1M 7d any *.iso move 2 filesystems",
-		gone+" no 16M 24h any - move no such dataset")
+		ready[0]+" yes 1M 7d any *.iso move move 2 filesystems",
+		gone+" no 16M 24h any - move move no such dataset")
 	h = human(t, "--config", cfg, "dataset", "remove", gone)
 	if h.code != 0 || !strings.Contains(h.stdout, "removed "+gone+" from "+cfg+" (1 dataset)\n") {
 		t.Errorf("dataset remove: %s", h)
