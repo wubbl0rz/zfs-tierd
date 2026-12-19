@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -14,14 +15,19 @@ import (
 // (pinned_on_ssd) and record where they are; pins, status and explain
 // show the pins. A file moved into a pinned directory from the HDDs
 // comes back in the correction run; move --to hdd refuses pinned paths.
-// A deleted pinned file loses its pin at the next run (INFO). unpin removes the pin and moves nothing; the next night moves
-// the files to the HDDs. --dry-run changes nothing.
+// A pinned file replaced by a new one at its path (editor save by
+// rename) keeps its pin: the next run moves the pin to the new file
+// (INFO), the one after brings it to the SSD. A deleted pinned file
+// loses its pin at the next run (INFO). unpin removes the pin and moves
+// nothing; the next night moves the files to the HDDs. --dry-run
+// changes nothing.
 func TestPin(t *testing.T) {
 	t.Parallel()
 	ds, mp := dataset(t, "pin")
 	writeRandom(t, mp+"/dir/a.bin", 3*MiB)
 	writeRandom(t, mp+"/dir/sub/b.bin", 2*MiB)
 	writeRandom(t, mp+"/lone.bin", MiB)
+	writeRandom(t, mp+"/lone2.bin", MiB)
 	writeRandom(t, mp+"/other.bin", 2*MiB)
 	poolSync(t)
 	state := t.TempDir()
@@ -118,6 +124,43 @@ func TestPin(t *testing.T) {
 		}
 	}
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/b.bin": onSSD, "lone.bin": onSSD})
+
+	// Replaced by a new file (written next to it, renamed over it): the
+	// pin moves to the new file; the run after brings it to the SSD.
+	r = cli(t, nil, append(st, "pin", "--yes", mp+"/lone2.bin")...)
+	if r.code != 0 || len(keepEntries(t, state)) != 3 {
+		t.Fatalf("pin lone2.bin: %d %v\n%s", r.code, keepEntries(t, state), r.raw)
+	}
+	writeRandom(t, mp+"/.lone2.bin.tmp", MiB)
+	if err := os.Rename(mp+"/.lone2.bin.tmp", mp+"/lone2.bin"); err != nil {
+		t.Fatal(err)
+	}
+	var fi syscall.Stat_t
+	if err := syscall.Stat(mp+"/lone2.bin", &fi); err != nil {
+		t.Fatal(err)
+	}
+	r = runOnceSt()
+	if g := r.must(t, "pinned file replaced: pin moved to the new file"); g.str("level") != "INFO" || g.str("path") != mp+"/lone2.bin" {
+		t.Errorf("replaced: %v", g)
+	}
+	if r.find("pinned path gone: pin removed") != nil {
+		t.Errorf("pin removed:\n%s", r.raw)
+	}
+	ks = keepEntries(t, state)
+	moved := false
+	for _, k := range ks {
+		if k["path"] == mp+"/lone2.bin" {
+			moved = k["pinned"] == true && k["inode"] == float64(fi.Ino)
+		}
+	}
+	if len(ks) != 3 || !moved {
+		t.Fatalf("keep list after the replace (inode %d): %v", fi.Ino, ks)
+	}
+	runOnceSt()
+	expectPlaces(t, placement(t, ds, mp), map[string]place{"lone2.bin": onSSD})
+	if r = cli(t, nil, append(st, "unpin", mp+"/lone2.bin")...); r.code != 0 || len(keepEntries(t, state)) != 2 {
+		t.Fatalf("unpin lone2.bin: %d\n%s", r.code, r.raw)
+	}
 
 	// Deleted: the next run removes the pin, at INFO.
 	if err := os.Remove(mp + "/lone.bin"); err != nil {

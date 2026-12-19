@@ -3,10 +3,12 @@ package mover
 import (
 	"context"
 	"maps"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 
+	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
 )
 
@@ -15,7 +17,10 @@ import (
 // finds (inode and creation time) is removed, so is one whose
 // filesystem is gone from the pool; the others get the path they have
 // now and where their files are (KeepEntry.Placed, shown by
-// zfs-tierd pins).
+// zfs-tierd pins). A pinned file whose path holds another regular file
+// now (an editor saving by rename, rsync without --inplace) moves its
+// pin to that file: the user pinned what is at the path. A directory pin
+// follows its inode only, a timed entry too: it ends soon anyway.
 
 // keepFound is what the scan of a plan found of one keep entry.
 type keepFound struct {
@@ -27,6 +32,11 @@ type keepFound struct {
 	// rel is the path below the member's mountpoint now ("" for a
 	// whole member), mountpoint the member's.
 	rel, mountpoint string
+	// replaced: a pinned file is gone, but its path holds a new file,
+	// whose inode and creation time (0: unknown) are ino and btime.
+	replaced bool
+	ino      uint64
+	btime    int64
 }
 
 // keptPin reports whether entry i of the plan's keep list is a pin.
@@ -48,6 +58,8 @@ func (e *Env) findKept(p *Plan, at map[uint64]KeepPlace) map[int]keepFound {
 	}
 	out := map[int]keepFound{}
 	byMember := map[string]marks{}
+	// pinned files by member, the candidates for replaced.
+	pinnedFiles := map[string][]int{}
 	for i, k := range p.keep {
 		if i >= len(e.keep) || e.keep[i].Expired(now) {
 			continue
@@ -83,6 +95,9 @@ func (e *Env) findKept(p *Plan, at map[uint64]KeepPlace) map[int]keepFound {
 		}
 		ms.add(k.Inode, k.Btime, k.Btime != 0, k.IsDir, i)
 		out[i] = keepFound{gone: true, mountpoint: m.Mountpoint}
+		if k.Pinned && !k.IsDir && k.Rel != "" {
+			pinnedFiles[k.Member] = append(pinnedFiles[k.Member], i)
+		}
 	}
 	for name, ms := range byMember {
 		t := members[name].Tree
@@ -104,12 +119,59 @@ func (e *Env) findKept(p *Plan, at map[uint64]KeepPlace) map[int]keepFound {
 				found(idx, t.Path(i))
 			}
 		}
+		replacedFiles(p, t, ms, pinnedFiles[name], out)
 	}
 	return out
 }
 
+// replacedFiles marks the pinned files of idx (entries of one member,
+// whose scanned tree is t and marks ms) that out has gone, but whose
+// recorded path holds a regular file now (its first path): their pin
+// moves to it. Not to a file another pin already has, and one file
+// takes one pin.
+func replacedFiles(p *Plan, t *scan.Tree, ms marks, idx []int, out map[int]keepFound) {
+	byDir := map[int32][]int{}
+	for _, i := range idx {
+		if !out[i].gone {
+			continue
+		}
+		dir := path.Dir(p.keep[i].Rel)
+		if dir == "." {
+			dir = ""
+		}
+		if d, ok := t.DirIndex(dir); ok {
+			byDir[d] = append(byDir[d], i)
+		}
+	}
+	if len(byDir) == 0 {
+		return
+	}
+	for fi := range t.Len() {
+		dir, ino, btime, known := t.FileIdent(fi)
+		is := byDir[dir]
+		if len(is) == 0 {
+			continue
+		}
+		rel := t.Path(fi)
+		j := slices.IndexFunc(is, func(i int) bool { return p.keep[i].Rel == rel })
+		if j < 0 {
+			continue
+		}
+		i := is[j]
+		byDir[dir] = slices.Delete(is, j, j+1)
+		if o := ms.find(ino, btime, known, false); o >= 0 && p.keep[o].Pinned {
+			continue
+		}
+		if !known {
+			btime = 0
+		}
+		out[i] = keepFound{rel: rel, mountpoint: out[i].mountpoint, replaced: true, ino: ino, btime: btime}
+	}
+}
+
 // RefreshKeep removes the entries of the keep list whose target p's scan
-// found gone (logged at INFO: deleting a kept file is normal) and
+// found gone (logged at INFO: deleting a kept file is normal), moves
+// the pin of a replaced file to the new file (INFO, PinReplacedMsg) and
 // records for the others their path now and where their files are
 // (Env.PruneKeep only). A list that cannot be written is a warning: the
 // entries stay as they were.
@@ -120,7 +182,7 @@ func (e *Env) RefreshKeep(ctx context.Context, p *Plan) {
 	now := e.Now()
 	var places map[uint64]KeepPlace
 	placesRead := false
-	var gone []int
+	var gone, replaced []int
 	update := map[int]KeepEntry{}
 	for _, i := range slices.Sorted(maps.Keys(p.keepFound)) {
 		f, orig, k := p.keepFound[i], e.keep[i], p.keep[i]
@@ -148,6 +210,13 @@ func (e *Env) RefreshKeep(ctx context.Context, p *Plan) {
 		if !k.Whole && f.rel != "" {
 			u.Rel, u.Path = f.rel, filepath.Join(f.mountpoint, filepath.FromSlash(f.rel))
 		}
+		if f.replaced {
+			// Where the new file's blocks are, the next plan tells.
+			u.Inode, u.Btime, u.Placed = f.ino, f.btime, nil
+			replaced = append(replaced, i)
+			update[i] = u
+			continue
+		}
 		pl := KeepPlaced{}
 		if x := p.Selection.KeptPlaced[i]; x != nil {
 			pl = *x
@@ -160,6 +229,10 @@ func (e *Env) RefreshKeep(ctx context.Context, p *Plan) {
 		var out []KeepEntry
 		for _, o := range old {
 			if slices.ContainsFunc(gone, func(i int) bool { return e.keep[i].same(o) }) {
+				continue
+			}
+			// A timed entry of the new file: the pin moved there replaces it.
+			if !o.Pinned && slices.ContainsFunc(replaced, func(i int) bool { return update[i].same(o) }) {
 				continue
 			}
 			for i, u := range update {
@@ -186,6 +259,9 @@ func (e *Env) RefreshKeep(ctx context.Context, p *Plan) {
 			msg = PinGoneMsg
 		}
 		e.Log.Info(msg, "dataset", p.Dataset.Name, "path", p.keep[i].Path)
+	}
+	for _, i := range replaced {
+		e.Log.Info(PinReplacedMsg, "dataset", p.Dataset.Name, "path", update[i].Path)
 	}
 }
 

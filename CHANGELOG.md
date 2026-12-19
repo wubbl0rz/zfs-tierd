@@ -21,7 +21,10 @@
   remove keep entries and pins whose file or directory is gone, or
   whose filesystem is destroyed (`pinned path gone: pin removed`,
   `kept path gone: entry removed`, INFO), and record the path after a
-  `mv` and where the files are.
+  `mv` and where the files are. A pinned file replaced by a new file at
+  its path (an editor saving by rename, `rsync` without `--inplace`)
+  keeps its pin: it moves to the new file (`pinned file replaced: pin
+  moved to the new file`, INFO).
 - `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
   of a pinned target, a path inside a pin or one holding a pin is an
   error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;
@@ -30,7 +33,9 @@
   `0.0.0.0:9567` for a remote Prometheus; off by default) the daemon
   serves `/metrics`: SSD and HDD fill, the SSD forecast, the data of
   each dataset on SSD and HDDs, the last run of each kind, files and
-  bytes moved and emergency runs as counters, skipped files, problems,
+  bytes moved and emergency runs as counters (`to_ssd` with the
+  corrections of unfinished nights and of filesystems back since a
+  night), skipped files, problems,
   open windows and the keep list. A scrape runs what `status` runs and
   wakes no disk; answers are reused for 10 s. A changed address applies
   with the config; one the daemon cannot use is an error in its log,

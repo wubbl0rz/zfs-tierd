@@ -102,6 +102,17 @@ func (s *runSum) tally(pool string, toHDD, toSSD mover.Tally, skips map[string]i
 	}
 }
 
+// corrected counts what a correction-only pass (an unfinished night,
+// members back since a night) brought back to the SSD of pool, like the
+// correction run of a move: in the run's to_ssd files and the metrics.
+func (s *runSum) corrected(pool string, toSSD mover.Tally) {
+	if s == nil {
+		return
+	}
+	s.run.ToSSD += toSSD.Files
+	s.tally(pool, mover.Tally{}, toSSD, nil)
+}
+
 // emergencyOn counts an emergency run on pool, for the metrics.
 func (s *runSum) emergencyOn(pool string) {
 	if s == nil {

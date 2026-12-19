@@ -61,8 +61,13 @@ pinned all the same.
   first.
 - The nightly runs remove a pin whose file or directory is gone
   (deleted, or its filesystem destroyed): `pinned path gone: pin
-  removed` at INFO. A file saved as a new file (many editors, `rsync`
-  without `--inplace`) is a new file too: pin its directory instead.
+  removed` at INFO.
+- A pinned file saved as a new file (many editors, `rsync` without
+  `--inplace`) keeps its pin: the next night moves the pin to the new
+  file at the same path (`pinned file replaced: pin moved to the new
+  file`, INFO), the night after brings it to the SSD if needed. A
+  directory pin follows its directory, not its path: a directory
+  replaced by a new one loses its pin.
 - Writes into a pinned directory go to the SSD as usual. Writes made
   during a window of the night land on the HDDs; the correction run at
   the end of the night brings them back, like those of `rules.pinned`.
