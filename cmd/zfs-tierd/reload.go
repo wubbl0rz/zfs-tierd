@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
@@ -131,7 +133,7 @@ func (d *daemon) writeMark() {
 	}
 	b, err := json.Marshal(d.mark)
 	if err == nil {
-		err = fsx.WriteAtomic(d.markPath, append(b, '\n'), 0o644)
+		err = fsx.WriteAtomic(d.markPath, append(b, '\n'), 0o600)
 	}
 	if err != nil {
 		d.log.Warn("cannot update the config state for status", "path", d.markPath, "err", err)
@@ -243,7 +245,8 @@ func tellDaemon(log *slog.Logger, path string) {
 	if writerLock == "" {
 		return
 	}
-	pid, held, err := lock.Holder(filepath.Join(filepath.Dir(writerLock), daemonLockName))
+	lockPath := filepath.Join(filepath.Dir(writerLock), daemonLockName)
+	pid, held, err := lock.Holder(lockPath)
 	// pid 0: the holder is outside our pid namespace; kill(0) would hit
 	// our own process group.
 	if err != nil || !held || pid <= 1 {
@@ -252,9 +255,40 @@ func tellDaemon(log *slog.Logger, path string) {
 	if m, ok := readConfigMark(configMarkPath(writerLock)); !ok || !sameFile(m.Path, path) {
 		return
 	}
-	if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
+	if err := signalHolder(pid, lockPath, unix.SIGHUP); err != nil {
 		log.Warn("cannot tell the daemon to read the config", "pid", pid, "err", err, "fix", reloadFix)
 		return
 	}
 	log.Debug("daemon reads the config", "pid", pid)
+}
+
+// errNotHolder: the process has not the lock file open.
+var errNotHolder = errors.New("process does not hold the daemon lock")
+
+// signalHolder sends sig to pid if it has the lock file at path open.
+// /proc/locks names the process that took a lock, which may have
+// exited while a child keeps it, and its pid may be in use again.
+func signalHolder(pid int, path string, sig unix.Signal) error {
+	pfd, err := unix.PidfdOpen(pid, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(pfd)
+	var want unix.Stat_t
+	if err := unix.Stat(path, &want); err != nil {
+		return err
+	}
+	// Checked after PidfdOpen: a pid reused since then gets no signal.
+	dir := fmt.Sprintf("/proc/%d/fd", pid)
+	fds, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, fd := range fds {
+		var st unix.Stat_t
+		if unix.Stat(filepath.Join(dir, fd.Name()), &st) == nil && st.Dev == want.Dev && st.Ino == want.Ino {
+			return unix.PidfdSendSignal(pfd, sig, nil, 0)
+		}
+	}
+	return errNotHolder
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,10 @@ const (
 	// metricsMarkName is the file next to the daemon lock that tells
 	// status and check where the daemon serves the metrics.
 	metricsMarkName = "zfs-tierd-metrics.json"
+	// metricsMaxConns bounds the connections served at once; the rest
+	// wait in the kernel's backlog, so a flood takes no file descriptors
+	// or memory from the runs.
+	metricsMaxConns = 8
 )
 
 // Messages about the metrics endpoint, the same in the daemon, check
@@ -270,6 +275,7 @@ type metricsServer struct {
 	markPath string // "": no marker
 	retry    time.Duration
 	ttl      time.Duration
+	maxConns int
 
 	mu      sync.Mutex
 	cfg     *config.Config
@@ -288,7 +294,8 @@ type metricsServer struct {
 }
 
 func newMetricsServer(log *slog.Logger, markPath string, gather func(ctx context.Context, cfg *config.Config) []byte) *metricsServer {
-	return &metricsServer{log: log, gather: gather, markPath: markPath, retry: metricsRetry, ttl: metricsCacheTTL}
+	return &metricsServer{log: log, gather: gather, markPath: markPath, retry: metricsRetry, ttl: metricsCacheTTL,
+		maxConns: metricsMaxConns}
 }
 
 // apply serves the metrics of cfg (nil: off): a new metrics.listen
@@ -349,7 +356,7 @@ func (m *metricsServer) stopLocked() {
 // listenLocked opens the listener of m.listen; a failure is logged
 // once per error and tried again every m.retry.
 func (m *metricsServer) listenLocked(gen int) {
-	ln, err := net.Listen("tcp", m.listen)
+	ln, err := net.Listen(listenNetwork(m.listen), m.listen)
 	if err != nil {
 		if err.Error() != m.lastErr {
 			m.lastErr = err.Error()
@@ -378,10 +385,71 @@ func (m *metricsServer) listenLocked(gen int) {
 		MaxHeaderBytes:    8 << 10,
 		ErrorLog:          slog.NewLogLogger(m.log.Handler(), slog.LevelDebug),
 	}
+	// One request per connection: an idle keep-alive would hold a slot.
+	m.srv.SetKeepAlivesEnabled(false)
 	m.addr = ln.Addr().String()
 	m.log.Info("metrics served", "url", metricsURL(m.addr))
 	m.writeMark(&metricsMark{Listen: m.listen, Addr: m.addr, Since: time.Now()})
-	go m.srv.Serve(ln)
+	go m.srv.Serve(newLimitListener(ln, m.maxConns))
+}
+
+// listenNetwork is the network to listen on at listen: tcp4 for an
+// IPv4 address, as Go serves 0.0.0.0 on IPv6 too, past a firewall
+// that filters only IPv4.
+func listenNetwork(listen string) string {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return "tcp"
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Is4() {
+		return "tcp4"
+	}
+	return "tcp"
+}
+
+// limitListener accepts at most cap(sem) connections at once.
+type limitListener struct {
+	net.Listener
+	sem  chan struct{}
+	done chan struct{}
+	once sync.Once
+}
+
+func newLimitListener(ln net.Listener, n int) *limitListener {
+	return &limitListener{Listener: ln, sem: make(chan struct{}, n), done: make(chan struct{})}
+}
+
+// Accept waits for a free slot before it takes a connection.
+func (l *limitListener) Accept() (net.Conn, error) {
+	select {
+	case l.sem <- struct{}{}:
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.sem
+		return nil, err
+	}
+	return &limitConn{Conn: c, release: func() { <-l.sem }}, nil
+}
+
+func (l *limitListener) Close() error {
+	l.once.Do(func() { close(l.done) })
+	return l.Listener.Close()
+}
+
+// limitConn frees its slot when it is closed.
+type limitConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.release)
+	return err
 }
 
 // writeMark writes mk to the marker file, or removes it for nil.
@@ -398,7 +466,7 @@ func (m *metricsServer) writeMark(mk *metricsMark) {
 	} else {
 		var b []byte
 		if b, err = json.Marshal(mk); err == nil {
-			err = fsx.WriteAtomic(m.markPath, append(b, '\n'), 0o644)
+			err = fsx.WriteAtomic(m.markPath, append(b, '\n'), 0o600)
 		}
 	}
 	if err != nil {

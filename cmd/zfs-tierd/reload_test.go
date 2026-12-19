@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/lock"
@@ -156,6 +159,10 @@ func TestDaemonConfigMarkStart(t *testing.T) {
 	m, ok := readConfigMark(h.markPath)
 	if !ok || !m.RecoverOnly || m.Fix != NoConfigFix || !m.Since.Equal(at(0, 7, 0)) {
 		t.Fatalf("marker %+v %v", m, ok)
+	}
+	// Root only: it holds the sha256 of a config only root may read.
+	if st, err := os.Stat(h.markPath); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("marker mode: %v %v, want 0600", st.Mode(), err)
 	}
 	h.signal(syscall.SIGTERM)
 	h.expectExit(0)
@@ -349,5 +356,43 @@ func TestTellDaemon(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Errorf("warnings:\n%s", &buf)
+	}
+}
+
+// The SIGHUP of a config writer reaches only a process that has the
+// daemon lock open: /proc/locks may name a pid that exited and is in
+// use again.
+func TestSignalHolder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), daemonLockName)
+	l, err := lock.TryLock(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Unlock()
+	other := exec.Command("sleep", "30")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Process.Kill()
+	exited := make(chan error, 1)
+	go func() { exited <- other.Wait() }()
+	if err := signalHolder(other.Process.Pid, path, unix.SIGHUP); !errors.Is(err, errNotHolder) {
+		t.Errorf("process without the lock: %v, want errNotHolder", err)
+	}
+	select {
+	case err := <-exited:
+		t.Errorf("process without the lock got the signal: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	if err := signalHolder(os.Getpid(), path, unix.SIGHUP); err != nil {
+		t.Fatalf("holder: %v", err)
+	}
+	select {
+	case <-hup:
+	case <-time.After(2 * time.Second):
+		t.Error("holder got no SIGHUP")
 	}
 }

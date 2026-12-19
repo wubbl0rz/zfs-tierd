@@ -291,7 +291,8 @@ Each option has a one-line comment in the file. The details:
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
   metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
   serves none. Another address applies with the config, no restart.
-  For a Prometheus on another host `0.0.0.0:9567` or a host IP; see
+  For a Prometheus on another host `0.0.0.0:9567` (IPv4), `[::]:9567`
+  (IPv6 and IPv4) or a host IP; see
   [daemon](daemon.md#metrics).
 - `enabled: false`: skipped; crashed windows are still closed.
 - `ssd_value`: 16M = every block of any recordsize lands on the SSD.
