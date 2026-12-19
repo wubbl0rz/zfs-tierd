@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -18,7 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"zfs-tierd/internal/check"
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/metrics"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/runlog"
@@ -75,7 +78,7 @@ func metricsCfg(t *testing.T, listen string) *config.Config {
 // windows, and reads the state files: run history, totals, problems,
 // keep list, emergency state.
 func TestMetricsScrapeCommands(t *testing.T) {
-	cfg := metricsCfg(t, "127.0.0.1:10067")
+	cfg := metricsCfg(t, "127.0.0.1:9567")
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	night := runlog.Run{Kind: runlog.KindNight, Started: now.Add(-10 * time.Hour), Ended: now.Add(-9 * time.Hour),
 		Result: runlog.ResultOK, Placed: []runlog.Placed{{Dataset: "tiertest/data", SSD: 100, HDD: 900}}}
@@ -286,8 +289,8 @@ func TestMetricsBindRetry(t *testing.T) {
 	if got := metricsText(addr, mk, true, now); !strings.HasPrefix(got, addr+", not served since ") {
 		t.Errorf("status: %q", got)
 	}
-	fs := metricsFindings(cfg, mk, true)
-	if len(fs) != 1 || fs[0].Level != slog.LevelError || fs[0].Msg != metricsNotServedMsg {
+	fs := metricsFindings(cfg, mk, true, slog.LevelWarn)
+	if len(fs) != 1 || fs[0].Level != slog.LevelWarn || fs[0].Msg != metricsNotServedMsg {
 		t.Errorf("findings %+v", fs)
 	}
 	ln.Close()
@@ -306,18 +309,73 @@ func TestMetricsBindRetry(t *testing.T) {
 	}
 }
 
-// A non-loopback address is a warning in check and the runs; loopback
-// and localhost are not.
+// Any address is fine for check and the runs: remote scrapers are the
+// usual case.
 func TestMetricsFindings(t *testing.T) {
-	for listen, warn := range map[string]bool{"127.0.0.1:10067": false, "[::1]:10067": false, "localhost:10067": false,
-		"0.0.0.0:10067": true, "[::]:10067": true, "192.0.2.1:10067": true, "host.example:10067": true, "": false} {
-		fs := metricsFindings(metricsCfg(t, listen), metricsMark{}, false)
-		if got := len(fs) == 1 && fs[0].Msg == metricsOpenMsg && fs[0].Level == slog.LevelWarn; got != warn || len(fs) > 1 {
-			t.Errorf("%q: findings %+v, want warning %v", listen, fs, warn)
+	for _, listen := range []string{"127.0.0.1:9567", "[::1]:9567", "localhost:9567", "0.0.0.0:9567", "[::]:9567",
+		"192.0.2.1:9567", "host.example:9567", ""} {
+		if fs := metricsFindings(metricsCfg(t, listen), metricsMark{Listen: listen}, true, slog.LevelWarn); len(fs) != 0 {
+			t.Errorf("%q: findings %+v", listen, fs)
 		}
 	}
 	if got := metricsText("", metricsMark{}, false, time.Now()); got != "" {
 		t.Errorf("off: %q", got)
+	}
+}
+
+// The running daemon cannot listen: an error in its own nightly run, a
+// warning in check, run-once and the dry run, which report it for the
+// daemon.
+func TestMetricsNotServedLevels(t *testing.T) {
+	passSelfTest(t)
+	oldEnv := checkEnv
+	t.Cleanup(func() { checkEnv = oldEnv })
+	checkEnv = func() check.Env { return testEnv }
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "zfs-tierd.lock")
+	dl, err := lock.TryLock(filepath.Join(dir, daemonLockName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dl.Unlock()
+	const listen = "192.0.2.1:9567"
+	b, _ := json.Marshal(metricsMark{Listen: listen, Err: "bind: cannot assign requested address", Since: time.Now()})
+	if err := os.WriteFile(metricsMarkPath(lockPath), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := "schedule: \"02:00-06:00\"\nmetrics:\n  listen: \"" + listen + "\"\ndatasets:\n  - name: tiertest-scrub/data\n"
+	cfgPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Parse([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.StateDir = t.TempDir()
+	for _, tc := range []struct {
+		name, level string
+		fn          func(c *zfs.Client, log *slog.Logger)
+	}{
+		{"daemon", "ERROR", func(c *zfs.Client, log *slog.Logger) {
+			daemonRun(context.Background(), log, c, cfg, lockPath, time.Now().Add(time.Hour), func(string) {})
+		}},
+		{"run-once", "WARN", func(c *zfs.Client, log *slog.Logger) {
+			cmdRunOnce(context.Background(), log, nil, c, cfgPath, cfg.StateDir, lockPath, true, nil)
+		}},
+		{"run-once --dry-run", "WARN", func(c *zfs.Client, log *slog.Logger) {
+			dryRun(context.Background(), log, nil, c, cfg, opts{lock: lockPath})
+		}},
+		{"check", "WARN", func(c *zfs.Client, log *slog.Logger) {
+			cmdCheck(context.Background(), log, nil, c, cfg, false, lockPath, nil)
+		}},
+	} {
+		var logs bytes.Buffer
+		tc.fn(&zfs.Client{R: runKindFake(t)}, slog.New(slog.NewTextHandler(&logs, nil)))
+		want := "level=" + tc.level + ` msg="metrics not served"`
+		if n := strings.Count(logs.String(), `msg="metrics not served"`); n != 1 || !strings.Contains(logs.String(), want) {
+			t.Errorf("%s: want one %s:\n%s", tc.name, want, &logs)
+		}
 	}
 }
 
@@ -427,9 +485,9 @@ func TestRunTotals(t *testing.T) {
 // running daemon cannot listen there, since when.
 func TestStatusMetrics(t *testing.T) {
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	cfg := metricsCfg(t, "127.0.0.1:10067")
+	cfg := metricsCfg(t, "127.0.0.1:9567")
 	got, _ := runStatus(t, cfg, fakeSources(), 0, now)
-	if !strings.Contains(got, "\nschedule:  02:00-06:00, next Sat 19 Dec 02:00\nmetrics:   http://127.0.0.1:10067/metrics\n") {
+	if !strings.Contains(got, "\nschedule:  02:00-06:00, next Sat 19 Dec 02:00\nmetrics:   http://127.0.0.1:9567/metrics\n") {
 		t.Errorf("got:\n%s", got)
 	}
 	src := fakeSources()
@@ -438,10 +496,10 @@ func TestStatusMetrics(t *testing.T) {
 		if p != "/run/"+metricsMarkName {
 			t.Errorf("marker path %s", p)
 		}
-		return metricsMark{Listen: "127.0.0.1:10067", Err: "bind: address already in use", Since: now.Add(-time.Hour)}, true
+		return metricsMark{Listen: "127.0.0.1:9567", Err: "bind: address already in use", Since: now.Add(-time.Hour)}, true
 	}
 	got, _ = runStatus(t, cfg, src, 0, now)
-	if !strings.Contains(got, "\nmetrics:   127.0.0.1:10067, not served since Fri 18 Dec 11:00\n") {
+	if !strings.Contains(got, "\nmetrics:   127.0.0.1:9567, not served since Fri 18 Dec 11:00\n") {
 		t.Errorf("got:\n%s", got)
 	}
 	got, _ = runStatus(t, metricsCfg(t, ""), src, 0, now)

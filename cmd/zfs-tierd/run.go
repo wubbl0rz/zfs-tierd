@@ -216,7 +216,7 @@ func runOnceLocked(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Cl
 	if tieringOff(log, cfg) {
 		return pendingCode
 	}
-	logMetricsFindings(ctx, log, cfg, lockPath)
+	logMetricsFindings(ctx, log, cfg, lockPath, slog.LevelWarn)
 	start := time.Now()
 	deadline, inside := cfg.Schedule.EndAfter(start)
 	if !inside {

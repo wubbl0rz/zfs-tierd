@@ -427,7 +427,7 @@ func (c *Config) Validate() error {
 }
 
 // ExampleListen is the metrics address the help and errors name.
-const ExampleListen = "127.0.0.1:10067"
+const ExampleListen = "127.0.0.1:9567"
 
 // ValidListen reports whether s is a HOST:PORT the daemon can listen
 // on: a host (an address or a name) and a port from 1 to 65535.
