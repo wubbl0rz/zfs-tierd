@@ -54,10 +54,15 @@
   `config changed since the daemon read it` with that fix. The daemon
   records the file it read in `zfs-tierd-config.json` next to its lock
   (was `zfs-tierd-config-invalid.json`, only while invalid).
+  A path through a symlink to the same file counts as that file.
 - The reload log names what changed: `config reloaded changes=N`, then
   one `config changed` record per option (`option=`, `old=`, `new=`,
   `dataset=` for a dataset's option) and per dataset added or removed
   (`change=added`/`removed`).
+
+- `move --to ssd` and `pin` with several targets: a target whose files
+  the space guard cut entirely no longer gets a keep entry or pin when
+  it is not the first target.
 
 - Guide and man pages: every command's exit status names 129, 130 and
   143 (stopped by SIGHUP, SIGINT, SIGTERM); `zfs-tierd` lists the files

@@ -484,3 +484,21 @@ func TestMoveToSSDNoRoom(t *testing.T) {
 		t.Errorf("overview promises to keep what does not move:\n%s", buf.String())
 	}
 }
+
+// A target the space guard cut entirely gets no keep entry, also when
+// it is not the first target (Targets is keyed by the target's index).
+func TestKeptCutTarget(t *testing.T) {
+	pd := &planned{p: &mover.Plan{}}
+	pd.p.Selection.Targets = map[int]*mover.TargetTally{
+		1: {NoSpace: 3},
+	}
+	if kept(pd, 1, false) {
+		t.Error("target 1, cut entirely, gets a keep entry")
+	}
+	if !kept(pd, 0, false) {
+		t.Error("target 0 gets no keep entry")
+	}
+	if kept(pd, 0, true) {
+		t.Error("target 0 gets a keep entry when nothing fitted")
+	}
+}

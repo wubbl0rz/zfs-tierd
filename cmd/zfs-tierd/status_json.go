@@ -232,7 +232,7 @@ func (si *statusInfo) doc() statusDoc {
 	}
 	d.Daemon.ConfigChanged = dm.changed
 	if si.metricsListen != "" {
-		m := &metricsStatusDoc{Listen: si.metricsListen, URL: metricsURL(si.metricsListen), Served: dm.running && si.metricsDown == nil}
+		m := &metricsStatusDoc{Listen: si.metricsListen, URL: metricsURL(si.metricsListen), Served: si.metricsServed}
 		if md := si.metricsDown; md != nil {
 			m.Error, m.NotServedSince = optString(md.Err), jsonTime(md.Since)
 		}

@@ -160,7 +160,7 @@ names and numbers.
 | `zfs_tierd_skipped_files` | `pool`, `reason` | files the last run skipped (`young`, `kept_on_ssd`, ...) |
 | `zfs_tierd_emergency_runs_total` | `pool` | counter: emergency runs |
 | `zfs_tierd_problems` | `level` | warnings (`warn`) and errors (`error`) of the last run |
-| `zfs_tierd_pinned_entries` | | paths kept on the SSD by `move --to ssd` |
+| `zfs_tierd_pinned_entries` | | pins and paths kept on the SSD by `move --to ssd` |
 
 - `kind`: `night`, `emergency`, `manual` (`run-once`) or `move`.
 - A pool whose disks cannot be read has no fill metrics.

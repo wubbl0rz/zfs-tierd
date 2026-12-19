@@ -82,6 +82,6 @@ zfs_tierd_emergency_runs_total{pool="tank"} 2
 # TYPE zfs_tierd_problems gauge
 zfs_tierd_problems{level="warn"} 2
 zfs_tierd_problems{level="error"} 1
-# HELP zfs_tierd_pinned_entries Entries of the keep list (move --to ssd).
+# HELP zfs_tierd_pinned_entries Entries of the keep list: pins and paths kept by move --to ssd.
 # TYPE zfs_tierd_pinned_entries gauge
 zfs_tierd_pinned_entries 3

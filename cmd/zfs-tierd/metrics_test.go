@@ -129,6 +129,11 @@ func TestMetricsScrapeCommands(t *testing.T) {
 	if strings.Contains(got, "tiertest/old") {
 		t.Errorf("disabled dataset shown:\n%s", got)
 	}
+	// A pool with only an open window gets no counters: they would
+	// vanish again once the window is closed.
+	if strings.Contains(got, `_total{pool="other"`) {
+		t.Errorf("counters for a pool with only a window:\n%s", got)
+	}
 	if len(f.Calls) != 4 {
 		t.Errorf("calls %q, want one zpool status and a zfs get of the windows", f.Calls)
 	}
@@ -515,6 +520,14 @@ func TestStatusMetricsJSONShort(t *testing.T) {
 	ctx, log := context.Background(), slog.New(slog.DiscardHandler)
 	running := fakeSources()
 	running.holder = func(p string) (int, bool) { return 42, strings.HasSuffix(p, daemonLockName) }
+	running.metricsMark = func(string) (metricsMark, bool) {
+		return metricsMark{Listen: "127.0.0.1:9567", Addr: "127.0.0.1:9567", Since: now.Add(-time.Hour)}, true
+	}
+	// The daemon still serves the address of the config it read before.
+	elsewhere := running
+	elsewhere.metricsMark = func(string) (metricsMark, bool) {
+		return metricsMark{Listen: "127.0.0.1:9999", Addr: "127.0.0.1:9999", Since: now.Add(-time.Hour)}, true
+	}
 	down := running
 	down.metricsMark = func(string) (metricsMark, bool) {
 		return metricsMark{Listen: "127.0.0.1:9567", Err: "bind: address already in use", Since: now.Add(-time.Hour)}, true
@@ -544,6 +557,7 @@ func TestStatusMetricsJSONShort(t *testing.T) {
 	}{
 		{"off", metricsCfg(t, ""), running, `null`},
 		{"served", on, running, `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":true,"error":null,"not_served_since":null}`},
+		{"elsewhere", on, elsewhere, `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":false,"error":null,"not_served_since":null}`},
 		{"no daemon", on, fakeSources(), `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":false,"error":null,"not_served_since":null}`},
 		{"down", on, down, `{"listen":"127.0.0.1:9567","url":"http://127.0.0.1:9567/metrics","served":false,"error":"bind: address already in use","not_served_since":"2026-12-18T11:00:00Z"}`},
 	} {

@@ -113,7 +113,7 @@ func TestFormatEmpty(t *testing.T) {
 	got := string(Format(Data{Version: "dev"}))
 	want := "# HELP zfs_tierd_build_info Version of the running zfs-tierd, always 1.\n# TYPE zfs_tierd_build_info gauge\n" +
 		"zfs_tierd_build_info{version=\"dev\"} 1\n" +
-		"# HELP zfs_tierd_pinned_entries Entries of the keep list (move --to ssd).\n# TYPE zfs_tierd_pinned_entries gauge\n" +
+		"# HELP zfs_tierd_pinned_entries Entries of the keep list: pins and paths kept by move --to ssd.\n# TYPE zfs_tierd_pinned_entries gauge\n" +
 		"zfs_tierd_pinned_entries 0\n"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

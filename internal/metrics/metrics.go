@@ -200,7 +200,7 @@ func Format(d Data) []byte {
 		problems.add(strconv.Itoa(p.Warnings), "level", "warn")
 		problems.add(strconv.Itoa(p.Errors), "level", "error")
 	}
-	gauge("zfs_tierd_pinned_entries", "Entries of the keep list (move --to ssd).").add(strconv.Itoa(d.Pinned))
+	gauge("zfs_tierd_pinned_entries", "Entries of the keep list: pins and paths kept by move --to ssd.").add(strconv.Itoa(d.Pinned))
 
 	var b strings.Builder
 	for _, f := range fams {
