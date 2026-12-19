@@ -73,9 +73,10 @@ type Env struct {
 	// pool of its dataset at once and hands out the others' plans when
 	// they are asked for. Empty: one dataset at a time.
 	Datasets []config.Dataset
-	// SkipCloned: zfs rewrite runs with -C on the pools of the run
-	// (ZFS 2.4.5+): block-cloned blocks stay where they are and are not
-	// candidates.
+	// SkipCloned (rewrite_flags.skip_cloned): block-cloned blocks stay
+	// where they are; files are moved by their other blocks. zfs rewrite
+	// -C is never passed: it skips whole 16 MiB ranges of a vdev that
+	// hold a cloned block.
 	SkipCloned bool
 	// StateDir holds the state of large files open for writing over the
 	// nights; "" keeps nothing. SaveOpen stores it (run,
@@ -808,12 +809,12 @@ func (e *Env) planGroup(ctx context.Context, group []config.Dataset, configured 
 }
 
 // Estimate returns the bytes the plan of dataset name, made ahead
-// (Prefetch) and not selected yet, would move if it were selected now
-// with -C as skipCloned says; ok is false without such a plan. Files open
-// for writing are not looked for (they count as moving), the space guard
-// counts the estimates of the pool's datasets before; nothing of the
-// selection is kept, MakePlan selects again.
-func (e *Env) Estimate(name string, skipCloned bool) (bytes uint64, ok bool) {
+// (Prefetch) and not selected yet, would move if it were selected now;
+// ok is false without such a plan. Files open for writing are not
+// looked for (they count as moving), the space guard counts the
+// estimates of the pool's datasets before; nothing of the selection is
+// kept, MakePlan selects again.
+func (e *Env) Estimate(name string) (bytes uint64, ok bool) {
 	pp, ok := e.pending[name]
 	if !ok || pp.err != nil {
 		return 0, false
@@ -824,7 +825,7 @@ func (e *Env) Estimate(name string, skipCloned bool) (bytes uint64, ok bool) {
 		use = &spaceUse{}
 		e.estimated[q.Pool] = use
 	}
-	e.choose(&q, nil, use, skipCloned, false, false)
+	e.choose(&q, nil, use, false, false)
 	if e.Target != nil && e.Target.To == ToSSD {
 		return Bytes(q.Selection.Correct), true
 	}
@@ -1105,15 +1106,10 @@ func (e *Env) planInventory(ctx context.Context, plans []*Plan) []error {
 			wants = append(wants, w)
 		}
 	}
-	// Block-cloned blocks: the block reference table, read
-	// only if the pool has cloned data. Without it they count as plain
-	// blocks (moved and decoupled unnoticed, or with -C tried every
-	// night).
 	pl := plans[0].placement()
 	var used, saved uint64
-	if pl.Cloned, used, saved, err = e.ZFS.ClonedBlocks(ctx, pool); err != nil {
-		e.Log.Warn("block reference table unreadable: cloned blocks count as plain tonight",
-			"pool", pool, "err", err)
+	if pl.Cloned, used, saved, err = e.clonedBlocks(ctx, pool); err != nil {
+		return fail(err)
 	}
 	for _, p := range plans {
 		p.BcloneUsed, p.BcloneSaved = used, saved
@@ -1144,6 +1140,28 @@ func (e *Env) planInventory(ctx context.Context, plans []*Plan) []error {
 		}
 	}
 	return errs
+}
+
+// BRTUnreadableMsg is logged when the block reference table cannot be
+// read with skip_cloned off.
+const BRTUnreadableMsg = "block reference table unreadable: cloned blocks count as plain tonight"
+
+// clonedBlocks reads the block reference table of pool, only if the pool
+// has cloned data. With skip_cloned on, a table that cannot be read is
+// an error: the cloned blocks are unknown, and moving them would copy
+// them apart (zfs rewrite -C is not passed). With skip_cloned off they
+// would be copied apart anyway: a WARN, they count as plain blocks (no
+// growth for the space guard).
+func (e *Env) clonedBlocks(ctx context.Context, pool string) (zfs.BRT, uint64, uint64, error) {
+	b, used, saved, err := e.ZFS.ClonedBlocks(ctx, pool)
+	if err == nil {
+		return b, used, saved, nil
+	}
+	if e.SkipCloned {
+		return nil, used, saved, fmt.Errorf("block reference table unreadable: %w", err)
+	}
+	e.Log.Warn(BRTUnreadableMsg, "pool", pool, "err", err)
+	return nil, used, saved, nil
 }
 
 // noteZdbExtra logs ZdbExtraNote for pool before its zdb run (the dedup
@@ -1189,7 +1207,7 @@ func (e *Env) planSelect(p *Plan) error {
 		use = &spaceUse{}
 		e.committed[p.Pool] = use
 	}
-	e.choose(p, open, use, e.SkipCloned, e.RecordFiles, true)
+	e.choose(p, open, use, e.RecordFiles, true)
 	return nil
 }
 
@@ -1198,7 +1216,7 @@ func (e *Env) planSelect(p *Plan) error {
 // what the pool's plans before took) and the cuts of the run. free drops
 // each member's inventory once selected; without it the inventory is
 // only read (Estimate runs it on a copy of a plan).
-func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, skipCloned, record, free bool) {
+func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, record, free bool) {
 	d := p.Dataset
 	p.Selection = Selection{Skipped: map[Reason]*Tally{}}
 	for i, m := range p.Members {
@@ -1222,7 +1240,7 @@ func (e *Env) choose(p *Plan, open map[key]bool, use *spaceUse, skipCloned, reco
 			InventoryStart: p.InventoryStart,
 			Record:         record,
 			Shared:         m.Shared,
-			SkipCloned:     skipCloned,
+			SkipCloned:     e.SkipCloned,
 			Target:         m.target,
 			ToSSD:          m.toSSD,
 			Kept:           m.kept,
@@ -1387,7 +1405,7 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 		e.Log.Info(n.Msg, append([]any{"dataset", p.Dataset.Name}, n.Attrs...)...)
 	}
 	if p.BcloneUsed > 0 {
-		e.Log.Info(BcloneMsg, append([]any{"pool", p.Pool}, BcloneAttrs(p.BcloneUsed, p.BcloneSaved)...)...)
+		e.Log.Info(BcloneNote(e.SkipCloned), append([]any{"pool", p.Pool}, BcloneAttrs(p.BcloneUsed, p.BcloneSaved)...)...)
 	}
 	if len(p.Indirect) > 0 {
 		e.Log.Info(IndirectPoolMsg, "pool", p.Pool, "indirect_vdevs", len(p.Indirect))
@@ -1472,7 +1490,8 @@ func (e *Env) LogPlan(ctx context.Context, p *Plan) {
 
 // Messages about block-cloned data and removed vdevs.
 const (
-	BcloneMsg       = "block clones in the pool: zfs rewrite without -C copies them apart"
+	BcloneMsg       = "block clones in the pool: moves copy them apart"
+	BcloneKeptMsg   = "block clones in the pool: kept on the SSD"
 	IndirectPoolMsg = "removed vdevs of unknown class: their files are never moved"
 	ClonedPlanMsg   = "block clones will be copied apart"
 	ClonedMovedMsg  = "block clones copied apart"
@@ -1524,7 +1543,16 @@ func ZdbExtraNote(pool string, dedupEntries, clonedBlocks uint64) (msg string, a
 // ZdbExtraFix is the fix of ZdbExtraNote.
 const ZdbExtraFix = "systemctl edit zfs-tierd   # raise MemoryMax= if set"
 
-// BcloneAttrs are the log attributes of BcloneMsg.
+// BcloneNote is the note on a pool with block clones: BcloneKeptMsg with
+// skip_cloned on, BcloneMsg with it off.
+func BcloneNote(skipCloned bool) string {
+	if skipCloned {
+		return BcloneKeptMsg
+	}
+	return BcloneMsg
+}
+
+// BcloneAttrs are the log attributes of BcloneNote.
 func BcloneAttrs(used, saved uint64) []any {
 	return []any{"bcloneused", ui.Bytes(used), "bclonesaved", ui.Bytes(saved)}
 }

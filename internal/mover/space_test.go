@@ -20,14 +20,16 @@ import (
 func cloned(e zfs.Extent) zfs.Extent { e.Cloned = true; return e }
 
 // Block clones and removed vdevs in the selection: block-cloned SSD
-// blocks are moved (and counted as growth and as copied apart) without
-// -C, kept (block_cloned, not moved) with -C; blocks born at or before
+// blocks are moved (and counted as growth and as copied apart) with
+// skip_cloned off, kept (block_cloned, not moved) with it on: the file
+// moves by the ranges around them; blocks born at or before
 // the newest snapshot count as growth; a file with a block on a removed vdev is
 // skipped as indirect_vdev.
 func TestSelectClonedIndirectGrowth(t *testing.T) {
 	files := map[uint64]fileSpec{
 		1: {paths: []string{"clone.bin"}, size: 2 * M, ext: []zfs.Extent{cloned(born(ssd(0, M), 30)), born(ssd(M, M), 30)}},
 		2: {paths: []string{"allclone.bin"}, size: M, ext: []zfs.Extent{cloned(born(ssd(0, M), 30))}},
+		5: {paths: []string{"middle.bin"}, size: 3 * M, ext: []zfs.Extent{born(ssd(0, M), 30), cloned(born(ssd(M, M), 30)), born(ssd(2*M, M), 30)}},
 		3: {paths: []string{"snap.bin"}, size: 2 * M, ext: []zfs.Extent{born(ssd(0, M), 10), born(ssd(M, M), 30)}},
 		4: {paths: []string{"removed.bin"}, size: 2 * M, ext: []zfs.Extent{ssd(0, M), {Offset: M, Length: M, Class: zfs.ClassUnknown}}},
 	}
@@ -41,10 +43,10 @@ func TestSelectClonedIndirectGrowth(t *testing.T) {
 			got[c.rel()] = c
 		}
 		if s.SkippedTally(SkipIndirect).Files != 1 || s.Indirect.Bytes != 2*M {
-			t.Errorf("-C %v: indirect %+v %+v", skipC, s.SkippedTally(SkipIndirect), s.Indirect)
+			t.Errorf("skip_cloned %v: indirect %+v %+v", skipC, s.SkippedTally(SkipIndirect), s.Indirect)
 		}
 		if c := got["snap.bin"]; c.Growth != M || c.Cloned != 0 || c.Bytes != 2*M {
-			t.Errorf("-C %v: snap.bin %+v", skipC, c)
+			t.Errorf("skip_cloned %v: snap.bin %+v", skipC, c)
 		}
 		if !skipC {
 			if c := got["clone.bin"]; !c.Whole() || c.Cloned != M || c.Growth != M {
@@ -53,16 +55,23 @@ func TestSelectClonedIndirectGrowth(t *testing.T) {
 			if c := got["allclone.bin"]; c.Cloned != M || c.Growth != M {
 				t.Errorf("allclone.bin %+v", c)
 			}
+			if c := got["middle.bin"]; !c.Whole() || c.Cloned != M || c.Bytes != 3*M {
+				t.Errorf("middle.bin %+v", c)
+			}
 			continue
 		}
 		if c := got["clone.bin"]; c.Whole() || !reflect.DeepEqual(c.Ranges, []zfs.Range{{Offset: M, Length: M}}) || c.Cloned != 0 {
-			t.Errorf("-C clone.bin %+v", c)
+			t.Errorf("skip_cloned clone.bin %+v", c)
 		}
 		if _, moved := got["allclone.bin"]; moved || s.SkippedTally(SkipBlockCloned).Files != 1 {
-			t.Errorf("-C allclone.bin moved %v, skipped %+v", moved, s.SkippedTally(SkipBlockCloned))
+			t.Errorf("skip_cloned allclone.bin moved %v, skipped %+v", moved, s.SkippedTally(SkipBlockCloned))
 		}
-		if tl := s.Shared[SkipBlockCloned]; tl == nil || tl.Files != 2 || tl.Bytes != 2*M {
-			t.Errorf("-C kept_shared %+v", tl)
+		if c := got["middle.bin"]; !reflect.DeepEqual(c.Ranges, []zfs.Range{{Offset: 0, Length: M}, {Offset: 2 * M, Length: M}}) ||
+			c.Bytes != 2*M || c.OnSSD != 3*M || c.Cloned != 0 || c.Growth != 0 {
+			t.Errorf("skip_cloned middle.bin %+v", c)
+		}
+		if tl := s.Shared[SkipBlockCloned]; tl == nil || tl.Files != 3 || tl.Bytes != 3*M {
+			t.Errorf("skip_cloned kept_shared %+v", tl)
 		}
 	}
 }

@@ -124,9 +124,8 @@ func (e *Env) objectInventory(ctx context.Context, p *Plan, m *Member, ino uint6
 	}
 	pl := p.placement()
 	var err error
-	if pl.Cloned, p.BcloneUsed, p.BcloneSaved, err = e.ZFS.ClonedBlocks(ctx, p.Pool); err != nil {
-		e.Log.Warn("block reference table unreadable: cloned blocks count as plain",
-			"pool", p.Pool, "err", err)
+	if pl.Cloned, p.BcloneUsed, p.BcloneSaved, err = e.clonedBlocks(ctx, p.Pool); err != nil {
+		return err
 	}
 	size, btime, blksize, ok := m.Tree.Info(ino)
 	pos, ok2 := m.Tree.Index(ino)

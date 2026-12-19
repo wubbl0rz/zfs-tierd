@@ -170,12 +170,11 @@ func (x *explainer) explain(ctx context.Context, arg string) int {
 	env := mover.NewEnv(x.g.c, x.log)
 	env.Safety = mover.Safety{Kmod: x.kmod, Physical: x.cfg.RewriteFlags.Physical}
 	env.StateDir = x.cfg.StateDir // read only
-	fl, err := resolveFlags(ctx, x.c, x.cfg.RewriteFlags, rewrite.CapabilitiesFor(x.kmod), d.Pool())
-	if err != nil {
+	if _, err := resolveFlags(ctx, x.c, x.cfg.RewriteFlags, rewrite.CapabilitiesFor(x.kmod), d.Pool()); err != nil {
 		x.log.Error("cannot use pool", "pool", d.Pool(), "err", err)
 		return 1
 	}
-	env.SkipCloned = fl.SkipCloned
+	env.SkipCloned = x.cfg.RewriteFlags.SkipCloned != "off"
 	nw := x.newWrites(ctx, it.Member)
 
 	if !it.IsDir && !it.Whole {

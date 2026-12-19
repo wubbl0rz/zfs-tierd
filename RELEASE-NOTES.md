@@ -7,6 +7,19 @@ are absolute.
 
 ## Unreleased
 
+### ⚠️ Before you update
+
+`rewrite_flags.skip_cloned` takes `on` or `off`; a config with
+`skip_cloned: auto` (the default so far) fails to load. Change it with
+
+```
+zfs-tierd config set rewrite_flags.skip_cloned on
+```
+
+Files next to a block clone (`cp` makes clones by default on
+Debian 13) now move to the HDDs; with ZFS 2.4.5 they stayed on the SSD
+while the log counted them as moved.
+
 ### 📌 Pin files on the SSD
 
 ```

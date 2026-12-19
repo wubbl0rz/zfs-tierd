@@ -107,8 +107,9 @@ emergency:
 rewrite_flags:
   # -P: moving does not enlarge incremental sends; not on encrypted data.
   physical: auto
-  # -C: leave blocks shared by block cloning (cp --reflink) where they are.
-  skip_cloned: auto
+  # on: blocks shared by block cloning (cp --reflink) stay on the SSD;
+  # off: they move and are stored twice.
+  skip_cloned: on
 
 # Scripts run before and after every mover run, e.g. to send a
 # notification (not by check, move or a dry run).

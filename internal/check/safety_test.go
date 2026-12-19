@@ -177,27 +177,16 @@ func TestEncryptedPhysical(t *testing.T) {
 	}
 }
 
-func TestSkipFlags(t *testing.T) {
-	// 2.4.4: -C unknown; skip_cloned: on is an error.
-	f := healthy(t)
-	r := run(t, f, cfg(t, "rewrite_flags:\n  skip_cloned: on\ndatasets:\n  - name: tiertest/data\n"))
-	if find(r, "rewrite_flags.skip_cloned is on, but zfs rewrite -C needs ZFS 2.4.5") == nil || r.RewriteC == nil || *r.RewriteC {
-		t.Fatalf("got:\n%s", dump(r))
-	}
-	// 2.4.5 userland with a 2.4.4 module (not rebooted yet): still no
-	// -C, only the module counts.
-	f = healthy(t)
-	f.On("zfs version", "zfs-2.4.5-1\nzfs-kmod-2.4.4-1\n")
-	r = run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	if r.RewriteC == nil || *r.RewriteC {
-		t.Fatalf("module 2.4.4 must not get -C:\n%s", dump(r))
-	}
-	// 2.4.5: -C used by default.
-	f = healthy(t)
-	f.On("zfs version", "zfs-2.4.4-1\nzfs-kmod-2.4.5-1\n")
-	r = run(t, f, cfg(t, "datasets:\n  - name: tiertest/data\n"))
-	if r.Errors() != 0 || r.RewriteC == nil || !*r.RewriteC {
-		t.Fatalf("2.4.5:\n%s", dump(r))
+// skip_cloned needs no kernel flag (zfs rewrite -C is never passed):
+// on is fine with a 2.4.4 module.
+func TestSkipClonedAnyModule(t *testing.T) {
+	for _, kmod := range []string{"2.4.4", "2.4.5"} {
+		f := healthy(t)
+		f.On("zfs version", "zfs-2.4.5-1\nzfs-kmod-"+kmod+"-1\n")
+		r := run(t, f, cfg(t, "rewrite_flags:\n  skip_cloned: on\ndatasets:\n  - name: tiertest/data\n"))
+		if r.Errors() != 0 || strings.Contains(dump(r), "skip_cloned") || strings.Contains(dump(r), "-C") {
+			t.Fatalf("%s:\n%s", kmod, dump(r))
+		}
 	}
 }
 

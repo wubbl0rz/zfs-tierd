@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -385,5 +388,46 @@ func TestSelectPlacedBytes(t *testing.T) {
 	s := Select(in)
 	if s.SSDBytes != 5*M+60 || s.HDDBytes != 6*M {
 		t.Errorf("SSD %d, HDD %d; want %d, %d", s.SSDBytes, s.HDDBytes, 5*M+60, 6*M)
+	}
+}
+
+// A block reference table that cannot be read: with skip_cloned on the
+// cloned blocks are unknown and moving them would copy them apart, so
+// the datasets of the pool are skipped tonight; with skip_cloned off
+// they would be copied apart anyway: a WARN, they count as plain.
+func TestBRTUnreadable(t *testing.T) {
+	const get = "zpool get -Hp -o value bcloneused,bclonesaved tank"
+	for _, skip := range []bool{true, false} {
+		f := zfstest.New(t)
+		f.Fail(get, "boom")
+		var buf bytes.Buffer
+		e := &Env{ZFS: &zfs.Client{R: f}, Log: slog.New(slog.NewTextHandler(&buf, nil)), SkipCloned: skip}
+		_, _, _, err := e.clonedBlocks(context.Background(), "tank")
+		warned := strings.Contains(buf.String(), `level=WARN msg="`+BRTUnreadableMsg+`" pool=tank`)
+		if skip && (err == nil || !strings.Contains(err.Error(), "block reference table unreadable") || warned) ||
+			!skip && (err != nil || !warned) {
+			t.Errorf("skip_cloned %v: err %v log %s", skip, err, buf.String())
+		}
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.bin"), make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := scan.Walk(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := zfstest.New(t)
+	f.On("zpool sync tank", "")
+	f.Fail(get, "boom")
+	e := &Env{ZFS: &zfs.Client{R: f}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), SkipCloned: true, Now: time.Now}
+	p := &Plan{Dataset: config.Dataset{Name: "tank/d"}, Pool: "tank", Members: oneMember(dir, tree)}
+	errs := e.planInventory(context.Background(), []*Plan{p})
+	if errs[0] == nil || !strings.Contains(errs[0].Error(), "inventory of tank/d failed, dataset skipped tonight: block reference table unreadable") {
+		t.Errorf("plan: %v", errs[0])
+	}
+	if slices.ContainsFunc(f.Calls, func(c string) bool { return strings.HasPrefix(c, "zdb") }) {
+		t.Errorf("inventory ran: %q", f.Calls)
 	}
 }

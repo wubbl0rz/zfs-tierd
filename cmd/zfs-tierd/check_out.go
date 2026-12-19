@@ -21,15 +21,8 @@ func printCheck(out *ui.Out, r *check.Report) {
 			head = fmt.Sprintf("OpenZFS %s (kernel module %s)", r.Userland, r.Kmod)
 		}
 		if r.RewriteP != nil {
-			var fl []string
 			if *r.RewriteP {
-				fl = append(fl, "-P")
-			}
-			if r.RewriteC != nil && *r.RewriteC {
-				fl = append(fl, "-C")
-			}
-			if len(fl) > 0 {
-				head += ", zfs rewrite " + strings.Join(fl, " ")
+				head += ", zfs rewrite -P"
 			} else {
 				head += ", zfs rewrite without -P"
 			}

@@ -50,15 +50,14 @@ type checkDoc struct {
 	Version int      `json:"version"`
 	Time    jsonTime `json:"time"`
 	// ZFSVersion and KmodVersion: OpenZFS userland and kernel module.
-	ZFSVersion        *string       `json:"zfs_version"`
-	KmodVersion       *string       `json:"kmod_version"`
-	RewritePhysical   *bool         `json:"rewrite_physical"`
-	RewriteSkipCloned *bool         `json:"rewrite_skip_cloned"`
-	FilesScanned      bool          `json:"files_scanned"`
-	Rows              []checkRowDoc `json:"rows"`
-	Findings          []findingDoc  `json:"findings"`
-	Errors            int           `json:"errors"`
-	Warnings          int           `json:"warnings"`
+	ZFSVersion      *string       `json:"zfs_version"`
+	KmodVersion     *string       `json:"kmod_version"`
+	RewritePhysical *bool         `json:"rewrite_physical"`
+	FilesScanned    bool          `json:"files_scanned"`
+	Rows            []checkRowDoc `json:"rows"`
+	Findings        []findingDoc  `json:"findings"`
+	Errors          int           `json:"errors"`
+	Warnings        int           `json:"warnings"`
 }
 
 // checkRowDoc is a row of the check table: a pool or a dataset.
@@ -79,7 +78,7 @@ type checkRowDoc struct {
 // checkDocOf is the check report r at now as the document of check --json.
 func checkDocOf(r *check.Report, now time.Time) checkDoc {
 	d := checkDoc{Version: jsonVersion, Time: jsonTime(now), ZFSVersion: optString(r.Userland), KmodVersion: optString(r.Kmod),
-		RewritePhysical: r.RewriteP, RewriteSkipCloned: r.RewriteC, FilesScanned: r.FilesScanned,
+		RewritePhysical: r.RewriteP, FilesScanned: r.FilesScanned,
 		Rows: []checkRowDoc{}, Findings: findingDocs(r.Findings), Errors: r.Errors(), Warnings: r.Warnings()}
 	for _, row := range r.Rows {
 		rd := checkRowDoc{Name: row.Name, Type: row.Type, Special: optString(row.Special), Status: row.Status, SSB: row.SSBBytes,

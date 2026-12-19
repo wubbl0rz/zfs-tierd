@@ -3,10 +3,14 @@
 package test
 
 import (
+	"crypto/rand"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
+
+	"zfs-tierd/internal/mover"
 )
 
 // Moving data shared with snapshots stores it a second
@@ -114,7 +118,7 @@ func TestCheckpointAndRemoval(t *testing.T) {
 	}
 }
 
-// Block-cloned files (cp --reflink) without -C are copied
+// Block-cloned files (cp --reflink) with skip_cloned off are copied
 // apart by the move; the plan, the run and check say so.
 func TestBlockCloned(t *testing.T) {
 	t.Parallel()
@@ -129,7 +133,7 @@ func TestBlockCloned(t *testing.T) {
 	cfg := config(t, ds, "rewrite_flags:\n  skip_cloned: off\n")
 
 	c := cli(t, nil, "--config", cfg, "check")
-	if !hasPrefixRecord(c, "block clones in the pool: zfs rewrite without -C copies them apart") {
+	if !hasPrefixRecord(c, mover.BcloneMsg) {
 		t.Errorf("check: no bclone note:\n%s", c.raw)
 	}
 	r := runOnce(t, cfg)
@@ -154,4 +158,67 @@ func hasPrefixRecord(r result, prefix string) bool {
 		}
 	}
 	return false
+}
+
+// Block clones (cp --reflink) next to unshared files: the unshared files
+// and the unshared blocks of partly cloned files move to the HDDs, the
+// cloned blocks stay on the SSD and stay shared. zfs rewrite -C would
+// skip every block in the 16 MiB range of the vdev that holds a clone
+// (brt_maybe_exists), so the mover never passes it.
+func TestBlockClonedNeighbours(t *testing.T) {
+	t.Parallel()
+	if b, _ := os.ReadFile("/sys/module/zfs/parameters/zfs_bclone_enabled"); strings.TrimSpace(string(b)) != "1" {
+		t.Skip("block cloning disabled")
+	}
+	ds, mp := dataset(t, "bcneighbours")
+	for _, f := range []string{"f1.bin", "f2.bin", "f3.bin"} {
+		writeRandom(t, mp+"/"+f, 512*1024)
+	}
+	writeRandom(t, mp+"/c.bin", 2*MiB)
+	writeRandom(t, mp+"/d.bin", MiB)
+	poolSync(t)
+	run(t, "cp", "--reflink=always", mp+"/c.bin", mp+"/c2.bin")
+	run(t, "cp", "--reflink=always", mp+"/d.bin", mp+"/d2.bin")
+	// c.bin and c2.bin: the first block their own, the second shared.
+	f, err := os.OpenFile(mp+"/c2.bin", os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, MiB)
+	rand.Read(buf)
+	if _, err := f.WriteAt(buf, 0); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	poolSync(t)
+	time.Sleep(1100 * time.Millisecond)
+	bcloneused := func() string {
+		return strings.TrimSpace(run(t, "zpool", "get", "-Hp", "-o", "value", "bcloneused", itPool(t)))
+	}
+	used := bcloneused()
+	if used == "0" {
+		t.Fatalf("no block clone: bcloneused %s", used)
+	}
+	cfg := config(t, ds, "")
+
+	r := runOnce(t, cfg)
+	p := r.must(t, "plan")
+	if p.str("kept_shared.block_cloned") != "4 files (4M)" || p.str("skipped.block_cloned") != "2 (2M)" || p.num("move.files") != 5 {
+		t.Errorf("plan: %v", p)
+	}
+	if strings.Contains(r.raw, mover.WhyNoEffect) {
+		t.Errorf("no-effect check failed a file:\n%s", r.raw)
+	}
+	expectPlaces(t, placement(t, ds, mp), map[string]place{
+		"f1.bin": onHDD, "f2.bin": onHDD, "f3.bin": onHDD, "c.bin": mixed, "c2.bin": mixed, "d.bin": onSSD, "d2.bin": onSSD,
+	})
+	if u := bcloneused(); u != used {
+		t.Errorf("bcloneused %s, before %s: the clone was copied apart", u, used)
+	}
+
+	// The next night has nothing left to move.
+	r = runOnce(t, cfg)
+	if n := r.must(t, "plan").num("move.files"); n != 0 {
+		t.Errorf("second run plans %d files:\n%s", n, r.raw)
+	}
 }

@@ -118,7 +118,6 @@ signal), stdout stays empty; the exit status is the same as without
   "zfs_version": "2.4.4",
   "kmod_version": "2.4.4",
   "rewrite_physical": true,
-  "rewrite_skip_cloned": false,
   "files_scanned": false,
   "rows": [
     {
@@ -173,8 +172,7 @@ signal), stdout stays empty; the exit status is the same as without
 ```
 
 - `zfs_version`, `kmod_version`: OpenZFS userland and kernel module;
-  `rewrite_physical`, `rewrite_skip_cloned`: whether `zfs rewrite`
-  uses `-P` and `-C`.
+  `rewrite_physical`: whether `zfs rewrite` uses `-P`.
 - `files_scanned`: true with `--full`.
 - `rows[]`: the table: `name`, `type` (`pool`, `dataset`), `special`
   (the special vdev types, `none` without one), `fill_percent` (of the

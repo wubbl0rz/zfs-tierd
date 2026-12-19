@@ -46,7 +46,9 @@ type Batch struct {
 // Rewrite selects optional `zfs rewrite` flags.
 type Rewrite struct {
 	Physical string `yaml:"physical"` // -P: auto, on, off
-	// SkipCloned is -C (ZFS 2.4.5+): auto, on, off.
+	// SkipCloned: on keeps block-cloned blocks on the SSD (left out of
+	// the rewritten ranges; zfs rewrite -C is never passed), off moves
+	// them and copies them apart.
 	SkipCloned string `yaml:"skip_cloned"`
 }
 
@@ -326,7 +328,7 @@ func (c *Config) applyDefaults() {
 		c.RewriteFlags.Physical = "auto"
 	}
 	if c.RewriteFlags.SkipCloned == "" {
-		c.RewriteFlags.SkipCloned = "auto"
+		c.RewriteFlags.SkipCloned = "on"
 	}
 	e := &c.Emergency
 	if e.StartAt == 0 {
@@ -376,9 +378,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("rewrite_flags.physical: %q, expected auto, on or off", c.RewriteFlags.Physical))
 	}
 	switch c.RewriteFlags.SkipCloned {
-	case "auto", "on", "off":
+	case "on", "off":
 	default:
-		errs = append(errs, fmt.Errorf("rewrite_flags.skip_cloned: %q, expected auto, on or off", c.RewriteFlags.SkipCloned))
+		errs = append(errs, fmt.Errorf("rewrite_flags.skip_cloned: %q, expected on or off", c.RewriteFlags.SkipCloned))
 	}
 	if e := c.Emergency; e.StartAt > 100 {
 		errs = append(errs, fmt.Errorf("emergency.start_at: %s above 100%%", e.StartAt))

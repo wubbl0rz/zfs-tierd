@@ -108,7 +108,7 @@ func TestConfigJSON(t *testing.T) {
 		"emergency.min_age_seconds":  3600.0,
 		"emergency.cooldown_seconds": 7200.0,
 		"rewrite_flags.physical":     "auto",
-		"rewrite_flags.skip_cloned":  "auto",
+		"rewrite_flags.skip_cloned":  "on",
 		"hooks.before":               nil,
 		"hooks.after":                "/usr/local/sbin/ntfy",
 		"hooks.timeout_seconds":      60.0,
@@ -133,8 +133,8 @@ func TestConfigJSON(t *testing.T) {
 // The check report as a document: header, rows in numbers, every
 // finding with level, scope and fixes, the counts.
 func TestCheckDoc(t *testing.T) {
-	p, c, fill, ssb, used, limit := true, false, 41.66, uint64(1<<20), uint64(41<<30), uint64(100<<30)
-	r := &check.Report{Userland: "2.4.4", Kmod: "2.4.4", RewriteP: &p, RewriteC: &c,
+	p, fill, ssb, used, limit := true, 41.66, uint64(1<<20), uint64(41<<30), uint64(100<<30)
+	r := &check.Report{Userland: "2.4.4", Kmod: "2.4.4", RewriteP: &p,
 		Rows: []check.Row{
 			{Name: "tank", Type: "pool", Special: "mirror", Fill: "41G of 100G (42%)", FillPct: &fill, FillUsed: &used,
 				FillLimit: &limit, Status: "warning"},
@@ -157,7 +157,6 @@ func TestCheckDoc(t *testing.T) {
 		"zfs_version":                       "2.4.4",
 		"kmod_version":                      "2.4.4",
 		"rewrite_physical":                  true,
-		"rewrite_skip_cloned":               false,
 		"files_scanned":                     false,
 		"rows.0.name":                       "tank",
 		"rows.0.type":                       "pool",

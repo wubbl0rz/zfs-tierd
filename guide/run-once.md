@@ -84,7 +84,7 @@ planning (`zdb` inventory).
 | `open`, `changed` | `open_for_writing`, `changed_since_inventory` | open for writing, a running program, or leased by another process (Samba oplocks), or changed during the run: tried again |
 | `in metadata` | `in_metadata` | too small to have a data block: never moved |
 | `in snapshot`, `in clone origin` | `shared_with_snapshot`, `shared_with_clone_origin` | its blocks are shared with a snapshot or clone origin: moving them would only use the space twice |
-| `cloned` | `block_cloned` | block-cloned blocks `zfs rewrite -C` skips |
+| `cloned` | `block_cloned` | its blocks are block-cloned (`cp --reflink`), kept on the SSD by `rewrite_flags.skip_cloned` |
 | `immutable`, `append-only` | `immutable`, `append_only` | `chattr +i` / `+a` |
 | `quota full` | `quota_exceeded` | its owner or group is at the quota |
 | `no access`, `read-only` | `permission`, `access_denied`, `read_only` | `zfs rewrite` was refused |

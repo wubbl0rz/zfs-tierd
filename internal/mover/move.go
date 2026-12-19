@@ -171,7 +171,7 @@ type Result struct {
 	// failed (not in Moved).
 	MoveFailed Tally
 	// Decoupled are the block-cloned bytes of the moved files, now stored
-	// separately (without -C).
+	// separately (skip_cloned off).
 	Decoupled uint64
 	// Files is the outcome of every file, only with Env.RecordFiles:
 	// planned moves, corrections, then the skips of the plan.
@@ -487,7 +487,7 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 			"open", w.Closed.Sub(w.Opened).Round(time.Millisecond), "target", ui.Bytes(target))
 
 		t0 := e.Now()
-		if nc := noEffectSample(batch, opt, checked, &res); nc != nil {
+		if nc := noEffectSample(batch, checked, &res); nc != nil {
 			if i < len(units) {
 				if dead := e.checkNoEffect(ctx, p, nc, &res); len(dead) > 0 {
 					units = dropMembers(units, i, dead, moved, &res)
@@ -566,18 +566,17 @@ func (e *Env) Move(ctx context.Context, p *Plan, opt Options) (Result, error) {
 		}
 	}
 	e.finish(p, &res)
-	if !opt.Flags.SkipCloned {
-		var cloned uint64
-		for i := range p.Selection.Move {
-			c := &p.Selection.Move[i]
-			if k := c.key(); moved[k] && !res.failed[k] && res.skipped[k] == "" {
-				cloned += c.Cloned
-			}
+	// Candidate.Cloned is 0 with skip_cloned on.
+	var cloned uint64
+	for i := range p.Selection.Move {
+		c := &p.Selection.Move[i]
+		if k := c.key(); moved[k] && !res.failed[k] && res.skipped[k] == "" {
+			cloned += c.Cloned
 		}
-		if cloned > 0 {
-			res.Decoupled = cloned
-			log.Info(ClonedMovedMsg, "bytes", ui.Bytes(cloned))
-		}
+	}
+	if cloned > 0 {
+		res.Decoupled = cloned
+		log.Info(ClonedMovedMsg, "bytes", ui.Bytes(cloned))
 	}
 
 	movedGroup := slog.Group("moved", "files", res.Moved.Files, "bytes", ui.Bytes(res.Moved.Bytes))

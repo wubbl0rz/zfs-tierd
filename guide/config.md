@@ -66,7 +66,7 @@ emergency:
 
 rewrite_flags:
   physical: auto
-  skip_cloned: auto
+  skip_cloned: on
 
 hooks:
   before: ""
@@ -135,7 +135,7 @@ signal), stdout stays empty; the exit status is the same as without
   },
   "rewrite_flags": {
     "physical": "auto",
-    "skip_cloned": "auto"
+    "skip_cloned": "on"
   },
   "hooks": {
     "before": null,
@@ -285,9 +285,11 @@ Each option has a one-line comment in the file. The details:
 - `rewrite_flags.physical`: with `-P`, moved data is not sent again by
   incremental sends. Needs the pool feature `physical_rewrite`. Not used
   on encrypted datasets (it breaks `zfs send -w`); `on` refuses them.
-- `rewrite_flags.skip_cloned`: `-C` needs the ZFS kernel module 2.4.5+.
-  Without it, cloned blocks (`cp` clones by default on Debian 13) are
-  copied apart and take space once per copy.
+- `rewrite_flags.skip_cloned`: `on` (the default) keeps block-cloned
+  data (`cp` clones by default on Debian 13) on the SSD, shared; a file
+  moves by its other blocks. `off` moves it too: each copy then takes
+  its own space on the HDDs. zfs-tierd never passes `zfs rewrite -C`:
+  it would also keep unshared files next to a clone on the SSD.
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
   metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
   serves none. Another address applies with the config, no restart.

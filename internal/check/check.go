@@ -79,8 +79,6 @@ type Report struct {
 	// unknown. RewriteP tells whether zfs rewrite uses -P (nil: unknown).
 	Userland, Kmod string
 	RewriteP       *bool
-	// RewriteC tells whether zfs rewrite uses -C (nil: unknown).
-	RewriteC *bool
 
 	// FilesScanned tells whether the file scan ran (check --full).
 	FilesScanned bool
@@ -483,22 +481,17 @@ func checkVersions(ctx context.Context, c *zfs.Client, r *Report) bool {
 
 // checkRewrite reports the rewrite flags the loaded kernel module
 // accepts (the mover calls the rewrite ioctl itself; the zfs command's
-// rewrite is not used, so only the module version counts).
+// rewrite is not used, so only the module version counts). skip_cloned
+// needs none: the block selection leaves cloned blocks out (-C is never
+// passed).
 func checkRewrite(cfg *config.Config, r *Report) rewrite.Capabilities {
 	caps := rewrite.CapabilitiesFor(r.kmod)
-	r.add(slog.LevelInfo, "", "rewrite available", "physical_P", caps.Physical, "skip_cloned_C", caps.SkipCloned)
+	r.add(slog.LevelInfo, "", "rewrite available", "physical_P", caps.Physical)
 	rf := cfg.RewriteFlags
 	useP := caps.Physical && rf.Physical != "off"
 	r.RewriteP = &useP
-	useC := caps.SkipCloned && rf.SkipCloned != "off"
-	r.RewriteC = &useC
 	if rf.Physical == "on" && !caps.Physical {
 		r.add(slog.LevelError, "", "rewrite_flags.physical is on, but the ZFS kernel module has no physical rewrite (-P)")
-	}
-	need := fmt.Sprintf("needs ZFS %s or newer (kernel module)", zfs.SkipFlagsRelease)
-	if rf.SkipCloned == "on" && !caps.SkipCloned {
-		f := r.add(slog.LevelError, "", "rewrite_flags.skip_cloned is on, but zfs rewrite -C "+need)
-		f.Fix = []string{"rewrite_flags.skip_cloned: auto   # in the config"}
 	}
 	return caps
 }
@@ -586,7 +579,7 @@ func checkPool(ctx context.Context, c *zfs.Client, cfg *config.Config, env Env,
 		f.Note = true
 	}
 	if len(cfg.Datasets) > 0 { // not for config (Pool)
-		checkBclone(ctx, c, pool, r)
+		checkBclone(ctx, c, pool, cfg.RewriteFlags.SkipCloned != "off", r)
 	}
 
 	pi.space = mover.SpecialOf(vs, mover.ReservePct(env.ModuleParam))
@@ -633,12 +626,12 @@ func checkPhysical(ctx context.Context, c *zfs.Client, cfg *config.Config, caps 
 // checkBclone notes block-cloned data on the pool (the same text as the
 // plan log) and the extra memory dedup and block cloning cost the nightly
 // inventory (the plan's note).
-func checkBclone(ctx context.Context, c *zfs.Client, pool string, r *Report) {
+func checkBclone(ctx context.Context, c *zfs.Client, pool string, skipCloned bool, r *Report) {
 	used, saved, err := c.BcloneUsage(ctx, pool)
 	if err != nil {
 		r.add(slog.LevelWarn, pool, "cannot read bcloneused/bclonesaved", "err", err)
 	} else if used > 0 {
-		f := r.add(slog.LevelInfo, pool, mover.BcloneMsg, mover.BcloneAttrs(used, saved)...)
+		f := r.add(slog.LevelInfo, pool, mover.BcloneNote(skipCloned), mover.BcloneAttrs(used, saved)...)
 		f.Note = true
 	}
 	dedup, err := c.DedupEntries(ctx, pool)

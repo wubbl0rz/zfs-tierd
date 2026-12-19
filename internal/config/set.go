@@ -54,7 +54,7 @@ var Keys = []Key{
 	{Name: "emergency.min_age", Kind: KindUnit, Form: "a duration (e.g. 1h)"},
 	{Name: "emergency.cooldown", Kind: KindUnit, Form: "a duration (e.g. 2h)"},
 	{Name: "rewrite_flags.physical", Form: "auto, on or off"},
-	{Name: "rewrite_flags.skip_cloned", Form: "auto, on or off"},
+	{Name: "rewrite_flags.skip_cloned", Form: "on or off"},
 	{Name: "hooks.before", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.after", Form: "an absolute path, or \"\" for none"},
 	{Name: "hooks.timeout", Kind: KindUnit, Form: "a duration from 1s to 1h (e.g. 60s)"},

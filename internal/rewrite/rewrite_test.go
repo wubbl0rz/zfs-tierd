@@ -54,12 +54,14 @@ func TestArgsLayout(t *testing.T) {
 }
 
 func TestFlags(t *testing.T) {
-	for fl, want := range map[Flags]uint64{{}: 0, {Physical: true}: 1, {SkipCloned: true}: 4, {Physical: true, SkipCloned: true}: 5} {
+	// SKIP_BRT (-C) is never passed (brt_maybe_exists skips whole
+	// 16 MiB ranges): no Flags value sets it.
+	for fl, want := range map[Flags]uint64{{}: 0, {Physical: true}: 1} {
 		if fl.Bits() != want {
 			t.Errorf("%+v: %#x", fl, fl.Bits())
 		}
 	}
-	if s := (Flags{Physical: true, SkipCloned: true}).String(); s != "-C -P" {
+	if s := (Flags{Physical: true}).String(); s != "-P" {
 		t.Errorf("String %q", s)
 	}
 	v := func(a, b, c int) zfs.Version { return zfs.Version{Major: a, Minor: b, Patch: c} }
@@ -68,14 +70,13 @@ func TestFlags(t *testing.T) {
 	if got := CapabilitiesFor(v(2, 4, 4)); got != (Capabilities{Physical: true}) {
 		t.Errorf("2.4.4: %+v", got)
 	}
-	all := Capabilities{Physical: true, SkipCloned: true, SkipSnapshot: true}
+	all := Capabilities{Physical: true, SkipSnapshot: true}
 	for _, k := range []zfs.Version{v(2, 4, 5), v(2, 5, 0), v(3, 0, 0)} {
 		if got := CapabilitiesFor(k); got != all {
 			t.Errorf("%s: %+v", k, got)
 		}
 	}
-	if (Capabilities{Physical: true}).Check(Flags{SkipCloned: true}) == nil || (Capabilities{}).Check(Flags{Physical: true}) == nil ||
-		all.Check(Flags{Physical: true, SkipCloned: true}) != nil {
+	if (Capabilities{}).Check(Flags{Physical: true}) == nil || all.Check(Flags{Physical: true}) != nil {
 		t.Error("Check")
 	}
 }

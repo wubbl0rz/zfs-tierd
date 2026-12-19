@@ -70,6 +70,29 @@
 - `move --to ssd` and `pin` with several targets: a target whose files
   the space guard cut entirely no longer gets a keep entry or pin when
   it is not the first target.
+- Files next to a block clone (`cp --reflink`, `cp` on Debian 13) move
+  to the HDDs again. `zfs rewrite -C` (used with a ZFS 2.4.5 kernel
+  module) skips every block in a 16 MiB range of the special vdev that
+  holds a cloned block, so unshared files there stayed on the SSD while
+  the run counted them as moved, and every night tried again.
+  zfs-tierd no longer passes `-C`: the plan leaves the cloned blocks
+  out itself (block reference table) and rewrites a file by its other
+  ranges; a file with only cloned blocks on the SSD is skipped
+  `block_cloned` as before. The no-effect check runs with
+  `skip_cloned` too. If the block reference table cannot be read and
+  `skip_cloned` is on, the pool's datasets are skipped tonight (error)
+  instead of copying the clones apart.
+- Changed: `rewrite_flags.skip_cloned` takes `on` (the default) or
+  `off`; `auto` is gone (a config with it fails to load: run
+  `zfs-tierd config set rewrite_flags.skip_cloned on`). It works with
+  every supported ZFS, not only with a 2.4.5 kernel module; `check`
+  no longer reports `skip_cloned is on, but zfs rewrite -C needs ZFS
+  2.4.5`. `check` shows `zfs rewrite -P` (or `without -P`) and
+  `check --json` has no `rewrite_skip_cloned` any more; the `rewrite
+  available` and `rewrite mode` log lines lose `skip_cloned_C`. The
+  pool note is `block clones in the pool: kept on the SSD`, or
+  `block clones in the pool: moves copy them apart` with
+  `skip_cloned: off`.
 - Changed: `min_age` counts from the newest of a file's creation and
   modification time (its age), not from its ctime. `mv`, `chmod`,
   `chown`, links and xattrs no longer make a file young again; a copy

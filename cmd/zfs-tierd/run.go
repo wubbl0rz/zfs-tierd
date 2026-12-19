@@ -62,7 +62,7 @@ func dryRunWith(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clien
 	env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	env.Datasets = cfg.Datasets // one inventory per pool
 	env.StateDir = cfg.StateDir // read only
-	env.SkipCloned = rewrite.CapabilitiesFor(vs.Kmod).SkipCloned && cfg.RewriteFlags.SkipCloned != "off"
+	env.SkipCloned = cfg.RewriteFlags.SkipCloned != "off"
 	env.Emergency = em
 	reportReceived(ctx, log, c, cfg.Pools())
 	reportUnclosed(ctx, log, c, check.Scope(cfg), em == nil)
@@ -507,6 +507,7 @@ func newRunner(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client
 	r.env = mover.NewEnv(r.c, log)
 	r.env.Safety = mover.Safety{Kmod: vs.Kmod, Physical: cfg.RewriteFlags.Physical}
 	r.env.Datasets = cfg.Datasets // one inventory per pool
+	r.env.SkipCloned = cfg.RewriteFlags.SkipCloned != "off"
 	r.env.StateDir, r.env.SaveOpen = cfg.StateDir, !dry && target == nil
 	r.env.PruneKeep = r.env.SaveOpen
 	r.env.Target = target
@@ -564,12 +565,11 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 		}
 		r.flagsByPool[d.Pool()] = fl
 		if !r.dry {
-			log.Info("rewrite mode", "pool", d.Pool(), "physical_P", fl.Physical, "skip_cloned_C", fl.SkipCloned)
+			log.Info("rewrite mode", "pool", d.Pool(), "physical_P", fl.Physical)
 		}
 	}
 	showProgress(out, r.total.prefix(d.Name)+d.Name+"  planning")
 	r.status(r.total.prefix(d.Name) + "planning " + d.Name)
-	r.env.SkipCloned = fl.SkipCloned
 	p, err := r.env.MakePlan(ctx, d, r.cfg.Names())
 	if mover.IsSkip(err) {
 		if out == nil {
@@ -818,8 +818,7 @@ func (r *runner) prefetch(ctx context.Context, ds []config.Dataset) {
 		if !r.g.peek(ctx, pool) {
 			continue
 		}
-		fl, err := resolveFlags(ctx, r.c, r.cfg.RewriteFlags, r.caps, pool)
-		if err != nil {
+		if _, err := resolveFlags(ctx, r.c, r.cfg.RewriteFlags, r.caps, pool); err != nil {
 			continue
 		}
 		msg := fmt.Sprintf("planning pool %s (%s)", pool, ui.Plural(count[pool], "dataset"))
@@ -830,7 +829,7 @@ func (r *runner) prefetch(ctx context.Context, ds []config.Dataset) {
 			if d.Pool() != pool {
 				continue
 			}
-			if b, ok := r.env.Estimate(d.Name, fl.SkipCloned); ok {
+			if b, ok := r.env.Estimate(d.Name); ok {
 				r.total.set(d.Name, b, true)
 			}
 		}
@@ -854,8 +853,8 @@ func runExit(log *slog.Logger, failedDatasets, rewriteFailed int) int {
 // resolveFlags decides the rewrite flags of a pool. -P fails
 // with "Operation not supported" while the pool feature physical_rewrite
 // is disabled (measured 2026-12-04), so it is used only with the feature
-// on. -C needs a ZFS 2.4.5 kernel module (rewrite.CapabilitiesFor); -S is
-// never used (the block selection leaves shared blocks out).
+// on. -C and -S are never used (the block selection leaves cloned and
+// shared blocks out).
 // Encrypted members drop -P later (mover.Safety).
 func resolveFlags(ctx context.Context, c *zfs.Client, rf config.Rewrite, caps rewrite.Capabilities, pool string) (rewrite.Flags, error) {
 	var fl rewrite.Flags
@@ -863,15 +862,6 @@ func resolveFlags(ctx context.Context, c *zfs.Client, rf config.Rewrite, caps re
 	fl.Physical, err = resolvePhysical(ctx, c, rf.Physical, caps, pool)
 	if err != nil {
 		return fl, err
-	}
-	switch rf.SkipCloned {
-	case "auto":
-		fl.SkipCloned = caps.SkipCloned
-	case "on":
-		if !caps.SkipCloned {
-			return fl, fmt.Errorf("rewrite_flags.skip_cloned is on, but zfs rewrite -C needs ZFS %s (kernel module)", zfs.SkipFlagsRelease)
-		}
-		fl.SkipCloned = true
 	}
 	return fl, nil
 }
