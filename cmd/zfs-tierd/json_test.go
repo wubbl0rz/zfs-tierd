@@ -299,7 +299,8 @@ func TestExplainJSON(t *testing.T) {
 	m := &mover.Member{Name: "tank/data", Mountpoint: "/tank/data"}
 	ctime := time.Date(2026, 12, 15, 17, 20, 0, 0, time.UTC)
 	f := func(p string) *scan.File {
-		return &scan.File{Paths: []string{p}, Size: 1 << 20, Ctime: ctime, Blksize: 128 << 10}
+		return &scan.File{Paths: []string{p}, Size: 1 << 20, Btime: ctime.Add(-time.Hour), Mtime: ctime.Add(-2 * time.Hour),
+			Ctime: ctime, Blksize: 128 << 10}
 	}
 	nw := newWrites{ssb: 64 << 10, recordsize: 128 << 10, known: true}
 	x.showFile("/tank/data/a", d, mover.Explained{Member: m, File: f("a"), SSD: 1 << 20, Action: mover.ActSkip, Reason: mover.SkipYoung}, nw)
@@ -325,6 +326,8 @@ func TestExplainJSON(t *testing.T) {
 		"paths.0.ssd_bytes":              1.0 * (1 << 20),
 		"paths.0.hdd_bytes":              0.0,
 		"paths.0.changed":                "2026-12-15T17:20:00Z",
+		"paths.0.age":                    "2026-12-15T16:20:00Z",
+		"paths.0.age_from":               "created",
 		"paths.0.action":                 "skip",
 		"paths.0.reason":                 "younger_than_min_age",
 		"paths.0.next_run":               false,
@@ -423,7 +426,7 @@ func TestJSONFieldNames(t *testing.T) {
 		{explainDoc{}, `version time paths`},
 		{explainErrorDoc{}, `path kind`},
 		{explainOutsideDoc{}, `path kind reason detail dataset fix`},
-		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed action
+		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed age age_from action
 			reason move_bytes partial next_run moves_at pinned kept_path kept_until shared_bytes shared_reason
 			shared_with to_ssd_bytes new_writes new_writes_reason`},
 		{explainDirDoc{}, `path kind dataset member filesystems files size_bytes ssd_bytes hdd_bytes removed_vdev_bytes

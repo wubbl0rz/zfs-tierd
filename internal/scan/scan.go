@@ -38,6 +38,31 @@ type File struct {
 	Blksize uint32
 }
 
+// AgeFrom names the time a file's age counts from (File.Age).
+type AgeFrom string
+
+const (
+	AgeCreated  AgeFrom = "created"
+	AgeModified AgeFrom = "modified"
+	// AgeChanged: the ctime, when the creation time is unknown.
+	AgeChanged AgeFrom = "changed"
+)
+
+// Age is the time min_age counts from: the newer of the creation and the
+// modification time, the ctime if the creation time is unknown. mv,
+// chmod, chown and xattrs change only the ctime; a copy (cp -a, rsync
+// -a) is a new file with a new creation time. Whole seconds decide
+// between the two (the tree keeps the creation time in seconds).
+func (f *File) Age() (time.Time, AgeFrom) {
+	switch {
+	case f.Btime.IsZero():
+		return f.Ctime, AgeChanged
+	case f.Mtime.Unix() > f.Btime.Unix():
+		return f.Mtime, AgeModified
+	}
+	return f.Btime, AgeCreated
+}
+
 // Unreadable is an entry below the root the walk could not read (EIO on
 // a damaged pool): a directory it could not open or list, or an entry it
 // could not stat. It is skipped with everything below it. Rel is

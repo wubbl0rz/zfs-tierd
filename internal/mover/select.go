@@ -106,9 +106,9 @@ func refusal(errno syscall.Errno) Reason {
 	return ""
 }
 
-// FutureSlack: a ctime more than this ahead of the clock is "in the
-// future"; below it, clocks of NFS clients or a small
-// NTP step are not worth a warning.
+// FutureSlack: a ctime or age (scan.File.Age) more than this ahead of
+// the clock is "in the future"; below it, clocks of NFS clients or a
+// small NTP step are not worth a warning.
 const FutureSlack = 5 * time.Minute
 
 // MaxRanges: a file with more scattered SSD ranges and nothing on the
@@ -135,10 +135,10 @@ type Candidate struct {
 	// shown, pos the file's position in it.
 	src  *source
 	Size int64
-	// The mtime and ctime at the plan (Mtime, Ctime; 24 bytes instead of
-	// two time.Time).
-	mtimeSec, ctimeSec int64
-	mtimeNs, ctimeNs   uint32
+	// The age (scan.File.Age) and ctime at the plan (Age, Ctime; 24
+	// bytes instead of two time.Time).
+	ageSec, ctimeSec int64
+	ageNs, ctimeNs   uint32
 	// Ranges to rewrite; nil means the whole file.
 	Ranges []zfs.Range
 	// Data are the parts of a whole-file candidate that hold data (its
@@ -173,15 +173,15 @@ type Candidate struct {
 	Blksize uint32
 }
 
-// Mtime is the file's mtime at the plan.
-func (c *Candidate) Mtime() time.Time { return time.Unix(c.mtimeSec, int64(c.mtimeNs)) }
+// Age is the file's age time at the plan (scan.File.Age).
+func (c *Candidate) Age() time.Time { return time.Unix(c.ageSec, int64(c.ageNs)) }
 
 // Ctime is the file's ctime at the plan.
 func (c *Candidate) Ctime() time.Time { return time.Unix(c.ctimeSec, int64(c.ctimeNs)) }
 
-// SetTimes sets Mtime and Ctime.
-func (c *Candidate) SetTimes(mtime, ctime time.Time) {
-	c.mtimeSec, c.mtimeNs = mtime.Unix(), uint32(mtime.Nanosecond())
+// SetTimes sets Age and Ctime.
+func (c *Candidate) SetTimes(age, ctime time.Time) {
+	c.ageSec, c.ageNs = age.Unix(), uint32(age.Nanosecond())
 	c.ctimeSec, c.ctimeNs = ctime.Unix(), uint32(ctime.Nanosecond())
 }
 
@@ -243,10 +243,10 @@ type Selection struct {
 	// PinnedCounts has, per pinned pattern, the files it matched (all
 	// files of the scan, on the SSD or not).
 	PinnedCounts []int
-	// FutureCtime counts the files whose ctime lies more than
-	// FutureSlack ahead of the clock, FutureFirst names
-	// the first ones.
-	FutureCtime int
+	// FutureAge counts the files whose age (scan.File.Age) lies more
+	// than FutureSlack ahead of the clock, FutureFirst names the first
+	// ones.
+	FutureAge   int
 	FutureFirst []string
 	// Indirect counts the files skipped because blocks lie on a removed
 	// vdev (SkipIndirect).
@@ -538,18 +538,19 @@ func (s *Selection) add(in Input) {
 			s.inMetadata(&in, f, tt)
 			continue
 		}
-		// A ctime in the future (the clock went back: RTC, NTP step,
-		// restored VM; zfs receive from a host with a fast clock) says
-		// nothing about a change: the file counts as unchanged and not
-		// young, or it would never move.
-		inFuture := f.Ctime.After(future)
-		if inFuture {
-			s.FutureCtime++
+		// A time in the future (the clock went back: RTC, NTP step,
+		// restored VM; zfs receive from a host with a fast clock; touch
+		// -d) says nothing: a ctime there is no change, an age there
+		// is not young, or the file would never move.
+		age, _ := f.Age()
+		ageFuture := age.After(future)
+		if ageFuture {
+			s.FutureAge++
 			if len(s.FutureFirst) < 3 {
 				s.FutureFirst = append(s.FutureFirst, in.show(f.Paths[0]))
 			}
 		}
-		changed := !inFuture && !f.Ctime.Before(in.InventoryStart)
+		changed := !f.Ctime.After(future) && !f.Ctime.Before(in.InventoryStart)
 		// ssd: the SSD extents that may move; hdd: the HDD extents
 		// that may come back. Blocks shared with a clone origin or a
 		// snapshot stay where they are either way.
@@ -592,7 +593,7 @@ func (s *Selection) add(in Input) {
 		s.HDDBytes += allHDD
 		paths := in.patternPaths(f)
 		pinned := countPinned(in.Rules.Pinned, in.Fold, paths, s.PinnedCounts)
-		young := !inFuture && minAge > 0 && in.Now.Sub(f.Ctime) < minAge
+		young := !ageFuture && minAge > 0 && in.Now.Sub(age) < minAge
 		overQuota := in.OverQuota != nil && in.OverQuota(f)
 		// zfs rewrite cannot write such a file: no correction either.
 		stuck := f.Immutable || f.AppendOnly || overQuota
@@ -894,8 +895,8 @@ func (s *Selection) addShared(r Reason, b uint64) {
 func (s *Selection) sort() {
 	sort.Slice(s.Move, func(i, j int) bool {
 		a, b := &s.Move[i], &s.Move[j]
-		if a.mtimeSec != b.mtimeSec || a.mtimeNs != b.mtimeNs {
-			return a.mtimeSec < b.mtimeSec || a.mtimeSec == b.mtimeSec && a.mtimeNs < b.mtimeNs
+		if a.ageSec != b.ageSec || a.ageNs != b.ageNs {
+			return a.ageSec < b.ageSec || a.ageSec == b.ageSec && a.ageNs < b.ageNs
 		}
 		if a.Member != b.Member {
 			return a.Member < b.Member
@@ -953,7 +954,8 @@ func rangeBytes(rs []zfs.Range) uint64 {
 
 func candidate(f *scan.File, ext []zfs.Extent) Candidate {
 	c := Candidate{Ino: f.Ino, Rel: f.Paths[0], Size: f.Size, Blksize: f.Blksize}
-	c.SetTimes(f.Mtime, f.Ctime)
+	age, _ := f.Age()
+	c.SetTimes(age, f.Ctime)
 	for _, e := range ext {
 		// Never past the end of the file: the last block may reach
 		// beyond it. zfs rewrite extends a range to whole blocks anyway.

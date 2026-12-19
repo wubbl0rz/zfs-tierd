@@ -13,7 +13,8 @@ import (
 
 // check --full reports what the plan logs: name patterns that match nothing, a
 // path pattern matching nothing, pinned files larger than the special
-// class holds for data and future ctimes.
+// class holds for data and files created or modified in the future (a
+// ctime there alone does not count).
 func TestScanFindings(t *testing.T) {
 	m := mover.NewMember("/tank/data", "tank/data", "/tank/data")
 	m.Fold = true
@@ -21,6 +22,8 @@ func TestScanFindings(t *testing.T) {
 	m.Tree = scan.TreeOf("/tank/data", 0,
 		scan.File{Ino: 1, Paths: []string{"DB/big.sqlite"}, Size: 3 << 30, Ctime: now},
 		scan.File{Ino: 2, Paths: []string{"x.TMP"}, Size: 1, Ctime: now.Add(24 * time.Hour)},
+		scan.File{Ino: 3, Paths: []string{"chmod"}, Size: 1, Btime: now.Add(-time.Hour), Mtime: now.Add(-time.Hour), Ctime: now.Add(24 * time.Hour)},
+		scan.File{Ino: 4, Paths: []string{"touched"}, Size: 1, Btime: now.Add(-time.Hour), Mtime: now.Add(24 * time.Hour), Ctime: now},
 	)
 	d := config.Dataset{Name: "tank/data", Rules: config.Rules{Pinned: []string{"*.tmp", "db/", "projects/current", "*.part"}}}
 	sp := mover.Special{Size: 2 << 30, Alloc: 0, ReservePct: 25}
@@ -35,11 +38,14 @@ func TestScanFindings(t *testing.T) {
 		`INFO pinned "*.part" matches no file`,
 		`WARN pinned pattern "projects/current" matches no file`,
 		`WARN ` + mover.PinnedTooBigMsg,
-		`WARN ` + mover.FutureCtimeMsg,
+		`WARN ` + mover.FutureAgeMsg,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q in\n%s", want, all)
 		}
+	}
+	if !strings.Contains(all, mover.FutureAgeMsg+": 2 files (") || !strings.Contains(all, "touched") || strings.Contains(all, "chmod") {
+		t.Errorf("future:\n%s", all)
 	}
 	if r.Warnings() != 3 || r.Findings[0].Level != slog.LevelInfo || !r.Findings[0].Note {
 		t.Errorf("warnings %d\n%s", r.Warnings(), all)

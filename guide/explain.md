@@ -19,12 +19,14 @@ For a file it shows:
 - `where`: its bytes on the SSD and the HDDs.
 - `next run`: what the next run does with it: moves it, or why it stays
   on the SSD, with the word of the `skipped:` line of
-  [run-once](run-once.md): `young` (with its ctime), `pinned`,
+  [run-once](run-once.md): `young` (with when it was created or
+  modified, whichever is newer), `pinned`,
   `kept on SSD` (moved there by `move --to ssd`), `pinned on SSD`
   (by [pin](pin.md), never moves), `open`,
   `in metadata`, `small`, `large`, ...
 - `moves`: when a young or kept file will move: the first schedule
-  start after its `min_age` (counted from its ctime) or its keep entry.
+  start after its `min_age` (counted from the newest of creation and
+  modification time) or its keep entry.
 - `dataset`: the configured dataset and the tree member that holds it.
 - `new writes`: where writes to it go: `SSD`; the HDDs when its blocks
   are larger than `special_small_blocks`
@@ -96,6 +98,8 @@ signal), stdout stays empty; the exit status is the same as without
       "hdd_bytes": 0,
       "removed_vdev_bytes": 0,
       "changed": "2026-12-16T17:20:00+01:00",
+      "age": "2026-12-16T17:20:00+01:00",
+      "age_from": "modified",
       "action": "skip",
       "reason": "younger_than_min_age",
       "move_bytes": 0,
@@ -129,7 +133,9 @@ follow:
 
 - `file`: `action` (`move`, `skip`, `none`) and `reason` (the keys of
   [run-once](run-once.md#dry-run)); `moves_at` (`null`: not by itself),
-  `next_run` (the next run moves it), `changed` (its ctime),
+  `next_run` (the next run moves it), `changed` (its ctime), `age`
+  (what `min_age` counts from) and `age_from` (`created`, `modified`,
+  or `changed` where the creation time is unknown),
   `move_bytes`, `partial`, `pinned` (the pattern), `kept_path` and
   `kept_until` (keep list; `kept_until` is `null` for a pin, `reason`
   `pinned_on_ssd`), `shared_bytes`, `shared_reason`,

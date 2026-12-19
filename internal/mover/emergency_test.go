@@ -7,17 +7,17 @@ import (
 	"time"
 )
 
-// The emergency run takes the oldest ctime first up to its budget,
-// which the plans of the run share; the rest is skipped with
+// The emergency run takes the oldest files (scan.File.Age) first up to
+// its budget, which the plans of the run share; the rest is skipped with
 // emergency_budget, and pinned corrections from the inventory are left
 // out.
 func TestEmergencyCut(t *testing.T) {
 	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	mk := func(ino uint64, ageDays int, bytes uint64) Candidate {
 		c := Candidate{Ino: ino, Rel: "f", Bytes: bytes, OnSSD: bytes}
-		// mtime order is the reverse of the ctime order: the cut must
-		// sort by ctime.
-		c.SetTimes(base.Add(time.Duration(ageDays)*24*time.Hour), base.Add(-time.Duration(ageDays)*24*time.Hour))
+		// ctime order is the reverse of the age order (mv, chmod): the
+		// cut must sort by age.
+		c.SetTimes(base.Add(-time.Duration(ageDays)*24*time.Hour), base.Add(time.Duration(ageDays)*24*time.Hour))
 		return c
 	}
 	p := &Plan{Selection: Selection{Skipped: map[Reason]*Tally{},

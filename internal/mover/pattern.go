@@ -237,9 +237,9 @@ func pinnedHDD(cs []Candidate) uint64 {
 	return n
 }
 
-// Messages about files with a ctime in the future.
+// Messages about files whose age (scan.File.Age) is in the future.
 const (
-	FutureCtimeMsg = "files with a ctime in the future: treated as old"
+	FutureAgeMsg = "files created or modified in the future: treated as old"
 )
 
 // ScanPinBytes returns the size of the files of members a pin of keep
@@ -269,7 +269,7 @@ func ScanPinBytes(keep []KeepEntry, dataset string, patterns []string, members [
 }
 
 // ScanTotals sums, over the scanned members, the size of the pinned
-// files and counts the files with a ctime in the future (check --full;
+// files and counts the files with an age in the future (check --full;
 // the plan counts both in Select), with the first three of them.
 func ScanTotals(patterns []string, members []*Member, now time.Time) (pinned uint64, future int, first []string) {
 	limit := now.Add(FutureSlack)
@@ -278,7 +278,7 @@ func ScanTotals(patterns []string, members []*Member, now time.Time) (pinned uin
 			if matchAny(patterns, m.Fold, m.patternPaths(f.Paths)) {
 				pinned += uint64(max(f.Size, 0))
 			}
-			if f.Ctime.After(limit) {
+			if age, _ := f.Age(); age.After(limit) {
 				future++
 				if len(first) < 3 {
 					first = append(first, m.Show(f.Paths[0]))
