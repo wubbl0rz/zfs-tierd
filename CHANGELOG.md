@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0-beta.3 - 2026-12-19
+
 - New commands `pin`, `unpin` and `pins`: `pin PATH` moves files and
   directories to the SSD now (like `move --to ssd`) and keeps them
   there until `unpin PATH`, which moves nothing and leaves them to the

@@ -7,6 +7,8 @@ are absolute.
 
 ## Unreleased
 
+## 0.1.0-beta.3 - 2026-12-19
+
 Since 0.1.0-beta.2: pin files on the SSD, Prometheus metrics, config
 changes apply at once, `min_age` from creation time, and block clones
 moved correctly.
