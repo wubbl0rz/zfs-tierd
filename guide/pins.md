@@ -114,7 +114,7 @@ Nothing.
 
 - 0: listed.
 - 1: the config or the keep list cannot be read.
-- 2: usage error.
+- 2: usage error, or a start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also

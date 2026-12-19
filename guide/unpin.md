@@ -53,9 +53,11 @@ nothing in ZFS.
 ## Exit status
 
 - 0: every path unpinned.
-- 1: a path has no pin or keep entry, the keep list cannot be read or
-  written, or another run holds the lock; nothing changed.
-- 2: usage error or a wrong path; nothing changed.
+- 1: a path has no pin or keep entry or cannot be resolved, the config
+  or the keep list cannot be read, the keep list cannot be written, or
+  another run holds the lock; nothing changed.
+- 2: usage error, a wrong path, or a start inside a container; nothing
+  changed.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 
 ## See also
