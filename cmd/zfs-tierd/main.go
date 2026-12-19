@@ -591,7 +591,7 @@ func cmdCheck(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client,
 	r := check.Run(ctx, c, cfg, env)
 	r.Findings = append(r.Findings, hookFindings(cfg)...)
 	m, ok := daemonMetricsMark(log, lockPath, cfg.Metrics.Listen)
-	r.Findings = append(r.Findings, metricsFindings(cfg, m, ok, slog.LevelWarn)...)
+	r.Findings = append(r.Findings, metricsFindings(cfg, m, ok, slog.LevelError)...)
 	if jsonOut != nil {
 		if ctx.Err() != nil {
 			return 1

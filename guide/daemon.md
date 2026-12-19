@@ -123,8 +123,9 @@ names and numbers.
 - An address it cannot use (taken, not up yet) is an error in the
   daemon's log, `metrics not served: retrying every 30s`, and at the
   start of each of its nightly runs; tiering goes on. `status` shows
-  `metrics: ADDRESS, not served since ...`; `check`, `run-once` and
-  `run-once --dry-run` warn `metrics not served`.
+  `metrics: ADDRESS, not served since ...`; `check` reports
+  `metrics not served` as an error, `run-once` and
+  `run-once --dry-run` warn.
 
 | Metric | Labels | Value |
 |---|---|---|

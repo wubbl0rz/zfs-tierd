@@ -323,9 +323,9 @@ func TestMetricsFindings(t *testing.T) {
 	}
 }
 
-// The running daemon cannot listen: an error in its own nightly run, a
-// warning in check, run-once and the dry run, which report it for the
-// daemon.
+// The running daemon cannot listen: an error in its own nightly run and
+// in check (exit 1), a warning in run-once and the dry run, which report
+// it for the daemon.
 func TestMetricsNotServedLevels(t *testing.T) {
 	passSelfTest(t)
 	oldEnv := checkEnv
@@ -366,7 +366,7 @@ func TestMetricsNotServedLevels(t *testing.T) {
 		{"run-once --dry-run", "WARN", func(c *zfs.Client, log *slog.Logger) {
 			dryRun(context.Background(), log, nil, c, cfg, opts{lock: lockPath})
 		}},
-		{"check", "WARN", func(c *zfs.Client, log *slog.Logger) {
+		{"check", "ERROR", func(c *zfs.Client, log *slog.Logger) {
 			cmdCheck(context.Background(), log, nil, c, cfg, false, lockPath, nil)
 		}},
 	} {

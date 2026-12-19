@@ -28,8 +28,8 @@
   open windows and the keep list. A scrape runs what `status` runs and
   wakes no disk; answers are reused for 10 s. A changed address applies
   with the config; one the daemon cannot use is an error in its log,
-  retried every 30 s, shown by `status` and a warning in `check`,
-  `run-once` and the dry run. The counters live in `metrics-totals.json`
+  retried every 30 s, shown by `status`, an error in `check` and a
+  warning in `run-once` and the dry run. The counters live in `metrics-totals.json`
   in the state directory. `status` and `config` show the address,
   `config --json` has `metrics.listen`.
 - `zfs-tierd.service`: no `PrivateNetwork=` any more; IP sockets are
