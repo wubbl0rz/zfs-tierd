@@ -444,9 +444,9 @@ func TestMetricsListen(t *testing.T) {
 	if err != nil || c.Metrics.Listen != "" {
 		t.Fatalf("default %+v, err %v", c.Metrics, err)
 	}
-	for _, bad := range []string{":10067", "10067", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "::1:10067"} {
+	for _, bad := range []string{":9567", "9567", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "::1:9567"} {
 		_, err := Parse([]byte(base + "metrics:\n  listen: \"" + bad + "\"\n"))
-		want := `metrics.listen: "` + bad + `" is not HOST:PORT, write e.g. 127.0.0.1:10067`
+		want := `metrics.listen: "` + bad + `" is not HOST:PORT, write e.g. 127.0.0.1:9567`
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %s", bad, err, want)
 		}
@@ -455,7 +455,7 @@ func TestMetricsListen(t *testing.T) {
 	if !ok {
 		t.Fatal("no key metrics.listen")
 	}
-	for _, good := range []string{"127.0.0.1:10067", "0.0.0.0:10067", "[::1]:10067", "[::]:10067", "localhost:10067", ""} {
+	for _, good := range []string{"127.0.0.1:9567", "0.0.0.0:9567", "[::1]:9567", "[::]:9567", "localhost:9567", ""} {
 		v, err := FormatValue(k, []string{good})
 		if err != nil {
 			t.Fatalf("%s: %v", good, err)

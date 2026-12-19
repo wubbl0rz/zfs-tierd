@@ -23,8 +23,8 @@ import (
 // changed and nothing moves. CapabilityBoundingSet must be the set the
 // program keeps itself (caps.Needed): without CAP_LEASE the open-file
 // probe is blind, without CAP_SYS_PTRACE a running zfs send is not seen.
-// The metrics endpoint needs IP sockets, not a private network, while
-// only localhost may connect by default.
+// The metrics endpoint needs IP sockets, not a private network, and
+// remote scrapers must reach it: no IP address filter.
 func TestShippedUnitHardening(t *testing.T) {
 	f, err := os.Open("../../deploy/zfs-tierd.service")
 	if err != nil {
@@ -32,7 +32,8 @@ func TestShippedUnitHardening(t *testing.T) {
 	}
 	defer f.Close()
 	forbidden := []string{"ProtectSystem", "ProtectHome", "PrivateTmp", "PrivateDevices",
-		"ProtectKernelTunables", "ProtectProc", "ProcSubset", "RestrictSUIDSGID", "AmbientCapabilities", "PrivateNetwork"}
+		"ProtectKernelTunables", "ProtectProc", "ProcSubset", "RestrictSUIDSGID", "AmbientCapabilities", "PrivateNetwork",
+		"IPAddressDeny", "IPAddressAllow"}
 	var bounding []string
 	values := map[string]string{}
 	sc := bufio.NewScanner(f)
@@ -75,9 +76,6 @@ func TestShippedUnitHardening(t *testing.T) {
 	slices.Sort(fams)
 	if want := []string{"AF_INET", "AF_INET6", "AF_NETLINK", "AF_UNIX"}; !slices.Equal(fams, want) {
 		t.Errorf("RestrictAddressFamilies=%s, want %s", values["RestrictAddressFamilies"], strings.Join(want, " "))
-	}
-	if values["IPAddressDeny"] != "any" || values["IPAddressAllow"] != "localhost" {
-		t.Errorf("IPAddressDeny=%q IPAddressAllow=%q, want any and localhost", values["IPAddressDeny"], values["IPAddressAllow"])
 	}
 	// SIGTERM to the daemon only: a child killed by systemd first would
 	// be reported as a failed rewrite.

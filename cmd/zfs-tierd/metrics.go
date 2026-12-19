@@ -44,7 +44,6 @@ const (
 // Messages about the metrics endpoint, the same in the daemon, check
 // and the runs.
 const (
-	metricsOpenMsg      = "metrics listen beyond localhost"
 	metricsNotServedMsg = "metrics not served"
 	metricsListenFix    = "zfs-tierd config set metrics.listen HOST:PORT"
 )
@@ -186,20 +185,6 @@ func sortedPools(m map[string]int) []string {
 	return ps
 }
 
-// loopback reports whether listen (HOST:PORT) is reachable from this
-// host only.
-func loopback(listen string) bool {
-	host, _, err := net.SplitHostPort(listen)
-	if err != nil {
-		return false
-	}
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
 // metricsURL is the address of the metrics at listen.
 func metricsURL(listen string) string { return "http://" + listen + "/metrics" }
 
@@ -244,30 +229,24 @@ func daemonMetricsMark(log *slog.Logger, lockPath, listen string) (metricsMark, 
 	return m, true
 }
 
-// metricsFindings are check's findings about the metrics of cfg: an
-// address beyond localhost, and the running daemon that cannot listen
-// (mark, ok from daemonMetricsMark).
-func metricsFindings(cfg *config.Config, mark metricsMark, ok bool) []check.Finding {
+// metricsFindings are the findings about the metrics of cfg at level:
+// the running daemon that cannot listen (mark, ok from
+// daemonMetricsMark). Only the daemon's own log has it as an error:
+// check and the other runs report a fault of the daemon, not their own.
+func metricsFindings(cfg *config.Config, mark metricsMark, ok bool, level slog.Level) []check.Finding {
 	l := cfg.Metrics.Listen
-	if l == "" {
+	if l == "" || !ok || mark.Err == "" {
 		return nil
 	}
-	var fs []check.Finding
-	if !loopback(l) {
-		fs = append(fs, check.Finding{Level: slog.LevelWarn, Msg: metricsOpenMsg, Attrs: []any{"listen", l}})
-	}
-	if ok && mark.Err != "" {
-		fs = append(fs, check.Finding{Level: slog.LevelError, Msg: metricsNotServedMsg,
-			Attrs: []any{"listen", l, "err", mark.Err}, Fix: []string{metricsListenFix}})
-	}
-	return fs
+	return []check.Finding{{Level: level, Msg: metricsNotServedMsg,
+		Attrs: []any{"listen", l, "err", mark.Err}, Fix: []string{metricsListenFix}}}
 }
 
 // logMetricsFindings logs what check reports about the metrics (the
-// runs at their start).
-func logMetricsFindings(ctx context.Context, log *slog.Logger, cfg *config.Config, lockPath string) {
+// runs at their start) at level.
+func logMetricsFindings(ctx context.Context, log *slog.Logger, cfg *config.Config, lockPath string, level slog.Level) {
 	m, ok := daemonMetricsMark(log, lockPath, cfg.Metrics.Listen)
-	r := &check.Report{Findings: metricsFindings(cfg, m, ok)}
+	r := &check.Report{Findings: metricsFindings(cfg, m, ok, level)}
 	r.Log(ctx, log)
 }
 
@@ -334,9 +313,6 @@ func (m *metricsServer) apply(cfg *config.Config) {
 			m.log.Info("metrics off")
 		}
 		return
-	}
-	if !loopback(want) {
-		m.log.Warn(metricsOpenMsg, "listen", want)
 	}
 	m.listenLocked(m.gen)
 }

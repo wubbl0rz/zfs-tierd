@@ -97,23 +97,35 @@ See [install](install.md#troubleshooting).
 ## Metrics
 
 With `metrics.listen` set, the daemon serves Prometheus metrics at
-`http://HOST:PORT/metrics`; `127.0.0.1:10067` is the suggested
-address. Only the daemon serves them, not `run-once` or `status`.
+`http://HOST:PORT/metrics`. Only the daemon serves them, not
+`run-once` or `status`. For a Prometheus on this host:
 
 ```
-zfs-tierd config set metrics.listen 127.0.0.1:10067
-curl -s http://127.0.0.1:10067/metrics
+zfs-tierd config set metrics.listen 127.0.0.1:9567
+curl -s http://127.0.0.1:9567/metrics
 ```
+
+For a Prometheus on another host, set `0.0.0.0:9567` or a host IP
+and restrict access with a firewall if wanted:
+
+```
+zfs-tierd config set metrics.listen 0.0.0.0:9567
+```
+
+The metrics are read-only: only `GET /metrics` (and `HEAD`), other
+paths are 404, nothing can be changed. They contain pool and dataset
+names and numbers.
 
 - A scrape runs what `status` runs (`zpool status`, `zfs get`) and
   reads the state files: it wakes no disk. Scrapes within 10 s get the
   same answer.
-- Only `GET /metrics`; other paths are 404.
 - A changed `metrics.listen` applies with the config, no restart.
-- An address it cannot use (taken, not up yet) is an error in the log,
-  `metrics not served: retrying every 30s`; tiering goes on. `status`
-  shows `metrics: ADDRESS, not served since ...`, `check` the error.
-- An address beyond localhost is a warning in `check` and the log.
+- An address it cannot use (taken, not up yet) is an error in the
+  daemon's log, `metrics not served: retrying every 30s`, and at the
+  start of each of its nightly runs; tiering goes on. `status` shows
+  `metrics: ADDRESS, not served since ...`; `check` reports
+  `metrics not served` as an error, `run-once` and
+  `run-once --dry-run` warn.
 
 | Metric | Labels | Value |
 |---|---|---|
@@ -148,7 +160,7 @@ curl -s http://127.0.0.1:10067/metrics
 scrape_configs:
   - job_name: zfs-tierd
     static_configs:
-      - targets: ["127.0.0.1:10067"]
+      - targets: ["HOST:9567"]
 ```
 
 Alerts:
@@ -166,24 +178,11 @@ groups:
         expr: zfs_tierd_ssd_full_days < 7
 ```
 
-The unit lets only localhost connect. To scrape from another host,
-listen on an address it reaches and allow the Prometheus server
-(`systemctl edit zfs-tierd`, then `systemctl restart zfs-tierd`):
-
-```
-zfs-tierd config set metrics.listen 0.0.0.0:10067
-```
-
-```
-[Service]
-IPAddressAllow=192.0.2.10
-```
-
 ## Hardening
 
-The unit reaches only localhost (`IPAddressDeny=any`,
-`IPAddressAllow=localhost`); zfs-tierd drops every capability it does
-not need, also when run from a shell.
+zfs-tierd drops every capability it does not need, also when run from
+a shell. The unit allows IP sockets from any address for the metrics
+endpoint.
 
 - Without `CAP_SYS_PTRACE` it cannot tell whose a `zfs send` is: it
   warns and waits for every one.

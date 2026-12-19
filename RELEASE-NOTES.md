@@ -28,8 +28,8 @@ forecast, what is where, the last runs, moved files and bytes,
 problems and open windows. Off by default; turn it on with
 
 ```
-zfs-tierd config set metrics.listen 127.0.0.1:10067
-curl -s http://127.0.0.1:10067/metrics
+zfs-tierd config set metrics.listen 0.0.0.0:9567
+curl -s http://127.0.0.1:9567/metrics
 ```
 
 and scrape it:
@@ -38,11 +38,11 @@ and scrape it:
 scrape_configs:
   - job_name: zfs-tierd
     static_configs:
-      - targets: ["127.0.0.1:10067"]
+      - targets: ["HOST:9567"]
 ```
 
-A scrape wakes no disk. Only localhost can connect; for remote
-scraping, example alerts and the list of metrics see
+A scrape wakes no disk and changes nothing; restrict access with a
+firewall if wanted. For example alerts and the list of metrics see
 [the daemon guide](https://github.com/wubbl0rz/zfs-tierd/blob/HEAD/guide/daemon.md#metrics).
 
 ## 0.1.0-beta.2 - 2026-12-18

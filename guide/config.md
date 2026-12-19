@@ -143,7 +143,7 @@ signal), stdout stays empty; the exit status is the same as without
     "timeout_seconds": 60
   },
   "metrics": {
-    "listen": "127.0.0.1:10067"
+    "listen": "127.0.0.1:9567"
   },
   "datasets": ["tank/data", "tank/media"]
 }
@@ -287,10 +287,10 @@ Each option has a one-line comment in the file. The details:
   Without it, cloned blocks (`cp` clones by default on Debian 13) are
   copied apart and take space once per copy.
 - `metrics.listen`: `HOST:PORT` where the daemon serves Prometheus
-  metrics at `/metrics`, e.g. `127.0.0.1:10067`; `""` (the default)
+  metrics at `/metrics`, e.g. `127.0.0.1:9567`; `""` (the default)
   serves none. Another address applies within a minute, no restart.
-  The unit lets only localhost connect; see
-  [daemon](daemon.md#metrics) for the metrics and remote scraping.
+  For a Prometheus on another host `0.0.0.0:9567` or a host IP; see
+  [daemon](daemon.md#metrics).
 - `enabled: false`: skipped; crashed windows are still closed.
 - `ssd_value`: 16M = every block of any recordsize lands on the SSD.
 - `min_age`: from the last change (ctime). With 24h a file written at
@@ -379,9 +379,9 @@ Only `after`:
   the run; a failed run has at least one error;
 - `ZFS_TIERD_DURATION`: seconds.
 
-Under `zfs-tierd.service` a hook has the unit's limits: no network but
-localhost, no setuid programs (`sendmail` fails), no JIT. Send from a unit of its
-own with `systemd-run`:
+Under `zfs-tierd.service` a hook has the unit's limits: no setuid
+programs (`sendmail` fails), no JIT. Send from a unit of its own with
+`systemd-run`:
 
 ```
 #!/bin/sh
