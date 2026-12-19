@@ -204,7 +204,9 @@ Nothing.
 ## Exit status
 
 - 0: tiering can run; warnings are allowed.
-- 1: at least one error, or the config cannot be read.
+- 1: at least one error, or the config cannot be read. Unlike
+  `run-once`, any error counts (a DEGRADED special vdev too): use
+  `check` for monitoring.
 - 2: usage error, or a start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM.
 

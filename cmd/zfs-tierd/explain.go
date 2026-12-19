@@ -452,6 +452,9 @@ type verdictOf struct {
 	next bool
 	// now is the time of the explain, for the dates shown.
 	now time.Time
+	// future: the file's age lies in the future, so it counts as old
+	// (mover.FutureAgeMsg).
+	future bool
 }
 
 // when formats t for the output of v.
@@ -460,6 +463,9 @@ func (v verdictOf) when(t time.Time) string { return ui.WhenAt(t, v.now) }
 // verdict puts the mover's verdict on e into words.
 func (x *explainer) verdict(d config.Dataset, e mover.Explained) verdictOf {
 	v := verdictOf{e: e, now: x.now}
+	if age, _ := e.File.Age(); age.After(x.now.Add(mover.FutureSlack)) {
+		v.future = true
+	}
 	sched := x.cfg.Schedule
 	minAge := time.Duration(d.Rules.MinAge)
 	switch e.Action {
@@ -601,6 +607,9 @@ func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw
 	default:
 		lines = append(lines, [2]string{"moves", v.when(v.at)})
 	}
+	if v.future {
+		lines = append(lines, [2]string{"age", futureText(v)})
+	}
 	lines = append(lines, extraLines(e, x.now)...)
 	lines = append(lines, [2]string{"dataset", dsText(d, e)})
 	if writes != "" {
@@ -610,6 +619,13 @@ func (x *explainer) showFile(arg string, d config.Dataset, e mover.Explained, nw
 	printPairs(x.out, lines)
 }
 
+// futureText is the age line of a file whose age lies in the future:
+// "modified Mon 1 Jan 2200 00:00, in the future: treated as old".
+func futureText(v verdictOf) string {
+	age, from := v.e.File.Age()
+	return string(from) + " " + v.when(age.Local()) + ", in the future: treated as old"
+}
+
 // fileAttrs are the log attributes of a verdict beyond the action.
 func fileAttrs(v verdictOf) []any {
 	e := v.e
@@ -617,9 +633,12 @@ func fileAttrs(v verdictOf) []any {
 	if v.stay != "" {
 		attrs = append(attrs, "stays", v.stay)
 	}
-	if e.Reason == mover.SkipYoung {
+	if e.Reason == mover.SkipYoung || v.future {
 		age, from := e.File.Age()
 		attrs = append(attrs, string(from), age.Local().Format(logx.Minute))
+	}
+	if v.future {
+		attrs = append(attrs, "age_future", true)
 	}
 	if !v.at.IsZero() {
 		attrs = append(attrs, "moves_at", v.at.Format(logx.Minute))

@@ -213,7 +213,10 @@ the counters of the [metrics](daemon.md#metrics).
   with pools skipped for their health; with `--dry-run`, a complete plan
   (skipped datasets and pools are warnings).
 - 1: a dataset could not be processed or planned, a `zfs rewrite`
-  failed, or the config cannot be read.
+  failed, or the config cannot be read. An error in the log that kept
+  nothing from moving (`special vdev mirror-1 is DEGRADED`) is no
+  failure: exit 0, `run finished: ok`; `status` and the metrics'
+  `zfs_tierd_problems` show it. For monitoring use `check` (exit 1).
 - 2: usage error or a start inside a container.
 - 129, 130 or 143: stopped by SIGHUP, SIGINT or SIGTERM after closing
   the window, also if an error was logged before (the log has it).

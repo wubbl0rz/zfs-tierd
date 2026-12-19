@@ -301,8 +301,11 @@ Each option has a one-line comment in the file. The details:
   later, so the SSD holds about two days of writes. 0 = move all every
   night; 7d keeps a week on the SSD. Renaming, moving within the
   dataset, `chmod` or `chown` do not make a file young; a copy
-  (`cp -a`, `rsync -a`) is a new file and is young. A time in the
-  future counts as old.
+  (`cp -a`, `rsync -a`) is a new file and is young. Samba with
+  `streams_xattr` (macOS clients) sets the modification time when a
+  client writes Finder info, tags or the last-used date: such a file
+  counts as modified; a plain xattr does not. A time in the future
+  counts as old.
 - `pinned`: pinned blocks that reach the HDDs are brought back, as
   for the pins of [`zfs-tierd pin`](pin.md).
 - `snapshot_shared`: `move` suits rolling snapshots: the snapshot keeps

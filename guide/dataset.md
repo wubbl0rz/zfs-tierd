@@ -205,7 +205,9 @@ writes still go to the SSD. Undo the SSD setting with the printed
 HDDs first, run `zfs-tierd move --to hdd --dataset DATASET` before
 removing it (unpin its pins first). A dataset with a window
 left open by a crash gets a warning instead: close it first with
-`zfs-tierd recover --all`.
+`zfs-tierd recover --all`. A window of a run in progress needs
+nothing: that run closes it (`window of the run in progress`, with the
+`zfs inherit` to run after it).
 
 ## Writing the config
 

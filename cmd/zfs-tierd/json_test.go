@@ -426,8 +426,8 @@ func TestJSONFieldNames(t *testing.T) {
 		{explainDoc{}, `version time paths`},
 		{explainErrorDoc{}, `path kind`},
 		{explainOutsideDoc{}, `path kind reason detail dataset fix`},
-		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed age age_from action
-			reason move_bytes partial next_run moves_at pinned kept_path kept_until shared_bytes shared_reason
+		{explainFileDoc{}, `path kind dataset member size_bytes ssd_bytes hdd_bytes removed_vdev_bytes changed age age_from age_future
+			action reason move_bytes partial next_run moves_at pinned kept_path kept_until shared_bytes shared_reason
 			shared_with to_ssd_bytes new_writes new_writes_reason`},
 		{explainDirDoc{}, `path kind dataset member filesystems files size_bytes ssd_bytes hdd_bytes removed_vdev_bytes
 			move_files move_bytes next_run to_ssd_files to_ssd_bytes stays stays.reason stays.files

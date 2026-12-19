@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"zfs-tierd/internal/config"
+	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/logx"
 	"zfs-tierd/internal/ui"
 	"zfs-tierd/internal/zfs"
@@ -397,6 +398,25 @@ func TestDatasetRemove(t *testing.T) {
 		t.Errorf("rc %d\n%s\n%s", rc, stdout, stderr)
 	}
 	noZFSChange(t, f)
+
+	// The window of a run in progress (it holds the mover lock): that
+	// run closes it, no recover fix (chaos 2026-12-19).
+	defer func(l string) { writerLock = l }(writerLock)
+	writerLock = filepath.Join(t.TempDir(), "lock")
+	l, err := lock.TryLock(writerLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = writeConfigFile(t, existing, 0o600)
+	f = zfstest.New(t)
+	f.On("zfs get -H -p -o value,source zfs-tierd:window tiertest/media", "16777216,local\tlocal\n")
+	if rc, stdout, stderr := runCmd(t, f, path, "dataset remove", "tiertest/media"); rc != 0 || strings.Contains(stdout+stderr, "recover") ||
+		!strings.Contains(stdout, "tiertest/media: window of the run in progress\n"+
+			"  zfs inherit special_small_blocks tiertest/media   # after the run\n") {
+		t.Errorf("run in progress: rc %d\n%s\n%s", rc, stdout, stderr)
+	}
+	l.Unlock()
+	writerLock = ""
 
 	// An inherited value needs no undo.
 	path = writeConfigFile(t, existing, 0o600)

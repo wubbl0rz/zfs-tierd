@@ -38,7 +38,7 @@ for f in $DIR/*.bin; do echo "$(basename $f): $(vdevs tank/data $f)"; done
 note "daemon log names the future files"
 daemon_run 'future|run finished|WARN|ERROR'
 
-note "the clock passes the ctime: only future-mtime.bin is still warned about"
+note "the clock passes the age of the future files: only future-mtime.bin is still warned about"
 date -s '+2 days 1 hour' >/dev/null
 TAIL=8 run_t 300 run-once --dry-run
 clock_restore

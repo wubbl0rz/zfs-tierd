@@ -90,6 +90,32 @@
   `status` describes the `--days` table; `daemon` names its warning
   without datasets; `completion` names the keys of `config get`/`set`.
 
+- `explain` of a file whose creation or modification time lies in the
+  future says so: `age  modified Tue 1 Jan 2030 00:00, in the future:
+  treated as old`; `explain --json` has `age_future`.
+- `move --to ssd` of a pinned target (also with `--until`) says
+  `pinned on SSD: stays until zfs-tierd unpin` in its overview instead
+  of `kept on SSD until ...`; the pin stays as before.
+- `move --dry-run` and `pin --dry-run` while another run has a window
+  open on the dataset: `another zfs-tierd run is in progress: not
+  planned` (exit 1, no overview) instead of `window still open` with
+  the fix `zfs-tierd recover`.
+- `dataset remove` of a dataset in a window of a run in progress:
+  `window of the run in progress` with the `zfs inherit` to run after
+  it, instead of a warning with the fix `zfs-tierd recover --all`.
+- Metrics: a client that sends no request within 1 s (was 5 s) loses its
+  connection, so a few idle connections no longer delay a scrape past
+  Prometheus' 10 s timeout.
+- The daemon restarted in the schedule after that night's run finished
+  (a package upgrade) waits for the next night instead of running the
+  night again; it reads the run history. A night stopped by the restart
+  goes on as before.
+- Guide: an ERROR in the log of a run that moved what it should (a
+  DEGRADED special vdev) leaves the run `ok` and exit 0; `status` and
+  the metrics show it, `check` exits 1 on any error (`run-once`,
+  `daemon`, `check`). `config`: Samba with `streams_xattr` sets the
+  modification time when a macOS client writes Finder info or tags.
+
 ## 0.1.0-beta.2 - 2026-12-18
 
 - Commands that change the config (`config set`, `dataset add`,

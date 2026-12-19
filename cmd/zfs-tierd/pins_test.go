@@ -267,6 +267,24 @@ func TestPinKeep(t *testing.T) {
 	if s := buf.String(); !strings.HasSuffix(s, "\npinned on SSD: stays until zfs-tierd unpin\n") || strings.Contains(s, "min_age") {
 		t.Errorf("overview of a pin:\n%s", s)
 	}
+	// move --to ssd --until of a pinned target: the overview says the
+	// pin stays, not until when it is kept (chaos 2026-12-19).
+	buf.Reset()
+	ssd.Until = time.Now().Add(24 * time.Hour)
+	showOverview(log, ui.New(&buf, &buf, false, false, false), cfg, ssd, []*planned{{d: d, p: ov}})
+	if s := buf.String(); !strings.HasSuffix(s, "\npinned on SSD: stays until zfs-tierd unpin\n") || strings.Contains(s, "kept on SSD") {
+		t.Errorf("overview of move --to ssd of a pin:\n%s", s)
+	}
+	// Next to a target that is not pinned: one line per dataset.
+	d2 := config.Dataset{Name: "tank/e", Rules: d.Rules}
+	both := &mover.Target{To: mover.ToSSD, Until: ssd.Until, Items: []mover.TargetItem{item,
+		{Arg: "/tank/e/x", Dataset: "tank/e", Member: "tank/e", Ino: 12, Btime: 79}}}
+	buf.Reset()
+	showOverview(log, ui.New(&buf, &buf, false, false, false), cfg, both, []*planned{{d: d, p: ov}, {d: d2, p: ov}})
+	if s := buf.String(); !strings.Contains(s, "\npinned on SSD: tank/d\n") || !strings.Contains(s, "\nkept on SSD until ") ||
+		!strings.HasSuffix(s, ": tank/e\n") {
+		t.Errorf("overview of a pinned and a kept target:\n%s", s)
+	}
 	if q := moveQuestion(overview{files: 2, bytes: 2 << 20}, pinT); q != "Move 2 files (2M) to the SSD and pin them?" {
 		t.Errorf("question: %q", q)
 	}

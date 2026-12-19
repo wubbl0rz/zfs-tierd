@@ -18,6 +18,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/fsx"
 	"zfs-tierd/internal/lock"
+	"zfs-tierd/internal/runlog"
 	"zfs-tierd/internal/sdnotify"
 
 	"zfs-tierd/internal/zfs"
@@ -405,6 +406,50 @@ func TestDaemonSchedule(t *testing.T) {
 	h.expectRun(at(1, 6, 0))
 	h.signal(syscall.SIGTERM)
 	h.expectExit(0)
+}
+
+// A daemon restarted in the schedule after its night finished does not
+// run that night again (the run history tells, chaos 2026-12-19); after
+// a night stopped by the restart, or one of another night, it runs.
+func TestDaemonRestartAfterNight(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  runlog.Run
+		runs bool
+	}{
+		{"finished tonight", runlog.Run{Kind: runlog.KindNight, Started: at(0, 2, 0), Result: runlog.ResultOK}, false},
+		{"failed tonight", runlog.Run{Kind: runlog.KindNight, Started: at(0, 2, 0), Result: runlog.ResultFailed, ExitCode: 1}, false},
+		{"stopped tonight", runlog.Run{Kind: runlog.KindNight, Started: at(0, 2, 0), Result: runlog.ResultStopped}, true},
+		{"last night", runlog.Run{Kind: runlog.KindNight, Started: at(-1, 2, 0), Result: runlog.ResultOK}, true},
+		{"run-once tonight", runlog.Run{Kind: runlog.KindManual, Started: at(0, 2, 0), Result: runlog.ResultOK}, true},
+		{"in the future", runlog.Run{Kind: runlog.KindNight, Started: at(0, 4, 0), Result: runlog.ResultOK}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, at(0, 3, 0), "02:00-06:00")
+			h.cfg.StateDir = t.TempDir()
+			tc.run.Ended = tc.run.Started.Add(time.Minute)
+			if err := runlog.Append(h.cfg.StateDir, tc.run, at(0, 3, 0)); err != nil {
+				t.Fatal(err)
+			}
+			h.start(nil)
+			if tc.runs {
+				h.expectRun(at(0, 6, 0))
+				h.release <- 0
+				h.idle()
+			} else {
+				h.expectNoRun()
+				if !strings.Contains(h.logs.String(), "this night had its run before the restart") {
+					t.Errorf("no note; log:\n%s", h.logs)
+				}
+				h.advance(at(1, 2, 0))
+				h.expectRun(at(1, 6, 0))
+				h.release <- 0
+				h.idle()
+			}
+			h.signal(syscall.SIGTERM)
+			h.expectExit(0)
+		})
+	}
 }
 
 // The mover lock is held (manual run-once) when the window starts: the

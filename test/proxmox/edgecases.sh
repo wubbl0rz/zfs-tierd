@@ -38,7 +38,8 @@
 #   dst-daemon   the running daemon across the DST changes of Europe/Berlin
 #                (clock moved), the clock moved back, a time zone change (~20 min)
 #   samba-xattr-ctime  Samba share with fruit/streams_xattr: which client
-#                actions (list, read, EA, streams) change a file's ctime
+#                actions (list, read, EA, streams) change a file's ctime and
+#                which make it young (a new mtime: stream writes)
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./lib.sh

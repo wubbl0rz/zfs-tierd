@@ -303,6 +303,33 @@ func due(s config.Schedule, lastRun, now time.Time) (deadline time.Time, ok bool
 	return end, true
 }
 
+// lastNight is the start and exit code of the last night run in the
+// history that was not stopped: a daemon restarted in the schedule does
+// not run that night again, one stopped during its run goes on. A start
+// in the future (the clock went back) does not count.
+func lastNight(log *slog.Logger, cfg *config.Config, now time.Time) (time.Time, int) {
+	if cfg == nil {
+		return time.Time{}, 0
+	}
+	runs, err := runlog.Load(cfg.StateDir)
+	if err != nil {
+		log.Debug("cannot read the run history", "err", err)
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		if r.Kind == runlog.KindNight && r.Result != runlog.ResultStopped && !r.Started.After(now) {
+			return r.Started, r.ExitCode
+		}
+	}
+	return time.Time{}, 0
+}
+
+// inWindow reports whether now lies inside a window of s.
+func inWindow(s config.Schedule, now time.Time) bool {
+	_, _, inside := s.Window(now)
+	return inside
+}
+
 // run starts the daemon: load the config, recover, signal readiness,
 // then loop until SIGTERM/SIGINT. It returns the exit code.
 func (d *daemon) run(sigs <-chan os.Signal) int {
@@ -390,6 +417,13 @@ func (d *daemon) loop(cfg *config.Config, sigs <-chan os.Signal) int {
 		// hup: a SIGHUP arrived, reload at the top of the loop.
 		hup bool
 	)
+	lastRun, lastCode = lastNight(d.log, cfg, d.now())
+	if now := d.now(); active(cfg) && !lastRun.IsZero() {
+		if _, ok := due(cfg.Schedule, lastRun, now); !ok && inWindow(cfg.Schedule, now) {
+			d.log.Info("this night had its run before the restart: next run in tomorrow's schedule",
+				"last_run", lastRun.Format(logx.Minute))
+		}
+	}
 	for {
 		reloaded := false
 		prev := cfg

@@ -77,7 +77,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		return code
 	}
 	if a.dryRun {
-		cfg, target, r, plans, code, ok := previewMove(ctx, runLog(log, runlog.KindDryRun), out, c, configPath, stateDir, a)
+		cfg, target, r, plans, code, ok := previewMove(ctx, runLog(log, runlog.KindDryRun), out, c, configPath, stateDir, lockPath, a)
 		if !ok {
 			return code
 		}
@@ -115,7 +115,7 @@ func cmdMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, 
 		}
 		l.Unlock()
 		plog := runLog(log, runlog.KindMove)
-		_, target, _, plans, code, ok := previewMove(ctx, plog, out, c, configPath, stateDir, a)
+		_, target, _, plans, code, ok := previewMove(ctx, plog, out, c, configPath, stateDir, lockPath, a)
 		if !ok {
 			return code
 		}
@@ -252,9 +252,15 @@ func takeMoveLock(log *slog.Logger, lockPath string) (*lock.Lock, error) {
 	return l, nil
 }
 
+// busyOnly reports whether a preview planned nothing because a run in
+// progress had the windows open: no overview that says "nothing to
+// move".
+func busyOnly(r *runner, plans []*planned) bool { return len(plans) == 0 && r.busy > 0 }
+
 // previewMove plans the targets of a without the lock and shows the
-// overview (--dry-run, and the question of an interactive move).
-func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir string,
+// overview (--dry-run, and the question of an interactive move); a run
+// holding the lock at lockPath may have windows open.
+func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Client, configPath, stateDir, lockPath string,
 	a moveArgs) (cfg *config.Config, target *mover.Target, r *runner, plans []*planned, code int, ok bool) {
 	cfg, ok = loadConfig(log, configPath, stateDir)
 	if !ok {
@@ -268,12 +274,16 @@ func previewMove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs.Clie
 	if !ok {
 		return nil, nil, nil, nil, 1, false
 	}
+	r.lockPath = lockPath
 	plans = r.planAll(ctx)
 	if ctx.Err() != nil {
 		log.Info("stopped before the overview: nothing moved")
 		return nil, nil, nil, nil, 1, false // run turns it into the code of the signal
 	}
 	if refusePinned(log, target, plans) {
+		return nil, nil, nil, nil, 1, false
+	}
+	if busyOnly(r, plans) {
 		return nil, nil, nil, nil, 1, false
 	}
 	showOverview(log, out, cfg, target, plans)
@@ -615,12 +625,14 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 		now := time.Now()
 		var held [][2]string // how long, dataset
 		dates := map[string]bool{}
+		pins := 0 // datasets whose targets stay pinned
+		pinned := alreadyPinned(cfg, t)
 		for _, pd := range plans {
 			if !keptAny(t, pd) {
 				continue // nothing of it moves
 			}
-			if t.Pin {
-				dates["pinned"] = true
+			if t.Pin || allPinned(t, pd, pinned) {
+				pins++
 				held = append(held, [2]string{"", pd.d.Name})
 				continue
 			}
@@ -640,13 +652,17 @@ func showOverview(log *slog.Logger, out *ui.Out, cfg *config.Config, t *mover.Ta
 			held = append(held, [2]string{w, pd.d.Name})
 		}
 		switch {
-		case t.Pin && len(held) > 0:
+		case len(held) > 0 && pins == len(held):
 			note("pinned on SSD: stays until zfs-tierd unpin")
-		case len(dates) == 1:
+		case len(dates) == 1 && pins == 0:
 			note("kept on SSD %s", held[0][0])
 		default:
 			for _, h := range held {
-				note("kept on SSD %s: %s", h[0], h[1])
+				if h[0] == "" {
+					note("pinned on SSD: %s", h[1])
+				} else {
+					note("kept on SSD %s: %s", h[0], h[1])
+				}
 			}
 		}
 	}
@@ -851,6 +867,34 @@ func kept(pd *planned, i int, full bool) bool {
 		return false
 	}
 	return !full || x.Move.Files == 0
+}
+
+// alreadyPinned reports which items of a move to the SSD are pinned
+// already: their pin stays, no keep entry ends it (updateKeep).
+func alreadyPinned(cfg *config.Config, t *mover.Target) map[int]bool {
+	if t.Pin {
+		return nil
+	}
+	old, _ := mover.LoadKeep(cfg.StateDir)
+	out := map[int]bool{}
+	for i, it := range t.Items {
+		e := it.Keep(time.Time{})
+		if slices.ContainsFunc(old, func(o mover.KeepEntry) bool { return o.Pinned && o.Same(e) }) {
+			out[i] = true
+		}
+	}
+	return out
+}
+
+// allPinned reports whether every target of the dataset of pd that
+// gets a keep entry is pinned already.
+func allPinned(t *mover.Target, pd *planned, pinned map[int]bool) bool {
+	for i, it := range t.Items {
+		if it.Dataset == pd.d.Name && kept(pd, i, false) && !pinned[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // keptAny reports whether a target of the dataset of pd gets a keep

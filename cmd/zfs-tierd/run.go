@@ -445,6 +445,11 @@ type runner struct {
 	status      func(string)
 	target      *mover.Target
 	dry         bool // move --dry-run: plan only, change nothing
+	// lockPath is the mover lock a plan without it looks at: an open
+	// window there may be that of a run in progress (busy counts those
+	// datasets).
+	lockPath string
+	busy     int
 	// failed counts the datasets that failed, rewriteFailed the files
 	// whose rewrite failed.
 	failed, rewriteFailed int
@@ -588,6 +593,13 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 	}
 	if err != nil {
 		showProgress(out, "")
+		if r.runWindow(err) {
+			log.Error(runBusyPlanMsg, "dataset", d.Name)
+			r.addRow(dsRow{Name: d.Name, Status: "skipped: run in progress"})
+			r.failed++
+			r.busy++
+			return nil
+		}
 		logPlanError(log, "dataset skipped", d.Name, err)
 		r.addRow(dsRow{Name: d.Name, Status: "failed"})
 		r.failed++
@@ -597,6 +609,21 @@ func (r *runner) plan(ctx context.Context, d config.Dataset) *planned {
 	r.env.LogPlan(ctx, p)
 	r.env.RefreshKeep(ctx, p)
 	return &planned{d: d, p: p, fl: fl, start: dsStart}
+}
+
+// runBusyPlanMsg: a plan without the lock met the window of the run
+// that holds it (move and pin --dry-run, the overview before the
+// question); the move itself would not start either.
+const runBusyPlanMsg = "another zfs-tierd run is in progress: not planned"
+
+// runWindow reports whether err is an open window while a run holds
+// the mover lock: that run's window, not one left by a crash.
+func (r *runner) runWindow(err error) bool {
+	if w := (*mover.WindowOpenError)(nil); !errors.As(err, &w) || r.lockPath == "" {
+		return false
+	}
+	_, held := runActive(r.log, r.lockPath)
+	return held
 }
 
 // move moves the files of a plan and adds its row.

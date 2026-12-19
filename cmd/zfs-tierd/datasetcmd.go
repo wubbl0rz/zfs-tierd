@@ -514,8 +514,18 @@ func cmdDatasetRemove(ctx context.Context, log *slog.Logger, out *ui.Out, c *zfs
 	// ZFS stays as it is: name the command that undoes the SSD setting.
 	for _, r := range remove {
 		// A window left open by a crash keeps special_small_blocks at 0;
-		// without the dataset in the config only --all closes it.
+		// without the dataset in the config only --all closes it. One of
+		// a run in progress is closed by that run.
 		if _, src, err := c.GetProp(ctx, r, zfs.PropWindow); err == nil && src == "local" {
+			if _, busy := runActive(log, writerLock); busy {
+				fix := "zfs inherit " + zfs.PropSpecialSmallBlocks + " " + shell.Quote(r) + "   # after the run"
+				if out != nil {
+					out.Printf("%s: %s\n  %s\n", shell.Quote(r), check.RunningWindowMsg, fix)
+				} else {
+					log.Info(check.RunningWindowMsg, "dataset", r, "fix", fix)
+				}
+				continue
+			}
 			if out != nil {
 				out.Printf("warning: %s still has an open window\n  %s\n", shell.Quote(r), zfs.AllFix)
 			} else {

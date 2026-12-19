@@ -14,6 +14,7 @@ import (
 
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/health"
+	"zfs-tierd/internal/lock"
 	"zfs-tierd/internal/mover"
 	"zfs-tierd/internal/rewrite"
 	"zfs-tierd/internal/ui"
@@ -308,6 +309,51 @@ func TestPrefetchLeavesPoolAlone(t *testing.T) {
 		}
 		if p := r.total.pos("tiertest-scrub/data", 0, time.Now()); p.Total != 0 || p.Approx {
 			t.Errorf("%s: total %+v", file, *p)
+		}
+	}
+}
+
+// move and pin plan without the lock (--dry-run, the overview before
+// the question): an open window while a run holds the lock is that
+// run's, not one left by a crash: no recover fix, exit 1 like the move
+// itself (chaos 2026-12-19). Without a run it stays "window still open".
+func TestPlanRunWindow(t *testing.T) {
+	ctx := context.Background()
+	lockPath := filepath.Join(t.TempDir(), "lock")
+	for _, held := range []bool{true, false} {
+		f := zfstest.New(t)
+		f.On(statusCmd, testdata(t, "zpool-status-scrub-paused.json"))
+		f.On("zfs get -j -p type,special_small_blocks,mountpoint,"+zfs.PropWindow+" tiertest-scrub/data",
+			zfstest.DatasetJSON("tiertest-scrub/data", "type\tfilesystem\t-\nspecial_small_blocks\t0\tlocal\n"+
+				"mountpoint\t/tiertest-scrub/data\tdefault\n"+zfs.PropWindow+"\t/var/lib/zfs-tierd/w.json\tlocal\n"))
+		g, logs, _ := guardFor(t, f, false)
+		r := &runner{log: slog.New(slog.NewTextHandler(logs, nil)), c: &zfs.Client{R: f}, cfg: &config.Config{}, g: g,
+			env: mover.NewEnv(&zfs.Client{R: f}, slog.New(slog.NewTextHandler(logs, nil))), dry: true, lockPath: lockPath,
+			flagsByPool: map[string]rewrite.Flags{"tiertest-scrub": {}}, status: func(string) {}, target: &mover.Target{}}
+		var l interface{ Unlock() error }
+		if held {
+			lk, err := lock.TryLock(lockPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			l = lk
+		}
+		if pd := r.plan(ctx, config.Dataset{Name: "tiertest-scrub/data"}); pd != nil || r.failed != 1 {
+			t.Fatalf("held %v: planned %v, failed %d\n%s", held, pd != nil, r.failed, logs)
+		}
+		s := logs.String()
+		if held && (!strings.Contains(s, `level=ERROR msg="`+runBusyPlanMsg+`" dataset=tiertest-scrub/data`) ||
+			strings.Contains(s, "recover") || len(r.held) != 1 || r.held[0].Status != "skipped: run in progress" || r.busy != 1) {
+			t.Errorf("window of a run in progress: %+v\n%s", r.held, s)
+		}
+		if busyOnly(r, nil) != held {
+			t.Errorf("held %v: overview left out %v", held, !held)
+		}
+		if !held && !strings.Contains(s, `msg="window still open"`) {
+			t.Errorf("window left open, no run:\n%s", s)
+		}
+		if l != nil {
+			l.Unlock()
 		}
 	}
 }
