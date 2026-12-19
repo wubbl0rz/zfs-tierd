@@ -1032,6 +1032,9 @@ func (e *Env) markMembers(p *Plan) {
 		return
 	}
 	at := e.keepOf(p)
+	// Before the marks: a replaced pinned file is pinned tonight.
+	found := e.findKept(p, at)
+	rebindReplaced(p, found)
 	for _, m := range p.Members {
 		ms, whole := keepMarks(p.keep, p.Dataset.Name, m.Name, e.Now())
 		if len(ms) > 0 || whole >= 0 {
@@ -1040,7 +1043,7 @@ func (e *Env) markMembers(p *Plan) {
 		m.pin = pinCover(p.keep, p.Dataset.Name, m.Name, m.Tree)
 	}
 	if e.PruneKeep {
-		p.keepFound = e.findKept(p, at)
+		p.keepFound = found
 	}
 }
 

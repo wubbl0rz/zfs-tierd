@@ -65,7 +65,9 @@ pinned all the same.
 - A pinned file saved as a new file (many editors, `rsync` without
   `--inplace`) keeps its pin: the next night moves the pin to the new
   file at the same path (`pinned file replaced: pin moved to the new
-  file`, INFO), the night after brings it to the SSD if needed. A
+  file`, INFO) and plans the new file as pinned, so it stays on the
+  SSD and the correction run brings back what it has on the HDDs.
+  `run-once --dry-run` and `explain` show it pinned already. A
   directory pin follows its directory, not its path: a directory
   replaced by a new one loses its pin.
 - Writes into a pinned directory go to the SSD as usual. Writes made

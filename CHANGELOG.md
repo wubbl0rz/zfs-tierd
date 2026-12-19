@@ -24,7 +24,9 @@
   `mv` and where the files are. A pinned file replaced by a new file at
   its path (an editor saving by rename, `rsync` without `--inplace`)
   keeps its pin: it moves to the new file (`pinned file replaced: pin
-  moved to the new file`, INFO).
+  moved to the new file`, INFO), which that night already plans as
+  pinned (not moved to the HDDs; `run-once --dry-run` and `explain`
+  show it pinned).
 - `move --to ssd` of a pinned target keeps the pin. `move --to hdd`
   of a pinned target, a path inside a pin or one holding a pin is an
   error (exit 1, also with `--dry-run`) naming `zfs-tierd unpin`;

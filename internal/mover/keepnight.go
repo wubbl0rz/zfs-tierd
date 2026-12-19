@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
@@ -19,8 +20,11 @@ import (
 // now and where their files are (KeepEntry.Placed, shown by
 // zfs-tierd pins). A pinned file whose path holds another regular file
 // now (an editor saving by rename, rsync without --inplace) moves its
-// pin to that file: the user pinned what is at the path. A directory pin
-// follows its inode only, a timed entry too: it ends soon anyway.
+// pin to that file: the user pinned what is at the path. The plan pins
+// the new file already (rebindReplaced), so it is not moved to the HDDs
+// in between; dry runs and explain plan the same without writing. A
+// directory pin follows its inode only, a timed entry too: it ends soon
+// anyway.
 
 // keepFound is what the scan of a plan found of one keep entry.
 type keepFound struct {
@@ -169,6 +173,24 @@ func replacedFiles(p *Plan, t *scan.Tree, ms marks, idx []int, out map[int]keepF
 	}
 }
 
+// rebindReplaced points the pins of p.keep whose file found reports
+// replaced to the new file, in memory only: the plan pins the new file
+// the night the pin moves. A timed entry of the new file yields to the
+// pin, as RefreshKeep removes it.
+func rebindReplaced(p *Plan, found map[int]keepFound) {
+	for i, f := range found {
+		if !f.replaced {
+			continue
+		}
+		p.keep[i].Inode, p.keep[i].Btime = f.ino, f.btime
+		for j, k := range p.keep {
+			if j != i && !k.Pinned && k.same(p.keep[i]) {
+				p.keep[j].Until = time.Time{}
+			}
+		}
+	}
+}
+
 // RefreshKeep removes the entries of the keep list whose target p's scan
 // found gone (logged at INFO: deleting a kept file is normal), moves
 // the pin of a replaced file to the new file (INFO, PinReplacedMsg) and
@@ -211,11 +233,8 @@ func (e *Env) RefreshKeep(ctx context.Context, p *Plan) {
 			u.Rel, u.Path = f.rel, filepath.Join(f.mountpoint, filepath.FromSlash(f.rel))
 		}
 		if f.replaced {
-			// Where the new file's blocks are, the next plan tells.
-			u.Inode, u.Btime, u.Placed = f.ino, f.btime, nil
+			u.Inode, u.Btime = f.ino, f.btime
 			replaced = append(replaced, i)
-			update[i] = u
-			continue
 		}
 		pl := KeepPlaced{}
 		if x := p.Selection.KeptPlaced[i]; x != nil {

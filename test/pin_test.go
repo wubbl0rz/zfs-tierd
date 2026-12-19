@@ -17,7 +17,8 @@ import (
 // comes back in the correction run; move --to hdd refuses pinned paths.
 // A pinned file replaced by a new one at its path (editor save by
 // rename) keeps its pin: the next run moves the pin to the new file
-// (INFO), the one after brings it to the SSD. A deleted pinned file
+// (INFO) and leaves the new file on the SSD, though it is old enough to
+// move; a dry run and explain show it pinned first. A deleted pinned file
 // loses its pin at the next run (INFO). unpin removes the pin and moves
 // nothing; the next night moves the files to the HDDs. --dry-run
 // changes nothing.
@@ -126,7 +127,9 @@ func TestPin(t *testing.T) {
 	expectPlaces(t, placement(t, ds, mp), map[string]place{"dir/a.bin": onSSD, "dir/sub/b.bin": onSSD, "lone.bin": onSSD})
 
 	// Replaced by a new file (written next to it, renamed over it): the
-	// pin moves to the new file; the run after brings it to the SSD.
+	// pin moves to the new file, which stays on the SSD in the same run.
+	// min_age 0: the new file is old enough to move (an old mtime would
+	// not help, its creation time counts too).
 	r = cli(t, nil, append(st, "pin", "--yes", mp+"/lone2.bin")...)
 	if r.code != 0 || len(keepEntries(t, state)) != 3 {
 		t.Fatalf("pin lone2.bin: %d %v\n%s", r.code, keepEntries(t, state), r.raw)
@@ -139,7 +142,26 @@ func TestPin(t *testing.T) {
 	if err := syscall.Stat(mp+"/lone2.bin", &fi); err != nil {
 		t.Fatal(err)
 	}
+	keepBefore, err := os.ReadFile(state + "/keep.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = cli(t, nil, append(st, "run-once", "--dry-run")...)
+	if p := r.must(t, "plan"); r.code != 0 || p.num("move.files") != 0 {
+		t.Errorf("dry run after the replace: exit %d, plan %v", r.code, p)
+	}
+	if b, _ := os.ReadFile(state + "/keep.json"); string(b) != string(keepBefore) || r.find("pinned file replaced: pin moved to the new file") != nil {
+		t.Errorf("dry run moved the pin:\n%s\n%s", b, r.raw)
+	}
+	out, err = tierd(t, append(st, "explain", "--json", mp+"/lone2.bin")...).Output()
+	if err != nil || !strings.Contains(string(out), `"reason":"pinned_on_ssd"`) {
+		t.Errorf("explain after the replace: %v\n%s", err, out)
+	}
 	r = runOnceSt()
+	if p := r.must(t, "plan"); p.num("move.files") != 0 {
+		t.Errorf("plan after the replace: %v", p)
+	}
+	expectPlaces(t, placement(t, ds, mp), map[string]place{"lone2.bin": onSSD})
 	if g := r.must(t, "pinned file replaced: pin moved to the new file"); g.str("level") != "INFO" || g.str("path") != mp+"/lone2.bin" {
 		t.Errorf("replaced: %v", g)
 	}
@@ -156,8 +178,6 @@ func TestPin(t *testing.T) {
 	if len(ks) != 3 || !moved {
 		t.Fatalf("keep list after the replace (inode %d): %v", fi.Ino, ks)
 	}
-	runOnceSt()
-	expectPlaces(t, placement(t, ds, mp), map[string]place{"lone2.bin": onSSD})
 	if r = cli(t, nil, append(st, "unpin", mp+"/lone2.bin")...); r.code != 0 || len(keepEntries(t, state)) != 2 {
 		t.Fatalf("unpin lone2.bin: %d\n%s", r.code, r.raw)
 	}

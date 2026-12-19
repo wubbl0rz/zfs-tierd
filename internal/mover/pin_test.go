@@ -13,6 +13,7 @@ import (
 	"zfs-tierd/internal/config"
 	"zfs-tierd/internal/scan"
 	"zfs-tierd/internal/zfs"
+	"zfs-tierd/internal/zfs/zfstest"
 )
 
 // A pin never expires: not at any time, not when the list is written
@@ -195,8 +196,9 @@ func TestRefreshKeep(t *testing.T) {
 }
 
 // A pinned file replaced by a new file at its path (an editor saving by
-// rename) keeps its pin: it moves to the new file (INFO), which the next
-// plan covers; a timed entry of the new file goes. A replaced pinned
+// rename) keeps its pin: it moves to the new file (INFO), which the same
+// plan covers already, also over a timed entry of the new file (that
+// entry goes). A replaced pinned
 // directory, a replaced file of a timed entry, a pinned file whose path
 // is empty or a directory now, or whose new file another pin has: as
 // before, the entry goes.
@@ -231,7 +233,10 @@ func TestRefreshKeepReplaced(t *testing.T) {
 	newTimed := entry("sub/r.txt", 21, false)
 	newTimed.Btime = bt.Unix()
 	nowDir := entry("a/x", 16, true)
-	all := []KeepEntry{doc, sub, proj, timed, empty, dup, other, newTimed, nowDir}
+	// Before the pin in the list: the first entry would cover the file.
+	docTimed := entry("doc.odt", 20, false)
+	docTimed.Btime = bt.Unix()
+	all := []KeepEntry{docTimed, doc, sub, proj, timed, empty, dup, other, newTimed, nowDir}
 	if _, err := UpdateKeep(dir, all, nil, now); err != nil {
 		t.Fatal(err)
 	}
@@ -247,13 +252,26 @@ func TestRefreshKeepReplaced(t *testing.T) {
 		return env, p, &logs
 	}
 	env, p, logs := plan()
+	// The files the pins doc and sub (entries a and b) pin and keep.
+	pinnedBy := func(p *Plan, a, b int32) []string {
+		m := p.Members[0]
+		var out []string
+		for _, i := range []int32{a, b} {
+			out = append(out, pathsOf(m.Tree, m.pin, i)...)
+			out = append(out, pathsOf(m.Tree, m.kept, i)...)
+		}
+		return out
+	}
+	if got, want := pinnedBy(p, 1, 2), []string{"doc.odt", "doc.odt", "sub/r.txt", "sub/r.txt"}; !slices.Equal(got, want) {
+		t.Errorf("pinned and kept by the moved pins in their night: %q, want %q", got, want)
+	}
 	env.RefreshKeep(context.Background(), p)
 	got, _ := LoadKeep(dir)
 	var left []string
 	for _, e := range got {
 		left = append(left, fmt.Sprintf("%s %d %d %v %v", e.Path, e.Inode, e.Btime, e.Pinned, e.Placed != nil))
 	}
-	want := []string{"/tank/d/doc.odt 20 6000 true false", "/tank/d/sub/r.txt 21 6000 true false", "/tank/d/dup 25 6000 true true"}
+	want := []string{"/tank/d/doc.odt 20 6000 true true", "/tank/d/sub/r.txt 21 6000 true true", "/tank/d/dup 25 6000 true true"}
 	if !slices.Equal(left, want) {
 		t.Fatalf("left:\n%s\nwant:\n%s\n%s", strings.Join(left, "\n"), strings.Join(want, "\n"), logs)
 	}
@@ -273,10 +291,8 @@ func TestRefreshKeepReplaced(t *testing.T) {
 
 	// The next plan pins the new files.
 	env, p, logs = plan()
-	pinned := pathsOf(p.Members[0].Tree, p.Members[0].pin, 0)
-	pinned = append(pinned, pathsOf(p.Members[0].Tree, p.Members[0].pin, 1)...)
-	if want := []string{"doc.odt", "sub/r.txt"}; !slices.Equal(pinned, want) {
-		t.Errorf("pinned by the moved pins: %q, want %q", pinned, want)
+	if got, want := pinnedBy(p, 0, 1), []string{"doc.odt", "doc.odt", "sub/r.txt", "sub/r.txt"}; !slices.Equal(got, want) {
+		t.Errorf("pinned and kept by the moved pins: %q, want %q", got, want)
 	}
 	env.RefreshKeep(context.Background(), p)
 	if s := logs.String(); strings.Contains(s, "pin") {
@@ -432,5 +448,111 @@ func TestPinnedTargets(t *testing.T) {
 	p.keep = []KeepEntry{entry(yIno, yBt, true, false)}
 	if got := pinnedTargets(p, tg); len(got) != 0 {
 		t.Errorf("without pins: %+v", got)
+	}
+}
+
+// A pinned file replaced by a new file (an editor saving by rename) is
+// pinned in the plan of the night that finds it, though the new file is
+// old enough to move: the night, a dry run and explain all skip it as
+// pinned. Only a run that holds the lock writes the pin's new inode.
+func TestPinReplacedSameNight(t *testing.T) {
+	const name = "tiertest/a"
+	dir := t.TempDir()
+	inoNew := write(t, filepath.Join(dir, "sub", "doc.odt"), 4096)
+	inoMove := write(t, filepath.Join(dir, "sub", "old.bin"), 4096)
+	registerFS(t, name, dir)
+	resp := map[string]string{
+		"zpool status -j --json-int tiertest": readFixture(t, "zpool-status-j.json"),
+		"zdb -C tiertest":                     readFixture(t, "zdb-C.txt"),
+		planPropsCmd + name:                   planPropsOut(name, dir),
+		"zfs get -j -p -r -t filesystem,volume " + strings.Join(zfs.TreePropNames, ",") + " " + name: treeOut(
+			nodeSpec{name, "filesystem", "1048576", "local", "yes", "-", dir, "on"}),
+	}
+	state := t.TempDir()
+	// The pin of the file before the save: another inode.
+	pin := KeepEntry{Dataset: name, Member: name, Path: filepath.Join(dir, "sub", "doc.odt"), Rel: "sub/doc.odt",
+		Inode: inoNew + 1000, Btime: 1, Pinned: true}
+	if _, err := UpdateKeep(state, []KeepEntry{pin}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(state, KeepFile))
+	d := config.Dataset{Name: name, SSDValue: 1 << 20}
+	newEnv := func(prune bool) (*Env, *strings.Builder) {
+		var logs strings.Builder
+		env := NewEnv(&zfs.Client{R: zfstest.Plain(&objRunner{treeRunner: &treeRunner{resp: resp}})}, slogTo(&logs))
+		env.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		env.StateDir, env.PruneKeep = state, prune
+		return env, &logs
+	}
+	ctx := context.Background()
+	verdicts := func(p *Plan) map[uint64]string {
+		got := map[uint64]string{}
+		for _, c := range p.Selection.Move {
+			got[c.Ino] = "move"
+		}
+		for _, o := range p.Selection.SkippedFiles {
+			got[o.key.ino] = "skip " + string(o.Reason)
+		}
+		return got
+	}
+
+	// The dry run: pinned, the keep list unchanged.
+	env, logs := newEnv(false)
+	env.RecordFiles = true
+	p, err := env.MakePlan(ctx, d, []string{name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.RefreshKeep(ctx, p)
+	if got := verdicts(p); got[inoNew] != "skip "+SkipPinnedOnSSD.Word() || got[inoMove] != "move" {
+		t.Errorf("dry run: %v (doc.odt %d, old.bin %d)", got, inoNew, inoMove)
+	}
+	if after, _ := os.ReadFile(filepath.Join(state, KeepFile)); string(after) != string(before) {
+		t.Errorf("dry run changed the keep list:\n%s", after)
+	}
+	if strings.Contains(logs.String(), PinReplacedMsg) {
+		t.Errorf("dry run logged the moved pin:\n%s", logs)
+	}
+
+	// explain: the file on its own, and its directory.
+	env, _ = newEnv(false)
+	x, _, err := env.ExplainFile(ctx, d, []string{name},
+		TargetItem{Arg: "sub/doc.odt", Dataset: name, Member: name, Rel: "sub/doc.odt", Ino: inoNew})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Action != ActSkip || x.Reason != SkipPinnedOnSSD || x.Pin == nil {
+		t.Errorf("explain file: action %v reason %s pin %v", x.Action, x.Reason, x.Pin)
+	}
+	env, _ = newEnv(false)
+	sub := TargetItem{Arg: filepath.Join(dir, "sub"), Dataset: name, Member: name, Rel: "sub", IsDir: true,
+		Ino: ino(t, filepath.Join(dir, "sub"))}
+	got := map[uint64]Explained{}
+	if _, err := env.Explain(ctx, d, []string{name}, &Target{Items: []TargetItem{sub}}, func(x Explained) { got[x.File.Ino] = x }); err != nil {
+		t.Fatal(err)
+	}
+	if x := got[inoNew]; x.Action != ActSkip || x.Reason != SkipPinnedOnSSD || x.Pin == nil {
+		t.Errorf("explain dir: action %v reason %s pin %v", x.Action, x.Reason, x.Pin)
+	}
+	if after, _ := os.ReadFile(filepath.Join(state, KeepFile)); string(after) != string(before) {
+		t.Errorf("explain changed the keep list:\n%s", after)
+	}
+
+	// The night: pinned, the pin moved (logged once).
+	env, logs = newEnv(true)
+	env.RecordFiles = true
+	if p, err = env.MakePlan(ctx, d, []string{name}); err != nil {
+		t.Fatal(err)
+	}
+	env.RefreshKeep(ctx, p)
+	if got := verdicts(p); got[inoNew] != "skip "+SkipPinnedOnSSD.Word() || got[inoMove] != "move" {
+		t.Errorf("night: %v", got)
+	}
+	if n := strings.Count(logs.String(), PinReplacedMsg); n != 1 {
+		t.Errorf("logged the moved pin %d times:\n%s", n, logs)
+	}
+	es, _ := LoadKeep(state)
+	if len(es) != 1 || es[0].Inode != inoNew || !es[0].Pinned || es[0].Placed == nil || es[0].Placed.Files != 1 {
+		t.Errorf("keep list after the night: %+v", es)
 	}
 }
